@@ -1,12 +1,10 @@
 //! The insertion catalog, shared by the toolbar and the caret suggestions.
 
-use std::sync::Arc;
-
 use nsh_base::rich_editor::{
     commands::tiptap,
     extensions::suggestion::{replace_suggestion, set_suggestion_open, suggestion_state},
     model::Fragment,
-    view::{EditorSession, SessionEventKind},
+    view::EditorSession,
 };
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
@@ -218,20 +216,12 @@ fn step(selected: Signal<usize>, len: usize, forward: bool) {
 pub(super) fn caret_menu(
     store: Store,
     session: EditorSession,
+    revision: Signal<u64>,
     focused: Signal<bool>,
     composing: Signal<bool>,
     open_task_picker: impl Fn() + Copy + 'static,
     insert_task: impl Fn(&EditorSession, i64) + Copy + 'static,
 ) -> impl IntoElement {
-    let revision = signal(0_u64);
-    // Escape and navigation change only plugin state, not the document or selection.
-    let listener = session.on(
-        SessionEventKind::Transaction,
-        Arc::new(move |_| revision.update(|r| *r += 1)),
-    );
-    let subscribed = session.clone();
-    cleanup(move || subscribed.off(listener));
-
     let read = session.clone();
     let suggestion = computed(move || {
         revision.get();
@@ -290,14 +280,17 @@ pub(super) fn caret_menu(
     });
     effect(move || {
         let showing = show.get();
-        let event = suggestion.with(|s| s.as_ref().map(|s| (s.key_count, s.last_key.clone())));
+        let Some(event) = suggestion.get() else {
+            return;
+        };
         untracked(|| {
-            set_open.run(&set_suggestion_open(SLASH_KEY, showing));
-            let Some((count, key)) = event else { return };
-            if count == last_key.replace(count) || !showing {
+            if event.open != showing {
+                set_open.run(&set_suggestion_open(SLASH_KEY, showing));
+            }
+            if event.key_count == last_key.replace(event.key_count) || !showing {
                 return;
             }
-            match key.as_deref() {
+            match event.last_key.as_deref() {
                 Some("ArrowUp") => step(selected, matches.with(Vec::len), false),
                 Some("ArrowDown") => step(selected, matches.with(Vec::len), true),
                 Some("Enter") => {

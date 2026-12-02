@@ -3,7 +3,7 @@
   "id": "io.github.dlivxpr.kanon",
   "version": "0.1.0",
   "build": 1,
-  "nsh": "=0.6.1",
+  "nsh": "=0.8.0",
   "icon": "assets/kanon.png",
   "features": ["svg", "rich-editor", "highlight", "math"],
   "capabilities": {
@@ -12,16 +12,17 @@
     "application": true,
     "clipboard": true,
     "picker": true,
-    "openUrl": { "schemes": ["https"] }
+    "openUrl": { "schemes": ["https"] },
+    "windows": { "kinds": ["normal"], "levels": ["normal"], "max": 1 }
   },
   "rust": ".",
   "root": "App",
   "theme": "theme.json",
+  "application": { "quitMode": "explicit" },
   "window": {
     "title": "Kanon",
     "defaultSize": { "width": 1200, "height": 800 },
     "minSize": { "width": 640, "height": 480 },
-    "closeOnPress": false,
     "titleBar": { "style": "hidden", "height": 56 }
   }
 }

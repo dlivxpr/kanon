@@ -11,14 +11,14 @@ permissions:
 
 env:
   # Pinned to the `nsh-*` crate versions in Cargo.toml; keep in sync on upgrades.
-  NSH_VERSION: v0.6.1
+  NSH_VERSION: v0.8.0
 
 jobs:
   macos:
     name: macOS - check, clippy, nsh check, cargo test, nsh test
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -26,23 +26,25 @@ jobs:
           components: clippy
 
       - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           # The nsh CLI builds its generated runner crates (.nsh/rust) here.
           cache-directories: .nsh/rust/target
 
       - name: Install NSH CLI (${{ env.NSH_VERSION }})
+        shell: bash
         run: |
-          set -o pipefail
+          export NSH_INSTALL_DIR="$RUNNER_TEMP/nsh"
           curl -fsSL "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/install.sh" | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$NSH_INSTALL_DIR/bin" >> "$GITHUB_PATH"
 
       - name: Verify tool versions
         run: |
           rustc --version
           cargo --version
-          nsh --version
-          case "$(nsh --version)" in
+          version=$(nsh --version)
+          echo "$version"
+          case "$version" in
             "nsh ${NSH_VERSION#v} "*) ;;
             *) echo "Expected NSH $NSH_VERSION" >&2; exit 1 ;;
           esac
@@ -66,7 +68,7 @@ jobs:
     name: Windows - check, clippy, nsh check, cargo test, nsh test
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -74,23 +76,25 @@ jobs:
           components: clippy
 
       - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           cache-directories: .nsh/rust/target
 
       - name: Install NSH CLI (${{ env.NSH_VERSION }})
         shell: pwsh
         run: |
-          irm "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/install.ps1" | iex
-          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:LOCALAPPDATA 'nsh\bin')
+          $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
+          Invoke-RestMethod "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/install.ps1" | Invoke-Expression
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:NSH_INSTALL_DIR 'bin')
 
       - name: Verify tool versions
         shell: pwsh
         run: |
           rustc --version
           cargo --version
-          nsh --version
-          if ((nsh --version) -notlike "nsh $($env:NSH_VERSION.TrimStart('v')) *") {
+          $version = nsh --version
+          Write-Host $version
+          if ($version -notlike "nsh $($env:NSH_VERSION.TrimStart('v')) *") {
             throw "Expected NSH $env:NSH_VERSION"
           }
 

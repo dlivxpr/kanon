@@ -16,6 +16,8 @@ mod reading;
 mod task_card;
 pub(crate) mod templates;
 
+use std::sync::{Arc, LazyLock};
+
 use nsh_base::rich_editor::{
     extensions::{
         extension::{Extension, ExtensionManager},
@@ -36,6 +38,8 @@ pub(crate) const SLASH_KEY: &str = "slash";
 pub(crate) const MENTION_KEY: &str = "mention";
 pub(crate) use kanon::CARD_NODE;
 
+static MARKDOWN: LazyLock<MarkdownFormat> = LazyLock::new(MarkdownFormat::default);
+
 fn wide_paper(store: Store) -> bool {
     store
         .preference(crate::shell::store::PREF_DOCUMENT_WIDTH)
@@ -52,32 +56,6 @@ pub fn document_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEl
             .iter()
             .any(|lock| lock.tab_id == tab_id && lock.document_id == document_id)
     };
-    let edit = move || {
-        if !is_editor()
-            && store.document(document_id).is_some()
-            && let crate::shell::store::EditOutcome::FocusOther(other) =
-                store.request_edit(tab_id, document_id)
-        {
-            store.activate_tab_by_id(other);
-        }
-    };
-    use nsh_core::{element::KeyOptions, keymap::When};
-    on_key_with(
-        "e",
-        KeyOptions {
-            when: When::NotEditing,
-            ..Default::default()
-        },
-        move |_| edit(),
-    );
-    on_key_with(
-        "mod+e",
-        KeyOptions {
-            when: When::Always,
-            ..Default::default()
-        },
-        move |_| edit(),
-    );
     dynamic(move || {
         // Only the lock selects the chrome; building the content reads
         // workspace signals (through store.document's bump) and must not
@@ -97,8 +75,8 @@ pub fn document_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEl
 /// Checklist Items, marks, history, Markdown shortcuts) plus tables, the
 /// `/` block-insertion suggestion, the Linked Task Card node and the `@`
 /// inline-mention suggestion.
-fn build_extensions(finish_requested: Option<Signal<u64>>) -> ExtensionManager {
-    let mut extensions = vec![
+fn build_extensions() -> ExtensionManager {
+    let extensions = vec![
         Extension::new("starterKit").add_extensions(|_| {
             starter_kit_extensions()
                 .into_iter()
@@ -127,7 +105,7 @@ fn build_extensions(finish_requested: Option<Signal<u64>>) -> ExtensionManager {
                 slash.trigger.char = "/".into();
                 slash.trigger.allowed_prefixes = None;
                 slash.capture_keys = ["ArrowUp", "ArrowDown", "Enter"].map(str::to_owned).into();
-                slash.allow = Some(std::sync::Arc::new(|state, range, _| {
+                slash.allow = Some(Arc::new(|state, range, _| {
                     state
                         .doc()
                         .resolve(range.from)
@@ -145,25 +123,6 @@ fn build_extensions(finish_requested: Option<Signal<u64>>) -> ExtensionManager {
                 vec![suggestion(mention)]
             }),
     ];
-    if let Some(requested) = finish_requested {
-        // NSH's focused RichEditor takes modified characters before window shortcuts.
-        // Handle Mod+E through its own keymap and let the view finish the save.
-        extensions.push(
-            Extension::new("kanonFinishEditing")
-                .with_priority(1000)
-                .add_keyboard_shortcuts(move |_| {
-                    vec![(
-                        "Mod-e".into(),
-                        nsh_base::rich_editor::commands::command(move |_, dispatch| {
-                            if dispatch.is_some() {
-                                requested.update(|sequence| *sequence += 1);
-                            }
-                            true
-                        }),
-                    )]
-                }),
-        );
-    }
     ExtensionManager::with_core(extensions).expect("the kanon editor extensions build")
 }
 
@@ -172,18 +131,9 @@ fn build_extensions(finish_requested: Option<Signal<u64>>) -> ExtensionManager {
 /// renders Checklist Item checkboxes itself; both tabs render Linked
 /// Task Cards).
 pub(crate) fn build_session(body: &str, node_views: NodeViews) -> EditorSession {
-    build_session_with_shortcut(body, node_views, None)
-}
-
-fn build_session_with_shortcut(
-    body: &str,
-    node_views: NodeViews,
-    finish_requested: Option<Signal<u64>>,
-) -> EditorSession {
-    let manager = build_extensions(finish_requested);
+    let manager = build_extensions();
     let schema = manager.schema().clone();
-    let format = MarkdownFormat::default();
-    let doc = format.parse(&schema, body).unwrap_or_else(|err| {
+    let doc = MARKDOWN.parse(&schema, body).unwrap_or_else(|err| {
         log::warn!("Cannot parse document Markdown; showing source as text: {err}");
         PlainTextFormat::default()
             .parse(&schema, body)
@@ -205,7 +155,7 @@ fn build_session_with_shortcut(
 pub(crate) fn doc_markdown(session: &EditorSession) -> String {
     let state = session.state();
     let doc = kanon::dematerialize_markers(state.schema(), state.doc());
-    MarkdownFormat::default().serialize_fragment(doc.content())
+    MARKDOWN.serialize_fragment(doc.content())
 }
 
 /// Where the `ordinal`-th heading starts in `doc` (ProseMirror position),
@@ -226,17 +176,14 @@ pub(crate) fn heading_position(doc: &Node, ordinal: usize) -> Option<usize> {
     None
 }
 
-/// Reveals the `ordinal`-th heading (document order) by selecting inside
-/// it and focusing: the view scrolls a focused selection into sight.
+/// Focuses the start of the `ordinal`-th heading and scrolls it into view.
 pub(crate) fn reveal_heading(session: &EditorSession, ordinal: usize) {
     use nsh_base::rich_editor::commands::tiptap;
     let state = session.state();
     let Some(pos) = heading_position(state.doc(), ordinal) else {
         return;
     };
-    let at = (pos + 2).min(state.doc().node_size().saturating_sub(2));
-    session.run(&tiptap::set_text_selection(at, at));
-    session.focus();
+    session.run(&tiptap::focus(tiptap::FocusPosition::Pos(pos + 1)));
 }
 
 #[cfg(test)]
@@ -285,6 +232,16 @@ mod tests {
             has_table(session.state().doc()),
             "tables parse into table nodes"
         );
+    }
+
+    #[test]
+    fn outline_jump_into_an_empty_heading_keeps_typing_inside_it() {
+        let session = build_session("#\n\n正文", NodeViews::new());
+        reveal_heading(&session, 0);
+        let mut tr = session.state().tr();
+        tr.insert_text("补写", None, None);
+        session.dispatch(tr).unwrap();
+        assert_eq!(doc_markdown(&session), "# 补写\n\n正文");
     }
 
     #[test]

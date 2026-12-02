@@ -958,6 +958,53 @@ fn open_seeded_document(app: &mut Headless, title: &str) -> Result<(), String> {
 }
 
 #[test]
+fn desktop_close_and_reopen_retain_the_editor_and_quit_saves_its_draft() -> Result<(), String> {
+    use nsh_core::platform::Os;
+
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../nsh.json")).unwrap();
+    let now = "2026-11-20 09:00";
+    for os in [Os::MacOs, Os::Windows] {
+        let path = temp_db("desktop-reopen");
+        let id = seed(&path, now, |ws| {
+            let book = ws.create_knowledge_base("手册").unwrap();
+            let doc = ws.create_document(book.id, None, "草稿").unwrap();
+            ws.save_document(doc.id, "草稿", "原文").unwrap();
+            doc.id
+        });
+        let workspace_path = path.to_string_lossy().into_owned();
+        let root = Root::new::<nsh_app_kanon::App>(move || AppProps {
+            workspace_path: Some(workspace_path.clone()).into(),
+            fixed_now: Some(now.to_owned()).into(),
+        })
+        .capabilities(nsh_core::access::Capabilities::from_json(
+            &manifest["capabilities"],
+        )?)
+        .main_window(nsh_core::desktop::MainWindowOptions::from_json(
+            &manifest["window"],
+        )?);
+        let mut config = EngineConfig::new(root);
+        config.environment.os = os;
+        config.viewport = Size::new(Points(1280.0), Points(800.0));
+        let mut app = Headless::start(config).map_err(|error| error.to_string())?;
+        open_seeded_document(&mut app, "草稿")?;
+        app.press("编辑")?;
+        app.press_window_close("main")?;
+        assert!(!app.window_state("main")?.expect("retained window").visible);
+        assert!(!app.quit());
+        app.reopen()?;
+        assert!(app.window_state("main")?.expect("reopened window").visible);
+        app.type_text("label:文档正文", "待保存")?;
+        app.quit_request()?;
+        assert!(app.quit());
+        drop(app);
+        let body = seed(&path, now, |ws| ws.document(id).unwrap().unwrap().body);
+        assert!(body.contains("待保存"), "saved document: {body}");
+        std::fs::remove_file(path).unwrap();
+    }
+    Ok(())
+}
+
+#[test]
 fn document_reading_editing_and_auto_save_survive_restart() -> Result<(), String> {
     let path = temp_db("doc-autosave");
     seed(&path, "2026-11-20 09:00", |ws| {

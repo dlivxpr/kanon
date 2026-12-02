@@ -300,11 +300,9 @@ fn reading_menu_creates_a_template_sibling_without_changing_the_original() -> Re
     drop(app);
     seed(&path, now, |ws| {
         let entries = ws.catalog_outline(book).unwrap();
-        assert!(
-            entries
-                .iter()
-                .any(|e| e.node.title == "会议纪要" && e.node.parent_id == Some(group))
-        );
+        assert!(entries
+            .iter()
+            .any(|e| e.node.title == "会议纪要" && e.node.parent_id == Some(group)));
         assert!(ws.document(original).unwrap().unwrap().body.is_empty());
     });
     let _ = std::fs::remove_file(path);
@@ -456,7 +454,11 @@ fn kanban_drag_moves_a_card_across_lanes_and_stays_put_on_a_short_drag() -> Resu
 
     // The lanes are a few hundred points each at this width: dragging the
     // card 400 points right releases it above the 进行中 lane.
-    app.drag("text:画稿", Point::new(Points(400.0), Points(0.0)))?;
+    app.drag(
+        "text:画稿",
+        Point::new(Points(400.0), Points(0.0)),
+        Default::default(),
+    )?;
     app.wait_for("id:kanban-doing >> text:画稿")?;
     app.wait_for_gone("id:kanban-todo >> text:画稿", Duration::from_secs(2))?;
 
@@ -465,6 +467,7 @@ fn kanban_drag_moves_a_card_across_lanes_and_stays_put_on_a_short_drag() -> Resu
     app.drag(
         "id:kanban-doing >> text:画稿",
         Point::new(Points(20.0), Points(0.0)),
+        Default::default(),
     )?;
     app.wait_for("id:kanban-doing >> text:画稿")?;
     app.wait_for_gone("id:kanban-todo >> text:画稿", Duration::from_secs(2))?;

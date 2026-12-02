@@ -68,10 +68,13 @@ fn native(registry: &mut Registry) {
     registry.register::<App>();
 }
 
-/// The application's root component: the multi-tab workbench shell.
+/// The application root declares the window that hosts the workbench.
 #[component]
 pub fn App(props: AppProps) -> impl IntoElement {
-    desktop::install_tray();
+    desktop::main_window(move || workbench(&props))
+}
+
+fn workbench(props: &AppProps) -> View {
     let clock: Arc<dyn Clock> = match props.fixed_now.get_untracked() {
         Some(text) => match LocalDateTime::parse(&text) {
             Some(fixed) => FixedClock::at(fixed),

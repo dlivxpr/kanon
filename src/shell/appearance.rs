@@ -539,7 +539,8 @@ fn about_page(content: View) -> View {
     let notes_title = format!("更新日志 · v{version}");
     let version = format!("v{version} · Build {build}");
     let version_info = format!("Kanon {version} · {id}");
-    let copied = signal(false);
+    let copy_result = signal(None::<ClipboardWrite>);
+    let copying = signal(false);
     let notes_open = signal(false);
     let release_failed = signal(false);
     content
@@ -599,14 +600,21 @@ fn about_page(content: View) -> View {
                         .justify_between()
                         .gap_2()
                         .child(section_heading("版本与构建信息"))
-                        .child(app_button(
-                            ButtonKind::Soft,
-                            "复制版本信息",
-                            move || {
-                                set_clipboard(version_info.clone());
-                                copied.set(true);
-                            },
-                        )),
+                        .child(
+                            app_button(ButtonKind::Soft, "复制版本信息", move || {
+                                copying.set(true);
+                                copy_result.set(None);
+                                let answer = set_clipboard(version_info.clone());
+                                spawn(async move {
+                                    let result = answer.await;
+                                    batch(|| {
+                                        copy_result.set(Some(result));
+                                        copying.set(false);
+                                    });
+                                });
+                            })
+                            .disabled(copying),
+                        ),
                 )
                 .children(
                     [
@@ -624,11 +632,20 @@ fn about_page(content: View) -> View {
                             .child(text(value).text_sm().text_color(tokens::fg_primary))
                     }),
                 )
-                .child(when(copied, || {
-                    text("已复制版本信息")
-                        .text_sm()
-                        .text_color(tokens::positive)
-                })),
+                .child(when(move || copy_result.with(Option::is_some), move || {
+                    text(move || match copy_result.get() {
+                        Some(ClipboardWrite::Written) => "已复制版本信息",
+                        Some(ClipboardWrite::Failed) => "复制失败，请重试。",
+                        Some(ClipboardWrite::Requested) => "已请求复制，请检查剪贴板。",
+                        None => "",
+                    })
+                    .text_sm()
+                    .text_color(move || match copy_result.get() {
+                        Some(ClipboardWrite::Written) => tokens::positive(),
+                        Some(ClipboardWrite::Failed) => tokens::danger(),
+                        _ => tokens::fg_muted(),
+                    })
+                }))
         )
         .child(when(notes_open, move || {
             crate::ui::controls::dialog_card(

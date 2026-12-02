@@ -13,7 +13,11 @@ use nsh_base::{
     },
     theme,
 };
-use nsh_core::prelude::*;
+use nsh_core::{
+    element::KeyOptions,
+    keymap::{OverFocused, When},
+    prelude::*,
+};
 use serde_json::Value;
 
 use crate::shell::Store;
@@ -34,6 +38,23 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
     if store.document(document_id).is_none() {
         return empty_state("文档不存在", "它可能已被删除；关闭此标签页即可").into_element();
     }
+    on_key_with(
+        "e",
+        KeyOptions {
+            when: When::NotEditing,
+            ..Default::default()
+        },
+        move |_| request_edit(store, tab_id, document_id),
+    );
+    on_key_with(
+        "mod+e",
+        KeyOptions {
+            when: When::Always,
+            over_focused: OverFocused::Always,
+            ..Default::default()
+        },
+        move |_| request_edit(store, tab_id, document_id),
+    );
     // The committed body the displayed session was built from. The sync
     // effect rebuilds the editor only when the committed body differs
     // from this: a checklist toggle this tab just made updates it first,
@@ -578,11 +599,12 @@ impl NodeView for ReadingTaskItem {
                         }
                     })
                     .indicator_style(|s| s.size(px(12.0)).items_center().justify_center())
-                    .indicator(
-                        text(move || if checked() { "✓" } else { "" })
+                    .indicator(when(checked, || {
+                        text("✓")
+                            .accessibility_elements_hidden(true)
                             .text_size(tokens::text_px(10.0))
-                            .text_color(move || theme().primary_foreground),
-                    )
+                            .text_color(tokens::positive_foreground)
+                    }))
                     .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent())),
             )
             .child(cx.take_content().expect("a task item's content"))

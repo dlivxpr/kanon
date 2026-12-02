@@ -13,13 +13,17 @@ use nsh_base::rich_editor::{
         history::{close_history, redo, undo},
         suggestion::{replace_suggestion, suggestion_state},
     },
-    formats::{DocFormat, MarkdownFormat},
+    formats::DocFormat,
     model::Fragment,
     state::EditorState,
     tables::commands::insert_table,
     view::{EditorSession, NodeViews},
 };
-use nsh_core::prelude::*;
+use nsh_core::{
+    element::KeyOptions,
+    keymap::{OverFocused, When},
+    prelude::*,
+};
 use serde_json::{Value, json};
 
 use crate::domain::{LocalDate, WorkspaceError, should_snapshot};
@@ -33,7 +37,7 @@ use crate::ui::{
 
 use super::task_card::TaskCardView;
 use super::templates::TEMPLATES;
-use super::{CARD_NODE, MENTION_KEY, SLASH_KEY, build_session_with_shortcut, doc_markdown};
+use super::{CARD_NODE, MARKDOWN, MENTION_KEY, SLASH_KEY, build_session, doc_markdown};
 
 /// The auto-save indicator states. `Saved` shows only after a commit
 /// acknowledgement from SQLite; `Failed` keeps the draft and offers a
@@ -56,8 +60,7 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
     // lock belongs to the tab and must survive (route-aware release).
     cleanup(move || store.release_editor_if_route_left(tab_id, true));
 
-    let finish_requested = signal(0_u64);
-    let session = build_session_with_shortcut(
+    let session = build_session(
         &document.body,
         NodeViews::new()
             .with(CARD_NODE, Arc::new(TaskCardView { store }))
@@ -65,7 +68,6 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
                 super::kanon::MENTION_NODE,
                 Arc::new(super::mention::KanonMentionView { store }),
             ),
-        Some(finish_requested),
     );
     let outline_session = session.clone();
     effect(move || {
@@ -188,16 +190,11 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
             finish();
         }
     };
-    effect(move || {
-        if finish_requested.get() > 0 {
-            untracked(finish_if_available);
-        }
-    });
-    use nsh_core::{element::KeyOptions, keymap::When};
     on_key_with(
         "mod+e",
         KeyOptions {
             when: When::Always,
+            over_focused: OverFocused::Always,
             ..Default::default()
         },
         move |_| finish_if_available(),
@@ -214,23 +211,19 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
         }
     };
 
-    // The editor reports every document change: re-serialize the draft,
-    // note the edit for the history policy, and debounce the save. While
-    // a Chinese IME composition is running the draft still updates, but
-    // the `/` menu stays shut (see slash_panel).
+    // Keep auto-save on document changes. UI derived from the session also
+    // follows plugin-only transactions, such as dismissing a suggestion.
     let change_session = session.clone();
     let editor_events = signal(0_u64);
+    let listener = session.subscribe(Arc::new(move |_| editor_events.update(|events| *events += 1)));
+    let subscribed = session.clone();
+    cleanup(move || subscribed.unsubscribe(listener));
     let on_change = move |_: &_| {
         draft_body.set(doc_markdown(&change_session));
         mark_edited();
-        editor_events.update(|events| *events += 1);
     };
     let on_composition = move |composing_now: &bool| {
         composing.set(*composing_now);
-    };
-    // Re-read suggestion state on every change/selection event.
-    let on_activity = move |_: &_| {
-        editor_events.update(|events| *events += 1);
     };
     let blank = computed(move || draft_body.with(|body| body.trim().is_empty()));
     let book_id = document.book_id;
@@ -328,6 +321,7 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
                                         .bubble_menu(super::insert::caret_menu(
                                             store,
                                             session.clone(),
+                                            editor_events,
                                             body_focused,
                                             composing,
                                             move || open_card_picker(true),
@@ -336,7 +330,6 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
                                             },
                                         ))
                                         .on_change(on_change)
-                                        .on_selection_change(on_activity)
                                         .on_composition_change(on_composition),
                                 )
                                 .child(blank_templates(session.clone(), blank)),
@@ -382,8 +375,7 @@ fn blank_templates(session: EditorSession, blank: Memo<bool>) -> impl IntoElemen
                                 return;
                             }
                             let state = session.state();
-                            let Ok(content) = MarkdownFormat::default()
-                                .parse(state.schema(), &template.markdown())
+                            let Ok(content) = MARKDOWN.parse(state.schema(), &template.markdown())
                             else {
                                 return;
                             };
@@ -994,7 +986,6 @@ fn task_card_picker(
     when(
         move || open.get(),
         move || {
-            let field = element_ref();
             let return_focus = session.clone();
             on_key_with(
                 "escape",
@@ -1014,7 +1005,6 @@ fn task_card_picker(
                     return_focus.focus();
                 },
             );
-            spawn(async move { field.focus() });
             view()
                 .mx_4()
                 .my_1()
@@ -1027,7 +1017,7 @@ fn task_card_picker(
                 .p_2()
                 .child(
                     nsh_base::input()
-                        .element_ref(&field)
+                        .auto_focus(true)
                         .value(move || filter.get())
                         .on_change(move |text: &str| filter.set(text.to_owned()))
                         .placeholder("搜索任务，点选插入关联任务卡片")
@@ -1183,31 +1173,14 @@ impl MentionItem {
     }
 }
 
-fn mention_items(
-    store: Store,
-    session: &EditorSession,
-    editor_events: Signal<u64>,
-    composing: Signal<bool>,
-) -> Vec<MentionItem> {
-    editor_events.get();
-    if composing.get() {
-        return Vec::new();
-    }
-    let state = session.state();
-    let Some(suggestion) = suggestion_state(&state, MENTION_KEY) else {
-        return Vec::new();
-    };
-    if !suggestion.active {
-        return Vec::new();
-    }
-    let query = suggestion.query.clone().unwrap_or_default();
+fn mention_items(store: Store, query: &str) -> Vec<MentionItem> {
     let needle = query.trim().to_lowercase();
     let mut items = Vec::new();
     if let Some(date) = LocalDate::parse(needle.as_str()) {
         items.push(MentionItem::Date(date.to_string()));
     }
     store.bump.get();
-    for (id, title) in store.document_titles_matching(&query, 4) {
+    for (id, title) in store.document_titles_matching(query, 4) {
         items.push(MentionItem::Document(id, title));
     }
     for project in store.projects() {
@@ -1235,12 +1208,25 @@ fn mention_panel(
     editor_events: Signal<u64>,
     composing: Signal<bool>,
 ) -> impl IntoElement {
-    let items_session = session.clone();
-    let items = move || mention_items(store, &items_session, editor_events, composing);
-    let items_list = items.clone();
-    let pick_session = session.clone();
+    let query_session = session.clone();
+    let query = computed(move || {
+        editor_events.get();
+        suggestion_state(&query_session.state(), MENTION_KEY)
+            .filter(|suggestion| suggestion.active)
+            .map(|suggestion| suggestion.query.clone().unwrap_or_default())
+    });
+    let items = computed(move || {
+        if composing.get() {
+            return Vec::new();
+        }
+        query.with(|query| {
+            query
+                .as_deref()
+                .map_or_else(Vec::new, |query| mention_items(store, query))
+        })
+    });
     when(
-        move || !items().is_empty(),
+        move || !items.with(Vec::is_empty),
         move || {
             view()
                 .mx_4()
@@ -1254,10 +1240,9 @@ fn mention_panel(
                 .border_color(tokens::border_subtle())
                 .p_2()
                 .child({
-                    let list = items_list.clone();
-                    let pick = pick_session.clone();
+                    let pick = session.clone();
                     each(
-                        list,
+                        items,
                         // The key is the target's identity, not its label:
                         // two Tasks can share a title, and a duplicated
                         // label would collide in the row list.

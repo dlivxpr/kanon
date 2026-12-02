@@ -14,6 +14,8 @@ fn main() -> impl std::process::Termination {
         serde_json::from_str(include_str!("../nsh.json")).expect("valid nsh.json");
     let window = nsh_core::desktop::MainWindowOptions::from_json(&config["window"])
         .expect("valid window options in nsh.json");
+    let application = nsh_core::desktop::ApplicationOptions::from_json(&config["application"])
+        .expect("valid application options in nsh.json");
     let capabilities = nsh_core::access::Capabilities::from_json(&config["capabilities"])
         .expect("valid capabilities in nsh.json");
     platform::run_app(
@@ -25,6 +27,7 @@ fn main() -> impl std::process::Termination {
                         .into_tokens(),
                 )
                 .capabilities(capabilities)
+                .application(application)
                 .main_window(window),
         ),
         platform::AppOptions {

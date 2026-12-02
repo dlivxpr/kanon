@@ -7,27 +7,29 @@ permissions:
   contents: read
 
 env:
-  NSH_VERSION: v0.6.1
+  NSH_VERSION: v0.8.0
 
 jobs:
   macos:
     runs-on: macos-15
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - name: Install the pinned NSH CLI
+        shell: bash
         run: |
           archive=nsh-macos-arm64.tar.gz
           curl -fsSL "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/$archive" -o "$RUNNER_TEMP/$archive"
-          (cd "$RUNNER_TEMP" && echo "ee1aed2a4d111fe90e6cceca4b9d5f834c9e11cfda525f8be984261a329c06de  $archive" | shasum -a 256 -c -)
+          (cd "$RUNNER_TEMP" && echo "b1e2c66a6bc33ccfc46d32fddf1ff7c28afa4cb77634524b5e614a0cbb6d2dd9  $archive" | shasum -a 256 -c -)
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
       - name: Build and verify the universal disk image
+        shell: bash
         run: |
           test "$(nsh --version | cut -d ' ' -f2)" = "${NSH_VERSION#v}"
           version=$(jq -er .version nsh.json)
@@ -45,7 +47,7 @@ jobs:
           dmg="$RUNNER_TEMP/release-assets/Kanon-$version-macos-universal.dmg"
           hdiutil create -volname Kanon -srcfolder "$stage" -format UDZO "$dmg"
           hdiutil verify "$dmg"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: kanon-macos
           path: ${{ runner.temp }}/release-assets/*.dmg
@@ -56,7 +58,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -66,7 +68,7 @@ jobs:
           $archive = 'nsh-windows-x86_64.zip'
           $zip = Join-Path $env:RUNNER_TEMP $archive
           Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/$archive" -OutFile $zip
-          if ((Get-FileHash $zip).Hash -ne '7952c84b165e13515bd2ad2787ef22622e49ce88cb8d877825e40b40f3aff4be') {
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne 'fb6fcd2b3822572dfbfe55170c3b1013b41209948bc19a164e53e102bd5d5761') {
             throw 'Unexpected NSH archive checksum'
           }
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
@@ -84,7 +86,7 @@ jobs:
           $assets = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'release-assets')
           Copy-Item .nsh/release-build/Kanon-setup.exe (Join-Path $assets.FullName "Kanon-$version-windows-x64-setup.exe")
           Copy-Item .nsh/release-build/Kanon.zip (Join-Path $assets.FullName "Kanon-$version-windows-x64.zip")
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: kanon-windows
           path: ${{ runner.temp }}/release-assets/*

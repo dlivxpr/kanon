@@ -190,6 +190,7 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
         .flex_shrink_0()
         .self_start()
         .sticky()
+        .top(px(0.0))
         .style_when(compact, |s| s.w_full().self_stretch().relative())
         .flex_col()
         .gap_3()

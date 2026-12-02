@@ -1,43 +1,58 @@
 # kanon
 
-Kanon is a pure-Rust [Native Shell 0.6.1](https://github.com/longbridge/nsh/releases/tag/v0.6.1) app for Windows and macOS. `nsh.json` points to the Rust root, `App` in `src/lib.rs`.
+Kanon 是一款面向 Windows 和 macOS 的纯 Rust 应用，基于 [Native Shell 0.8.0](https://github.com/longbridge/nsh/releases/tag/v0.8.0)。`nsh.json` 将 `src/lib.rs` 中的 `App` 指定为 Rust 根组件。
+
+从源码开发时，通过 [rustup](https://rustup.rs/) 安装稳定版 Rust。NSH 0.8.0 要求 Rust 1.97 或更新版本。macOS 需要 Xcode Command Line Tools，Windows 需要 Visual Studio Build Tools 的 C++ 桌面开发工作负载和 Windows SDK。
+
+安装与 `Cargo.toml` 中 `nsh-*` 依赖同版本的 NSH CLI。官方脚本默认安装最新版本，设置 `NSH_VERSION` 可指定版本。[NSH 安装指南](https://nsh.dev/docs/installation.md#installing-a-release)
 
 ```sh
-nsh run                      # native backend on Windows or macOS
-nsh check                    # cargo check of the crate, then type checks App.test.tsx
-nsh test                     # cargo test, then App.test.tsx: the root tested from TypeScript, headless; --target to run it on a platform
-nsh test nsh.json --trace    # headless: what the root mounts, and the time of each commit
-nsh package --target windows # use --target macos on a Mac
+# macOS
+curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.8.0/install.sh | NSH_VERSION=v0.8.0 sh
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-`nsh run` and `nsh package` mount the Rust root without bundling QuickJS. Rust edits rebuild and restart the app.
+```powershell
+# Windows PowerShell
+$env:NSH_VERSION = 'v0.8.0'
+irm https://github.com/longbridge/nsh/releases/download/v0.8.0/install.ps1 | iex
+```
+
+Windows 安装后可在新的终端运行 `nsh --version`，确认版本为 `0.8.0`。从项目根目录运行以下命令。
+
+```sh
+nsh run                      # 在当前平台运行桌面应用
+nsh check                    # 检查 Rust crate，并对 App.test.tsx 做类型检查
+nsh test                     # 运行 Rust 测试和无头 App.test.tsx 测试
+nsh test nsh.json --trace    # 查看无头运行的挂载内容与每次提交的耗时
+nsh package --target windows # 在 macOS 上改用 --target macos
+```
+
+`nsh run` 和 `nsh package` 使用 Rust 根组件，应用无需打包 QuickJS。修改 Rust 代码后，`nsh run` 会重新构建并启动应用。要在真实平台运行 `App.test.tsx`，使用 `nsh test --target windows` 或 `nsh test --target macos`。
 
 ```sh
 cargo run
 ```
 
-This starts the root directly on Win32 or AppKit.
+`cargo run` 通过 Win32 或 AppKit 直接启动桌面应用。`nsh` 命令则使用 Cargo 构建各平台的 runner。升级时请同步 `nsh.json`、`Cargo.toml` 与所用的 NSH CLI 版本。
 
-The `nsh` commands build the app's runners from the NSH crates `Cargo.toml` depends on: crates.io's at the version of
-the `nsh` you run (keep the `nsh-*` dependencies at that version when you upgrade `nsh`), or an NSH checkout's by path.
+原生后端启用 `svg` 来绘制窗口与导航图标，图标描边通过 `currentColor` 使用应用主题色。保留系统标题栏按钮，并通过 NSH 提供的标题栏内边距安排内容。
 
-The native backends opt in to `svg` for the window and navigation icons; their strokes use `currentColor` from the app theme. Keep the system caption controls and use the NSH title-bar insets instead of drawing replacement controls.
+应用图标的源文件是 `assets/kanon.svg`。NSH 打包时在两个平台使用 `assets/kanon.png`，Windows 原生启动器使用包含多种分辨率的 `assets/kanon.ico`。
 
-The application icon source is `assets/kanon.svg`. NSH packages `assets/kanon.png` for both desktops; the direct Windows launcher uses the multi-resolution `assets/kanon.ico`.
+可从 [GitHub Releases](https://github.com/dlivxpr/kanon/releases) 下载桌面安装包。**Package desktop** 工作流产出 Windows x64 安装器和便携 ZIP，以及同时支持 Apple 芯片和 Intel 的 macOS DMG。macOS 应用采用 ad hoc 签名，未经过公证。
 
-Download desktop packages from [GitHub Releases](https://github.com/dlivxpr/kanon/releases). The **Package desktop** workflow builds the Windows x64 installer and portable ZIP, and the macOS universal disk image. The macOS app is ad hoc signed, not notarized.
-Earlier development packages used `com.example.kanon` and keep their own workspace. Export a backup before switching to the release build. If you installed the Windows preview, uninstall it after backing up, then install the release build. Use **恢复到新副本** to open the backup without overwriting the release workspace.
+在 Windows 上本地生成安装器需要 Inno Setup 6。在 macOS 上构建通用 `.app`，先运行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`，再运行 `nsh package --target macos --arch universal`。
 
-Use **设置 → 数据与备份 → 导出备份** to save a complete SQLite snapshot to a new file. **恢复到新副本** opens a separate Kanon window backed by a new file; it never replaces the active workspace or modifies the snapshot. For command-line recovery, launch with `KANON_WORKSPACE_PATH` set to a copy of the snapshot. Keep the original backup separately.
+早期开发包使用 `com.example.kanon`，拥有独立的工作区。切换到发布版前请导出备份。安装过 Windows 预览版的用户，请先备份并卸载预览版，再安装发布版。使用 **恢复到新副本** 打开备份，避免覆盖发布版的工作区。
 
-NSH-generated files stay in `.nsh/`: runner sources in `.nsh/rust/` and default packages in `.nsh/out/`.
-Cargo keeps its normal `target/` directory and respects your existing `CARGO_TARGET_DIR`.
+使用 **设置 → 数据与备份 → 导出备份** 将完整的 SQLite 快照保存到新文件。**恢复到新副本** 会打开一个使用新文件的 Kanon 窗口，保留当前工作区和快照原样。也可以复制快照，将 `KANON_WORKSPACE_PATH` 指向该副本再启动应用。请单独保留原始备份。
 
-We recommend building with [huacnlee/cargo](https://github.com/huacnlee/cargo), the Cargo NSH is developed with: a
-drop-in fork that builds each dependency once for all your projects and Git worktrees and keeps its build directory
-under a size limit on its own, with nothing to configure. It builds under `~/.cargo/targets/` and still puts the
-binaries in `target/`; it replaces `~/.cargo/bin/cargo`, and its README says how to put rustup's back.
+NSH 生成的文件位于 `.nsh/`，其中 `.nsh/rust/` 存放 runner 源码，`.nsh/out/` 是打包的默认输出目录。
+Cargo 默认使用 `target/`，也支持已有的 `CARGO_TARGET_DIR` 设置。
+
+也可使用 NSH 开发时采用的 [huacnlee/cargo](https://github.com/huacnlee/cargo)。这个 Cargo fork 可在项目与 Git worktree 之间复用依赖构建产物，并自动管理 `~/.cargo/targets/` 的大小。构建后的二进制文件仍放在 `target/`。安装会替换 `~/.cargo/bin/cargo`，该项目的 README 提供还原 rustup 默认 Cargo 的方法。
 
 ```sh
-curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh     # Windows: irm https://huacnlee.github.io/cargo/install.ps1 | iex
+curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh     # Windows：irm https://huacnlee.github.io/cargo/install.ps1 | iex
 ```

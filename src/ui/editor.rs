@@ -311,8 +311,9 @@ pub(crate) fn paper_body() -> RichEditorElement {
         .into(),
     );
     classes.task_checkbox = Some(
-        "size-4 mt-1.5 mr-2 flex-none rounded-sm border border-(--fg-muted) checked:border-4 checked:border-(--positive) focus-within:outline-2 focus-within:outline-(--accent-ink)".into(),
+        "size-4 mt-1.5 mr-2 flex-none rounded-sm border border-(--fg-muted) checked:border-(--positive) checked:bg-(--positive) focus-within:outline-2 focus-within:outline-(--accent-ink)".into(),
     );
+    classes.task_checkmark = Some("text-(--positive-foreground)".into());
     rich_editor()
         .classes(classes)
         .styles(paper_body_styles)
