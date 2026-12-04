@@ -1682,6 +1682,15 @@ impl Workspace {
         })
     }
 
+    /// Records a checkpoint only if the expected committed version is still current.
+    pub(crate) fn save_automatic_revision(&mut self, id: i64, version: i64) -> Result<bool> {
+        Ok(self.conn.execute(
+            "INSERT INTO document_revisions (document_id, title, body, name, created_at) \
+             SELECT id, title, body, NULL, ? FROM documents WHERE id = ? AND version = ?",
+            params![self.stamp(), id, version],
+        )? != 0)
+    }
+
     /// Indexes a Linked Task Card or `@` mention inside a Document.
     #[allow(clippy::too_many_arguments)]
     pub fn add_document_reference(
@@ -1721,23 +1730,16 @@ impl Workspace {
 
     /// Loads a Document.
     pub fn document(&self, id: i64) -> Result<Option<Document>> {
+        load_document(&self.conn, id)
+    }
+
+    pub(crate) fn document_version(&self, id: i64) -> Result<Option<i64>> {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, book_id, title, body, updated_at, word_count, version \
-                 FROM documents WHERE id = ?",
+                "SELECT version FROM documents WHERE id = ?",
                 params![id],
-                |row| {
-                    Ok(Document {
-                        id: row.get(0)?,
-                        book_id: row.get(1)?,
-                        title: row.get(2)?,
-                        body: row.get(3)?,
-                        updated_at: row.get(4)?,
-                        word_count: row.get::<_, i64>(5)? as u64,
-                        version: row.get(6)?,
-                    })
-                },
+                |row| row.get(0),
             )
             .optional()?)
     }
@@ -1944,13 +1946,8 @@ impl Workspace {
             return Err(WorkspaceError::NotFound(format!("document {document_id}")));
         }
         reconcile_references(&tx, document_id, &final_body, &now)?;
-        tx.commit()?;
-
-        let document = self
-            .document(document_id)?
-            .expect("document exists after promotion");
-        let reference = self
-            .conn
+        let document = load_document(&tx, document_id)?.expect("document exists after promotion");
+        let reference = tx
             .query_row(
                 "SELECT id, document_id, ref_type, target_kind, target_id, target_label, position \
                  FROM document_references \
@@ -1962,6 +1959,7 @@ impl Workspace {
             .ok_or_else(|| {
                 WorkspaceError::InvalidPromotion(format!("reference for task {task_id} missing"))
             })?;
+        tx.commit()?;
         Ok(Promotion {
             task_id,
             document,
@@ -2004,8 +2002,9 @@ impl Workspace {
             return Err(WorkspaceError::NotFound(format!("document {id}")));
         }
         reconcile_references(&tx, id, body, &now)?;
+        let document = load_document(&tx, id)?.expect("document exists after update");
         tx.commit()?;
-        Ok(self.document(id)?.expect("document exists after update"))
+        Ok(document)
     }
 
     /// Every reference across the workspace pointing at
@@ -2719,6 +2718,27 @@ fn document_exists(conn: &Connection, document_id: i64) -> Result<bool> {
         )
         .optional()?
         .is_some())
+}
+
+fn load_document(conn: &Connection, id: i64) -> Result<Option<Document>> {
+    Ok(conn
+        .query_row(
+            "SELECT id, book_id, title, body, updated_at, word_count, version \
+             FROM documents WHERE id = ?",
+            params![id],
+            |row| {
+                Ok(Document {
+                    id: row.get(0)?,
+                    book_id: row.get(1)?,
+                    title: row.get(2)?,
+                    body: row.get(3)?,
+                    updated_at: row.get(4)?,
+                    word_count: row.get::<_, i64>(5)? as u64,
+                    version: row.get(6)?,
+                })
+            },
+        )
+        .optional()?)
 }
 
 fn reference_from_row(row: &Row<'_>) -> std::result::Result<DocumentReference, rusqlite::Error> {

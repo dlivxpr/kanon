@@ -75,7 +75,7 @@ fn install_tray() {
     );
 }
 
-/// Only the mounted editor can have a pending draft; it owns this callback.
+/// Register the workbench's quit check for the lifetime of the window.
 pub(crate) fn check_before_quit(can_quit: impl Fn() -> bool + 'static) {
     if let Some(check) = use_context::<QuitCheck>() {
         check.0.replace(Some(Box::new(can_quit)));

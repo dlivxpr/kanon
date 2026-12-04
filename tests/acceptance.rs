@@ -32,10 +32,20 @@ fn temp_db(name: &str) -> PathBuf {
 }
 
 fn start_sized(path: &std::path::Path, now: &str, width: f32) -> Headless {
+    start_with_clock(path, now, width, nsh_engine::Clock::system())
+}
+
+fn start_with_clock(
+    path: &std::path::Path,
+    now: &str,
+    width: f32,
+    clock: nsh_engine::Clock,
+) -> Headless {
     let path = path.to_string_lossy().into_owned();
     let now = now.to_owned();
     Headless::start(EngineConfig {
         viewport: Size::new(Points(width), Points(800.0)),
+        clock,
         ..EngineConfig::new(Root::new::<nsh_app_kanon::App>(move || AppProps {
             workspace_path: Some(path.clone()).into(),
             fixed_now: Some(now.clone()).into(),
@@ -191,5 +201,136 @@ fn project_to_document_to_task_journey_survives_restart() -> Result<(), String> 
     );
 
     let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn document_draft_survives_switching_tabs_before_autosave() -> Result<(), String> {
+    let path = temp_db("draft-tabs");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        let doc = ws.create_document(book.id, None, "旧标题").unwrap();
+        ws.save_document(doc.id, "旧标题", "原文").unwrap();
+        doc.id
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    app.wait_for("今天")?;
+    app.press("id:nav-知识库")?;
+    app.press("打开知识库 手册")?;
+    app.press("id:catalog-tree >> text:旧标题")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "已更新")?;
+    app.type_text("label:文档正文", "未保存的正文")?;
+    app.press("新建标签页")?;
+    let stored = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(stored.title, "旧标题");
+    assert_eq!(stored.body, "原文");
+    app.press("label:标签页 旧标题")?;
+    app.wait_for("text:旧标题已更新")?;
+    app.wait_for("未保存的正文原文")?;
+    app.run_for(Duration::from_millis(600))?;
+    let first_save = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(first_save.title, "旧标题已更新");
+    app.type_text("label:文档标题", "二次")?;
+    app.run_for(Duration::from_millis(330))?;
+    app.type_text("label:文档标题", "定稿")?;
+    app.run_for(Duration::from_millis(300))?;
+    let stored = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(
+        stored.title, "旧标题已更新",
+        "the earlier timer cannot save a newer edit"
+    );
+    app.run_for(Duration::from_millis(600))?;
+    drop(app);
+    let reopened = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(reopened.title, "旧标题已更新二次定稿");
+    assert_eq!(reopened.body.trim(), "未保存的正文原文");
+    std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
+fn project_document_conflict_survives_tab_switch_and_requires_an_explicit_choice()
+-> Result<(), String> {
+    let path = temp_db("project-draft-conflict");
+    let now = "2026-11-20 09:00";
+    let (id, other_id) = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_project("修订", "#547093", "", Some(book.id), None)
+            .unwrap();
+        let doc = ws.create_document(book.id, None, "项目文档").unwrap();
+        ws.save_document(doc.id, "项目文档", "原文").unwrap();
+        let other = ws.create_document(book.id, None, "另一篇文档").unwrap();
+        ws.save_document(other.id, "另一篇文档", "另一篇正文")
+            .unwrap();
+        (doc.id, other.id)
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_project(&mut app)?;
+    open_linked_document(&mut app, "项目文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "草稿")?;
+    app.type_text("label:文档正文", "第一段")?;
+    seed(&path, now, |ws| {
+        ws.save_document(id, "外部标题", "外部正文").unwrap()
+    });
+    app.press("新建标签页")?;
+    app.run_for(Duration::from_millis(600))?;
+    app.press("id:nav-知识库")?;
+    app.press("打开知识库 手册")?;
+    app.press("id:catalog-tree >> text:外部标题")?;
+    app.wait_for("id:project-view")?;
+    app.wait_for("text:项目文档草稿")?;
+    app.wait_for("第一段原文")?;
+    app.wait_for("版本冲突 · 草稿已保留")?;
+
+    // Neither navigation nor canceling the conflict decision overwrites the external writer.
+    app.press("id:catalog-tree >> text:另一篇文档")?;
+    app.wait_for("text:项目文档草稿")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("取消".to_owned()));
+    app.press("处理冲突…")?;
+    let stored = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(
+        (stored.title.as_str(), stored.body.as_str()),
+        ("外部标题", "外部正文")
+    );
+
+    // Confirm only against the version encountered by the failed save.
+    seed(&path, now, |ws| {
+        ws.save_document(id, "再次修改", "外部第二版").unwrap()
+    });
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("用草稿覆盖".to_owned()));
+    app.press("处理冲突…")?;
+    let stored = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(stored.body, "外部第二版");
+    app.wait_for("版本冲突 · 草稿已保留")?;
+    app.press("处理冲突…")?;
+    app.wait_for("已自动保存")?;
+    app.press("id:catalog-tree >> text:另一篇文档")?;
+    app.wait_for("另一篇正文")?;
+    app.run_for(Duration::from_secs(1))?;
+    drop(app);
+
+    let (reopened, other) = seed(&path, now, |ws| {
+        (
+            ws.document(id).unwrap().unwrap(),
+            ws.document(other_id).unwrap().unwrap(),
+        )
+    });
+    assert_eq!(reopened.title, "项目文档草稿");
+    assert_eq!(reopened.body.trim(), "第一段原文");
+    assert_eq!(other.body, "另一篇正文");
+    std::fs::remove_file(path).unwrap();
     Ok(())
 }
