@@ -440,18 +440,13 @@ impl Store {
     }
 
     pub(crate) fn save_editors_before_quit(&self) -> bool {
-        let keys = self
-            .editors
-            .drafts
-            .with(|drafts| drafts.iter().map(|draft| draft.key).collect::<Vec<_>>());
-        for key in keys {
-            if !self.flush_editor(key) {
-                self.activate_tab_by_id(key.tab_id);
-                return false;
-            }
-            self.checkpoint(key);
+        // Keep the mounted editor available until the input method finishes.
+        // Trying a background draft first could surface an error we cannot
+        // focus without abandoning the active composition.
+        if self.active_editor_composing() {
+            return false;
         }
-        true
+        batch(|| self.finish_matching_editors(|_| true))
     }
 
     pub(crate) fn has_editors(&self) -> bool {

@@ -982,51 +982,193 @@ fn open_seeded_document(app: &mut Headless, title: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[test]
-fn desktop_close_and_reopen_retain_the_editor_and_quit_saves_its_draft() -> Result<(), String> {
-    use nsh_core::platform::Os;
+const QUIT_TEST_NOW: &str = "2026-11-20 09:00";
 
+fn start_desktop_for_quit(path: &std::path::Path, os: nsh_core::platform::Os) -> Headless {
     let manifest: serde_json::Value = serde_json::from_str(include_str!("../nsh.json")).unwrap();
-    let now = "2026-11-20 09:00";
+    let workspace_path = path.to_string_lossy().into_owned();
+    let root = Root::new::<nsh_app_kanon::App>(move || AppProps {
+        workspace_path: Some(workspace_path.clone()).into(),
+        fixed_now: Some(QUIT_TEST_NOW.to_owned()).into(),
+    })
+    .capabilities(nsh_core::access::Capabilities::from_json(&manifest["capabilities"]).unwrap())
+    .application(
+        nsh_core::desktop::ApplicationOptions::from_json(&manifest["application"]).unwrap(),
+    )
+    .main_window(nsh_core::desktop::MainWindowOptions::from_json(&manifest["window"]).unwrap());
+    let mut config = EngineConfig::new(root);
+    config.environment.os = os;
+    config.environment.reduce_motion = true;
+    config.viewport = Size::new(Points(1440.0), Points(800.0));
+    config.clock = nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    Headless::start(config).expect("start the desktop workbench")
+}
+
+fn seed_quit_documents(path: &std::path::Path) -> (i64, i64) {
+    seed(path, QUIT_TEST_NOW, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_project("修订项目", "#547093", "", Some(book.id), None)
+            .unwrap();
+        let standalone = ws.create_document(book.id, None, "独立文档").unwrap();
+        let project = ws.create_document(book.id, None, "项目文档").unwrap();
+        ws.save_document(standalone.id, "独立文档", "独立原文").unwrap();
+        ws.save_document(project.id, "项目文档", "项目原文").unwrap();
+        (standalone.id, project.id)
+    })
+}
+
+fn open_quit_project_document(app: &mut Headless, title: &str) -> Result<(), String> {
+    app.press("id:sidebar-project")?;
+    app.wait_for("id:project-view")?;
+    app.press("关联文档")?;
+    app.press(&format!("id:catalog-tree >> text:{title}"))?;
+    app.wait_for("编辑")
+}
+
+#[test]
+fn desktop_quit_saves_every_draft_after_close_and_reopen() -> Result<(), String> {
+    use nsh_core::platform::Os;
     for os in [Os::MacOs, Os::Windows] {
-        let path = temp_db("desktop-reopen");
-        let id = seed(&path, now, |ws| {
-            let book = ws.create_knowledge_base("手册").unwrap();
-            let doc = ws.create_document(book.id, None, "草稿").unwrap();
-            ws.save_document(doc.id, "草稿", "原文").unwrap();
-            doc.id
-        });
-        let workspace_path = path.to_string_lossy().into_owned();
-        let root = Root::new::<nsh_app_kanon::App>(move || AppProps {
-            workspace_path: Some(workspace_path.clone()).into(),
-            fixed_now: Some(now.to_owned()).into(),
-        })
-        .capabilities(nsh_core::access::Capabilities::from_json(
-            &manifest["capabilities"],
-        )?)
-        .main_window(nsh_core::desktop::MainWindowOptions::from_json(
-            &manifest["window"],
-        )?);
-        let mut config = EngineConfig::new(root);
-        config.environment.os = os;
-        config.viewport = Size::new(Points(1280.0), Points(800.0));
-        let mut app = Headless::start(config).map_err(|error| error.to_string())?;
-        open_seeded_document(&mut app, "草稿")?;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.sqlite3");
+        let (standalone, project) = seed_quit_documents(&path);
+        let mut app = start_desktop_for_quit(&path, os);
+        open_seeded_document(&mut app, "独立文档")?;
         app.press("编辑")?;
         app.press_window_close("main")?;
         assert!(!app.window_state("main")?.expect("retained window").visible);
         assert!(!app.quit());
         app.reopen()?;
         assert!(app.window_state("main")?.expect("reopened window").visible);
-        app.type_text("label:文档正文", "待保存")?;
+        app.type_text("label:文档标题", "定稿")?;
+        app.type_text("label:文档正文", "独立补充")?;
+
+        app.press("新建标签页")?;
+        open_quit_project_document(&mut app, "项目文档")?;
+        app.press("编辑")?;
+        app.type_text("label:文档标题", "发布版")?;
+        app.type_text("label:文档正文", "项目补充")?;
+
+        // The manual clock keeps both drafts ahead of the autosave deadline.
+        seed(&path, QUIT_TEST_NOW, |ws| {
+            assert_eq!(ws.document(standalone).unwrap().unwrap().body, "独立原文");
+            assert_eq!(ws.document(project).unwrap().unwrap().body, "项目原文");
+        });
         app.quit_request()?;
         assert!(app.quit());
+        // Headless records Quit without tearing down the mount. A successful
+        // flush should have closed the foreground editor and released ownership.
+        assert!(!app.shows("完成"), "successful Quit leaves no active editor");
         drop(app);
-        let body = seed(&path, now, |ws| ws.document(id).unwrap().unwrap().body);
-        assert!(body.contains("待保存"), "saved document: {body}");
-        std::fs::remove_file(path).unwrap();
+
+        let mut reopened = start_desktop_for_quit(&path, os);
+        open_seeded_document(&mut reopened, "独立文档定稿")?;
+        reopened.wait_for("独立补充独立原文")?;
+        open_quit_project_document(&mut reopened, "项目文档发布版")?;
+        reopened.wait_for("项目补充项目原文")?;
     }
     Ok(())
+}
+
+#[test]
+fn desktop_quit_waits_for_confirmed_composition() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.sqlite3");
+    let (standalone, project) = seed_quit_documents(&path);
+    let os = nsh_core::platform::Os::Windows;
+    let mut app = start_desktop_for_quit(&path, os);
+    open_seeded_document(&mut app, "独立文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "独立补充")?;
+
+    app.press("新建标签页")?;
+    open_quit_project_document(&mut app, "项目文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "项目补充")?;
+    app.compose("label:文档标题", "gou si")?;
+
+    app.quit_request()?;
+    assert!(!app.quit());
+    assert!(!app.screen().enabled("完成")?, "composition is still active");
+    app.wait_for("项目补充项目原文")?;
+    seed(&path, QUIT_TEST_NOW, |ws| {
+        assert_eq!(ws.document(standalone).unwrap().unwrap().body, "独立原文");
+        let project = ws.document(project).unwrap().unwrap();
+        assert_eq!(project.title, "项目文档");
+        assert_eq!(project.body, "项目原文");
+    });
+
+    // Typing the confirmed characters ends the marked input in Headless.
+    app.type_text("label:文档标题", "构思")?;
+    app.quit_request()?;
+    assert!(app.quit());
+    drop(app);
+
+    let mut reopened = start_desktop_for_quit(&path, os);
+    open_seeded_document(&mut reopened, "独立文档")?;
+    reopened.wait_for("独立补充独立原文")?;
+    open_quit_project_document(&mut reopened, "项目文档构思")?;
+    reopened.wait_for("项目补充项目原文")
+}
+
+#[test]
+fn desktop_quit_focuses_the_conflicting_draft_and_retries_after_resolution() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.sqlite3");
+    let (standalone, project) = seed_quit_documents(&path);
+    let os = nsh_core::platform::Os::Windows;
+    let mut app = start_desktop_for_quit(&path, os);
+    open_seeded_document(&mut app, "独立文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "定稿")?;
+    app.type_text("label:文档正文", "独立补充")?;
+
+    app.press("新建标签页")?;
+    open_quit_project_document(&mut app, "项目文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "草稿")?;
+    app.type_text("label:文档正文", "项目补充")?;
+    seed(&path, QUIT_TEST_NOW, |ws| {
+        ws.save_document(project, "外部标题", "外部正文").unwrap();
+    });
+    app.press("label:标签页 独立文档")?;
+    app.press_window_close("main")?;
+    assert!(!app.window_state("main")?.unwrap().visible);
+
+    app.quit_request()?;
+    assert!(!app.quit());
+    assert!(app.window_state("main")?.unwrap().visible);
+    app.wait_for("id:project-view")?;
+    app.wait_for("版本冲突 · 草稿已保留")?;
+    app.wait_for("text:项目文档草稿")?;
+    app.wait_for("项目补充项目原文")?;
+    seed(&path, QUIT_TEST_NOW, |ws| {
+        let saved = ws.document(standalone).unwrap().unwrap();
+        assert_eq!(saved.title, "独立文档定稿");
+        assert_eq!(saved.body.trim(), "独立补充独立原文");
+        let external = ws.document(project).unwrap().unwrap();
+        assert_eq!(external.title, "外部标题");
+        assert_eq!(external.body, "外部正文");
+    });
+
+    app.press("label:标签页 独立文档定稿")?;
+    app.wait_for("完成")?;
+    app.type_text("label:文档正文", "二次补充")?;
+    app.quit_request()?;
+    assert!(!app.quit(), "retrying Quit cannot overwrite a conflict");
+    app.wait_for("处理冲突…")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("用草稿覆盖".to_owned()));
+    app.press("处理冲突…")?;
+    app.wait_for("已自动保存")?;
+    app.quit_request()?;
+    assert!(app.quit());
+    drop(app);
+
+    let mut reopened = start_desktop_for_quit(&path, os);
+    open_seeded_document(&mut reopened, "独立文档定稿")?;
+    reopened.wait_for("二次补充独立补充独立原文")?;
+    open_quit_project_document(&mut reopened, "项目文档草稿")?;
+    reopened.wait_for("项目补充项目原文")
 }
 
 #[test]
