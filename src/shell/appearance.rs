@@ -721,7 +721,7 @@ fn data_page(store: Store, content: View) -> View {
         .child(preference_row(
             "恢复工作区备份",
             "选择备份并保存为新文件。副本会在独立窗口打开，原工作区与备份不变。",
-            app_button(ButtonKind::Soft, "恢复到新副本", move || {
+            app_button(ButtonKind::Soft, "恢复到新副本…", move || {
                 backup::restore(busy, notice)
             })
             .disabled(busy)

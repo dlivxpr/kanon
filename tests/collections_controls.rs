@@ -544,6 +544,109 @@ fn importing_markdown_adds_a_document_to_the_chosen_book_without_rebinding_ids()
 }
 
 #[test]
+fn settings_backup_distinguishes_incompatible_source_and_occupied_destination() -> Result<(), String>
+{
+    let files = tempfile::tempdir().unwrap();
+    let live = files.path().join("live.sqlite3");
+    let source = files.path().join("source.sqlite3");
+    let incompatible = files.path().join("foreign.sqlite3");
+    let unused = files.path().join("unused.sqlite3");
+    let occupied = files.path().join("occupied.sqlite3");
+    let now = "2026-11-20 09:00";
+    seed(&live, now, |ws| {
+        ws.create_knowledge_base("当前资料").unwrap()
+    });
+    seed(&source, now, |ws| {
+        ws.create_knowledge_base("备份资料").unwrap()
+    });
+    let foreign = rusqlite::Connection::open(&incompatible).unwrap();
+    foreign
+        .execute_batch("CREATE TABLE recipes (name TEXT); PRAGMA application_id = 123;")
+        .unwrap();
+    foreign.close().unwrap();
+    std::fs::write(&occupied, b"existing destination").unwrap();
+    let live_bytes = std::fs::read(&live).unwrap();
+    let foreign_bytes = std::fs::read(&incompatible).unwrap();
+    let backup_bytes = std::fs::read(&source).unwrap();
+
+    let mut app = start(&live, now);
+    app.wait_for("id:nav-设置")?;
+    app.press("id:nav-设置")?;
+    app.press("label:数据与备份")?;
+    app.on_pick_paths(vec![incompatible.clone()])?;
+    app.on_pick_save_path(Some(unused.clone()))?;
+    app.press("恢复到新副本…")?;
+    app.wait_for("这不是兼容的 Kanon 工作区备份。请选择其他备份。")?;
+    assert!(!unused.exists());
+
+    app.on_pick_paths(vec![source.clone()])?;
+    app.on_pick_save_path(Some(occupied.clone()))?;
+    app.press("恢复到新副本…")?;
+    app.wait_for("文件已存在。请选择一个新文件名。")?;
+    drop(app);
+    assert_eq!(std::fs::read(live).unwrap(), live_bytes);
+    assert_eq!(std::fs::read(incompatible).unwrap(), foreign_bytes);
+    assert_eq!(std::fs::read(source).unwrap(), backup_bytes);
+    assert_eq!(std::fs::read(occupied).unwrap(), b"existing destination");
+    Ok(())
+}
+
+#[test]
+fn settings_backup_checks_source_changed_during_destination_selection() -> Result<(), String> {
+    use nsh_core::{Command, MountItem, file_dialog::FileRequest};
+
+    let files = tempfile::tempdir().unwrap();
+    let live = files.path().join("live.sqlite3");
+    let source = files.path().join("source.sqlite3");
+    let destination = files.path().join("recovered.sqlite3");
+    let now = "2026-11-20 09:00";
+    seed(&live, now, |ws| {
+        ws.create_knowledge_base("当前知识库").unwrap()
+    });
+    let document_id = seed(&source, now, |ws| {
+        let book = ws.create_knowledge_base("备份知识库").unwrap();
+        ws.create_document(book.id, None, "备份文档").unwrap().id
+    });
+    let live_bytes = std::fs::read(&live).unwrap();
+    let mut app = start(&live, now);
+    app.wait_for("id:nav-设置")?;
+    app.press("id:nav-设置")?;
+    app.press("label:数据与备份")?;
+    app.on_pick_paths(vec![source.clone()])?;
+    app.on_pick_save_path(Some(destination.clone()))?;
+    let update = source.clone();
+    let (observed, changed) = std::sync::mpsc::channel();
+    // The driver observes the native save dialog before returning the user's path.
+    app.observe(move |_, batch| {
+        if batch.items.iter().any(|item| {
+            matches!(
+                item,
+                MountItem::Command { command: Command::FileRequest { request, .. }, .. }
+                    if matches!(&**request, FileRequest::SaveDialog(_))
+            )
+        }) {
+            let conn = rusqlite::Connection::open(&update).unwrap();
+            conn.pragma_update(None, "foreign_keys", false).unwrap();
+            conn.execute(
+                "UPDATE documents SET book_id = 9999 WHERE id = ?1",
+                [document_id],
+            )
+            .unwrap();
+            conn.close().unwrap();
+            observed.send(std::fs::read(&update).unwrap()).unwrap();
+        }
+    });
+    app.press("恢复到新副本…")?;
+    app.wait_for("备份中的数据关联已损坏。请选择其他备份。")?;
+    drop(app);
+    assert!(!destination.exists());
+    assert_eq!(std::fs::read(source).unwrap(), changed.try_recv().unwrap());
+    assert_eq!(std::fs::read(live).unwrap(), live_bytes);
+    assert_eq!(std::fs::read_dir(files.path()).unwrap().count(), 2);
+    Ok(())
+}
+
+#[test]
 fn tag_cloud_lists_live_rows_across_modules_and_navigates() -> Result<(), String> {
     let path = temp_db("tags-view");
     let now = "2026-11-20 09:00";

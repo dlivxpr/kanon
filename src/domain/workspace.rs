@@ -9,7 +9,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::clock::{Clock, SystemClock};
 use super::date::{LocalDate, LocalDateTime, LocalTime};
@@ -18,6 +18,7 @@ use super::task::{
     NewTask, Priority, ProjectRef, Subtask, Tag, Task, TaskAggregate, TaskPatch, TaskStatus,
 };
 
+mod backup;
 mod collections;
 pub use collections::*;
 mod quick_notes;
@@ -58,6 +59,10 @@ pub enum WorkspaceError {
     UnknownWorkspace,
     /// Recognized Kanon workspace written by a newer version.
     NewerWorkspace(i32),
+    /// The backup snapshot failed SQLite's consistency check.
+    DamagedBackup(String),
+    /// A required relationship in the backup snapshot is broken.
+    BrokenBackupRelationships(String),
 }
 
 impl fmt::Display for WorkspaceError {
@@ -75,6 +80,10 @@ impl fmt::Display for WorkspaceError {
             Self::UnknownWorkspace => write!(f, "unrecognized Kanon workspace format"),
             Self::NewerWorkspace(version) => {
                 write!(f, "workspace format {version} requires a newer Kanon")
+            }
+            Self::DamagedBackup(details) => write!(f, "damaged SQLite backup: {details}"),
+            Self::BrokenBackupRelationships(details) => {
+                write!(f, "broken workspace relationships: {details}")
             }
         }
     }
@@ -526,33 +535,6 @@ impl Workspace {
     /// relationships. The destination must be a new file.
     pub fn export_backup(&self, destination: &Path) -> Result<()> {
         Self::copy_snapshot(&self.conn, destination)
-    }
-
-    /// Recover a backup to a new workspace. Neither the input file nor
-    /// any existing destination is opened for writing.
-    pub fn restore_backup_copy(backup: &Path, destination: &Path) -> Result<()> {
-        let conn = Connection::open_with_flags(
-            backup,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        conn.pragma_update(None, "trusted_schema", false)?;
-        let identity =
-            conn.pragma_query_value(None, "application_id", |row| row.get::<_, i32>(0))?;
-        let version = conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))?;
-        if identity != APPLICATION_ID || !(1..=SCHEMA_VERSION).contains(&version) {
-            return Err(WorkspaceError::InvalidOperation(
-                "not a compatible Kanon backup".to_owned(),
-            ));
-        }
-        let clean = conn.query_row("PRAGMA quick_check(1)", [], |row| {
-            Ok(row.get_ref(0)?.as_str()? == "ok")
-        })?;
-        if !clean {
-            return Err(WorkspaceError::InvalidOperation(
-                "invalid SQLite backup".to_owned(),
-            ));
-        }
-        Self::copy_snapshot(&conn, destination)
     }
 
     fn copy_snapshot(conn: &Connection, destination: &Path) -> Result<()> {
