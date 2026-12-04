@@ -32,7 +32,7 @@ pub struct AppProps {
     /// The workspace SQLite file, or `None` for in-memory.
     pub workspace_path: Prop<Option<String>>,
     /// A fixed local datetime `YYYY-MM-DD HH:MM` (deterministic tests),
-    /// or `None` for the system clock.
+    /// or `None` for the host's manual clock or the system clock.
     pub fixed_now: Prop<Option<String>>,
 }
 
@@ -84,7 +84,14 @@ fn workbench(props: &AppProps) -> View {
                 ));
             }
         },
-        None => Arc::new(SystemClock),
+        None => {
+            let clock = nsh_core::time::current();
+            if clock.is_manual() {
+                Arc::new(HostClock(clock))
+            } else {
+                Arc::new(SystemClock)
+            }
+        }
     };
     let path = props
         .workspace_path
@@ -112,6 +119,20 @@ fn workbench(props: &AppProps) -> View {
             "此工作区需要更新版本的 Kanon（文件格式 {version}）。请更新 Kanon 后重试。"
         )),
         Err(err) => error_panel(&format!("Kanon: cannot open the workspace: {err}")),
+    }
+}
+
+/// A manual host's wall time represents floating local time, independent of the test machine's zone.
+struct HostClock(nsh_core::time::Clock);
+
+impl Clock for HostClock {
+    fn now(&self) -> LocalDateTime {
+        let seconds = self.0.unix_ms().div_euclid(1_000.0) as i64;
+        let now = time::OffsetDateTime::from_unix_timestamp(seconds).expect("valid host wall time");
+        LocalDateTime::new(
+            domain::LocalDate::new(now.year(), now.month() as u8, now.day()),
+            domain::LocalTime::new(now.hour(), now.minute()),
+        )
     }
 }
 

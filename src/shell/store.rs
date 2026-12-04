@@ -5,8 +5,11 @@
 //! through these methods into `Workspace`, and the `bump` revision signal
 //! re-runs the bound queries against the fresh snapshot.
 
+use std::time::Duration;
+
 use nsh_core::platform::Appearance;
 use nsh_core::prelude::*;
+use nsh_core::time::unix_ms;
 
 use crate::domain::{
     DocumentRevision, LocalDate, LocalDateTime, NewTask, TaskAggregate, TaskGroups, TaskPatch,
@@ -69,6 +72,8 @@ struct ScenePanel {
 #[derive(Clone, Copy)]
 pub struct Store {
     workspace: Stored<Workspace>,
+    now: Signal<LocalDateTime>,
+    today: Memo<LocalDate>,
     appearance: Signal<Appearance>,
     preference_revision: Signal<u64>,
     /// Bumped after every workspace mutation so bound queries re-run.
@@ -88,7 +93,9 @@ pub struct Store {
 
 impl Store {
     pub fn new(workspace: Workspace) -> Self {
-        let today = workspace.today();
+        let initial_now = workspace.now();
+        let now = signal(initial_now);
+        let today = computed(move || now.get().date);
         let startup = match workspace
             .preference(PREF_START_PAGE)
             .ok()
@@ -135,10 +142,12 @@ impl Store {
         }
         Self {
             workspace: stored(workspace),
+            now,
+            today,
             appearance: signal(appearance),
             preference_revision: signal(0),
             bump: signal(0),
-            strip: signal(TabStrip::new(startup, today)),
+            strip: signal(TabStrip::new(startup, initial_now.date)),
             sidebar_collapsed: signal(sidebar_collapsed),
             sidebar_temp_expand: signal(false),
             panels: signal(panels),
@@ -148,12 +157,35 @@ impl Store {
         }
     }
 
+    pub(super) fn watch_clock(&self) {
+        const MINUTE_MS: f64 = 60_000.0;
+        let store = *self;
+        let refresh = move || store.now.set(store.workspace.with(|ws| ws.now()));
+        effect(move || {
+            // Re-read and realign after either a system wake or a lifecycle change.
+            wake_count();
+            lifecycle();
+            refresh();
+            spawn(async move {
+                loop {
+                    let delay_ms = MINUTE_MS - unix_ms().rem_euclid(MINUTE_MS);
+                    timer(Duration::from_secs_f64(delay_ms / 1_000.0)).await;
+                    refresh();
+                }
+            });
+        });
+    }
+
     // ------------------------------------------------------------------
-    // Reads (bindings re-run on `bump`)
+    // Reads (bindings re-run on the workspace revision or relevant time)
     // ------------------------------------------------------------------
 
     pub fn now(&self) -> LocalDateTime {
-        self.workspace.with(|ws| ws.now())
+        self.now.get()
+    }
+
+    pub(crate) fn today(&self) -> LocalDate {
+        self.today.get()
     }
 
     pub fn tasks_for_date(&self, date: LocalDate) -> Vec<TaskAggregate> {
@@ -169,8 +201,9 @@ impl Store {
 
     pub fn task_groups(&self) -> TaskGroups {
         self.bump.get();
+        let now = self.now();
         self.workspace
-            .with(|ws| ws.task_groups().unwrap_or_default())
+            .with(|ws| ws.task_groups_at(now).unwrap_or_default())
     }
 
     pub fn inbox_count(&self) -> usize {
@@ -190,8 +223,9 @@ impl Store {
 
     pub fn upcoming_tasks(&self) -> Vec<TaskAggregate> {
         self.bump.get();
+        let today = self.today();
         self.workspace
-            .with(|ws| ws.upcoming_tasks().unwrap_or_default())
+            .with(|ws| ws.upcoming_tasks_after(today).unwrap_or_default())
     }
 
     pub fn projects(&self) -> Vec<crate::domain::Project> {
@@ -307,14 +341,16 @@ impl Store {
 
     pub fn carryover_count(&self) -> usize {
         self.bump.get();
+        let today = self.today();
         self.workspace
-            .with(|ws| ws.carryover_count().unwrap_or_default())
+            .with(|ws| ws.carryover_count_before(today).unwrap_or_default())
     }
 
     pub(crate) fn carryover_task_ids(&self) -> Vec<i64> {
         self.bump.get();
+        let today = self.today();
         self.workspace
-            .with(|ws| ws.carryover_task_ids().unwrap_or_default())
+            .with(|ws| ws.carryover_task_ids_before(today).unwrap_or_default())
     }
 
     // ------------------------------------------------------------------

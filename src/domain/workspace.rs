@@ -757,24 +757,27 @@ impl Workspace {
     /// How many tasks Carryover would move today (the badge on its
     /// button).
     pub fn carryover_count(&self) -> Result<usize> {
-        let today = self.today().to_string();
+        self.carryover_count_before(self.today())
+    }
+
+    pub(crate) fn carryover_count_before(&self, date: LocalDate) -> Result<usize> {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM tasks WHERE trashed_at IS NULL AND status IN ('todo', 'doing') \
              AND scheduled_date IS NOT NULL AND scheduled_date < ?",
-            params![today],
+            params![date.to_string()],
             |row| row.get::<_, i64>(0),
         )? as usize)
     }
 
     /// IDs the Carryover action would move, oldest scheduled day first.
-    pub(crate) fn carryover_task_ids(&self) -> Result<Vec<i64>> {
+    pub(crate) fn carryover_task_ids_before(&self, date: LocalDate) -> Result<Vec<i64>> {
         let mut stmt = self.conn.prepare(
             "SELECT id FROM tasks WHERE trashed_at IS NULL AND status IN ('todo', 'doing') \
              AND scheduled_date < ? ORDER BY scheduled_date, scheduled_time IS NULL, \
              scheduled_time, sort_order, id",
         )?;
         Ok(stmt
-            .query_map(params![self.today().to_string()], |row| row.get(0))?
+            .query_map(params![date.to_string()], |row| row.get(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
@@ -828,14 +831,17 @@ impl Workspace {
     /// Every non-trashed, non-cancelled Task scheduled strictly after
     /// today, in upcoming order (the Upcoming view's list and board).
     pub fn upcoming_tasks(&self) -> Result<Vec<TaskAggregate>> {
-        let today = self.today().to_string();
+        self.upcoming_tasks_after(self.today())
+    }
+
+    pub(crate) fn upcoming_tasks_after(&self, date: LocalDate) -> Result<Vec<TaskAggregate>> {
         let mut stmt = self.conn.prepare(
             "SELECT * FROM tasks WHERE trashed_at IS NULL AND status != 'cancel' \
              AND scheduled_date IS NOT NULL AND scheduled_date > ? \
              ORDER BY scheduled_date, scheduled_time IS NULL, scheduled_time, sort_order, id",
         )?;
         let tasks = stmt
-            .query_map(params![today], task_from_row)?
+            .query_map(params![date.to_string()], task_from_row)?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         tasks
             .into_iter()
@@ -847,13 +853,16 @@ impl Workspace {
     /// (`Overdue > Today > Upcoming > Inbox > Unscheduled`, plus `Done`
     /// and `Cancelled`).
     pub fn task_groups(&self) -> Result<TaskGroups> {
+        self.task_groups_at(self.now())
+    }
+
+    pub(crate) fn task_groups_at(&self, now: LocalDateTime) -> Result<TaskGroups> {
         let mut stmt = self
             .conn
             .prepare("SELECT * FROM tasks WHERE trashed_at IS NULL ORDER BY sort_order, id")?;
         let tasks = stmt
             .query_map([], task_from_row)?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let now = self.now();
         let mut groups = TaskGroups::default();
         for task in tasks {
             let group = task.placement().group_at(now);
