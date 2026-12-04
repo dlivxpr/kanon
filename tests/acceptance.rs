@@ -336,6 +336,204 @@ fn project_document_conflict_survives_tab_switch_and_requires_an_explicit_choice
 }
 
 #[test]
+fn continuous_document_edits_save_and_create_one_checkpoint_before_restart() -> Result<(), String> {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("continuous.sqlite3");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_project("修订", "#547093", "", Some(book.id), None)
+            .unwrap();
+        let doc = ws.create_document(book.id, None, "项目文档").unwrap();
+        ws.save_document(doc.id, "项目文档", "原文").unwrap().id
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_project(&mut app)?;
+    open_linked_document(&mut app, "项目文档")?;
+    app.press("编辑")?;
+
+    let document = || seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    let revisions = || seed(&path, now, |ws| ws.document_revisions(id).unwrap());
+    for edit in 0..=127 {
+        app.type_text("label:文档正文", "x")?;
+        if edit == 10 {
+            assert_eq!(document().body, "原文", "still pending at 4.8 s");
+            app.fast_forward(Duration::from_millis(200))?;
+            assert_eq!(document().body.trim(), format!("{}原文", "x".repeat(11)));
+            app.fast_forward(Duration::from_millis(280))?;
+        } else {
+            if edit == 124 {
+                assert!(revisions().is_empty(), "no history before 60 s");
+            }
+            app.fast_forward(Duration::from_millis(480))?;
+        }
+        if edit == 124 {
+            let committed = document();
+            let history = revisions();
+            assert_eq!(history.len(), 1, "first checkpoint is due at 60 s");
+            assert_eq!(
+                history[0].body, committed.body,
+                "checkpoint uses committed text"
+            );
+            assert_eq!(committed.body.trim(), format!("{}原文", "x".repeat(121)));
+        }
+    }
+    let checkpoint = revisions().remove(0);
+    app.press("完成")?;
+    app.wait_for("编辑")?;
+    let final_body = format!("{}原文", "x".repeat(128));
+    assert_eq!(document().body.trim(), final_body);
+    drop(app);
+
+    let mut app = start_sized(&path, now, 1440.0);
+    open_project(&mut app)?;
+    open_linked_document(&mut app, "项目文档")?;
+    app.wait_for(&final_body)?;
+    assert_eq!(
+        seed(&path, now, |ws| ws
+            .document_revision(checkpoint.id)
+            .unwrap()),
+        Some(checkpoint)
+    );
+    Ok(())
+}
+
+#[test]
+fn document_and_checkpoint_failures_retry_independently() -> Result<(), String> {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("failure.sqlite3");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_project("修订", "#547093", "", Some(book.id), None)
+            .unwrap();
+        let doc = ws.create_document(book.id, None, "故障处理").unwrap();
+        ws.save_document(doc.id, "故障处理", "原文").unwrap().id
+    });
+    // Two independent write faults on the fixture file. Read every outcome
+    // through Workspace on a separate connection.
+    let faults = rusqlite::Connection::open(&path).unwrap();
+    faults
+        .execute_batch(
+            "CREATE TRIGGER reject_document BEFORE UPDATE OF body ON documents
+               BEGIN SELECT RAISE(ABORT, 'fixture: reject document'); END;
+             CREATE TRIGGER reject_history BEFORE INSERT ON document_revisions
+               BEGIN SELECT RAISE(ABORT, 'fixture: reject history'); END;",
+        )
+        .unwrap();
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_project(&mut app)?;
+    open_linked_document(&mut app, "故障处理")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "确认稿")?;
+
+    let document = || seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    let revisions = || seed(&path, now, |ws| ws.document_revisions(id).unwrap());
+    app.fast_forward(Duration::from_millis(550))?;
+    assert!(!app.shows("保存失败 · 草稿已保留"));
+    app.fast_forward(Duration::from_millis(50))?;
+    app.wait_for("保存失败 · 草稿已保留")?;
+    app.wait_for("确认稿原文")?;
+    assert_eq!(document().body, "原文");
+    assert!(revisions().is_empty());
+
+    faults
+        .execute_batch("DROP TRIGGER reject_document")
+        .unwrap();
+    app.fast_forward(Duration::from_secs(4))?;
+    assert_eq!(document().body, "原文", "no immediate retry after failure");
+    app.fast_forward(Duration::from_secs(1))?;
+    app.wait_for("已自动保存")?;
+    let committed = document();
+    assert_eq!(committed.body.trim(), "确认稿原文");
+    app.fast_forward(Duration::from_millis(4400))?;
+    assert!(revisions().is_empty(), "the history write is still blocked");
+    assert_eq!(document(), committed);
+
+    // Restore history writes and replace the current body from a separate
+    // writer. The pending checkpoint still belongs to the confirmed commit.
+    faults.execute_batch("DROP TRIGGER reject_history").unwrap();
+    seed(&path, now, |ws| {
+        ws.save_document(id, "外部标题", "外部正文").unwrap()
+    });
+    app.type_text("label:文档正文", "未保存")?;
+    app.fast_forward(Duration::from_secs(4))?;
+    app.wait_for("版本冲突 · 草稿已保留")?;
+    assert!(
+        revisions().is_empty(),
+        "history retries are paced independently"
+    );
+    app.fast_forward(Duration::from_secs(1))?;
+    let history = revisions();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].title, committed.title);
+    assert_eq!(history[0].body, committed.body);
+    assert_eq!(document().body, "外部正文");
+    app.fast_forward(Duration::from_secs(70))?;
+    assert_eq!(
+        revisions(),
+        history,
+        "unchanged commits produce no duplicate"
+    );
+    Ok(())
+}
+
+#[test]
+fn document_checkpoint_waits_for_confirmed_composition() -> Result<(), String> {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("composition.sqlite3");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_project("修订", "#547093", "", Some(book.id), None)
+            .unwrap();
+        let doc = ws.create_document(book.id, None, "输入法").unwrap();
+        ws.save_document(doc.id, "输入法", "原文").unwrap().id
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_project(&mut app)?;
+    open_linked_document(&mut app, "输入法")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "先写")?;
+    app.fast_forward(Duration::from_millis(600))?;
+    let document = || seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    let revisions = || seed(&path, now, |ws| ws.document_revisions(id).unwrap());
+    assert_eq!(document().body.trim(), "先写原文");
+
+    app.compose("label:文档正文", "zhong")?;
+    app.fast_forward(Duration::from_secs(60))?;
+    assert_eq!(document().body.trim(), "先写原文");
+    assert!(revisions().is_empty());
+
+    app.type_text("label:文档正文", "中")?;
+    app.fast_forward(Duration::from_millis(600))?;
+    let committed = document();
+    assert_eq!(committed.body.trim(), "先写中原文");
+    app.fast_forward(Duration::from_secs(10))?;
+    let history = revisions();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].body, committed.body);
+    app.press("完成")?;
+    assert_eq!(revisions(), history);
+    Ok(())
+}
+
+#[test]
 fn restored_catalog_branch_survives_ancestor_purge_and_restart() -> Result<(), String> {
     let path = temp_db("catalog-branch");
     let (book_id, ancestor_id, branch_id, project_id, first_id, second_id, revision, discarded_id) =
