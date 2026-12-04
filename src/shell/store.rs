@@ -9,14 +9,15 @@ use nsh_core::platform::Appearance;
 use nsh_core::prelude::*;
 
 use crate::domain::{
-    Document, DocumentRevision, LocalDate, LocalDateTime, NewTask, TaskAggregate, TaskGroups,
-    TaskPatch, Workspace, WorkspaceError,
+    DocumentRevision, LocalDate, LocalDateTime, NewTask, TaskAggregate, TaskGroups, TaskPatch,
+    Workspace, WorkspaceError,
 };
 
 use super::ContextChoice;
 use super::tabs::{ProjectSection, Route, TabStrip};
 
 mod collections;
+pub(crate) mod editor;
 mod notes;
 pub(super) mod preferences;
 
@@ -35,15 +36,6 @@ pub(crate) const PREF_WORD_COUNT: &str = "show_word_count";
 pub(crate) const PREF_OUTLINE: &str = "show_outline";
 pub(crate) const PREF_DOCUMENT_WIDTH: &str = "document_width";
 
-/// The single-editor lock (issue #6): at most one workbench tab holds
-/// edit ownership FOR a given document_id; locks for different
-/// Documents coexist.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EditorLock {
-    pub tab_id: u64,
-    pub document_id: i64,
-}
-
 /// What answering an Edit request means for the requesting tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditOutcome {
@@ -51,6 +43,8 @@ pub enum EditOutcome {
     Granted,
     /// Another tab holds the lock: focus the editing tab instead.
     FocusOther(u64),
+    /// The Document is no longer available for editing.
+    Unavailable,
 }
 
 /// A reading tab's request to jump to one of the document's headings,
@@ -87,11 +81,7 @@ pub struct Store {
     pub sidebar_temp_expand: Signal<bool>,
     panels: Signal<[ScenePanel; 3]>,
     panel_drawer: Signal<bool>,
-    /// Which tab (if any) currently owns the single editor lock for
-    /// which Document. One entry per editing tab: ownership is scoped
-    /// to a `document_id`, so an edit session for one Document never
-    /// blocks editing another.
-    pub editor_lock: Signal<Vec<EditorLock>>,
+    editors: editor::Editors,
     /// The reading tab's latest outline-jump request.
     pub outline_request: Signal<Option<OutlineRequest>>,
 }
@@ -153,7 +143,7 @@ impl Store {
             sidebar_temp_expand: signal(false),
             panels: signal(panels),
             panel_drawer: signal(false),
-            editor_lock: signal(Vec::new()),
+            editors: editor::Editors::new(),
             outline_request: signal(None),
         }
     }
@@ -684,6 +674,9 @@ impl Store {
     /// Trashes a book's whole subtree and closes the tabs that showed it
     /// (they fall back to the shelf).
     pub fn trash_knowledge_base(&self, id: i64) {
+        if !self.finish_matching_editors(|draft| draft.book_id == id) {
+            return;
+        }
         if let Err(err) = self.workspace.with(|ws| ws.trash_knowledge_base(id)) {
             log::warn!("trash knowledge base {id} failed: {err}");
             return;
@@ -801,13 +794,10 @@ impl Store {
     /// A live editor owns the title as well as the body. Rename there
     /// instead of overwriting its draft from a different surface.
     pub fn rename_catalog_node(&self, id: i64, title: &str) -> bool {
-        let editors_open = self.editor_lock.with_untracked(|locks| !locks.is_empty());
+        let editors = self.editors;
         let result = self.workspace.with(|ws| {
-            if editors_open
-                && let Some(document_id) = ws.catalog_node(id)?.and_then(|node| node.document_id)
-                && self.editor_lock.with_untracked(|locks| {
-                    locks.iter().any(|lock| lock.document_id == document_id)
-                })
+            if let Some(document_id) = ws.catalog_node(id)?.and_then(|node| node.document_id)
+                && editors.document(document_id).is_some()
             {
                 return Ok(false);
             }
@@ -867,6 +857,9 @@ impl Store {
     }
 
     pub fn trash_catalog_node(&self, id: i64) {
+        if !self.finish_catalog_editors(id) {
+            return;
+        }
         if let Err(err) = self.workspace.with(|ws| ws.trash_catalog_node(id)) {
             log::warn!("trash catalog node {id} failed: {err}");
             return;
@@ -1014,6 +1007,16 @@ impl Store {
     /// Moves a Project into Trash; tabs showing it fall back to 待办.
     /// The Tasks keep their `project_id` (ADR-0001).
     pub fn trash_project(&self, id: i64) {
+        if !self.finish_matching_editors(|draft| {
+            self.strip.with_untracked(|strip| {
+                strip
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.id == draft.key.tab_id && tab.current == Route::Project(id))
+            })
+        }) {
+            return;
+        }
         if let Err(err) = self.workspace.with(|ws| ws.trash_project(id)) {
             log::warn!("trash project {id} failed: {err}");
             return;
@@ -1143,11 +1146,20 @@ impl Store {
     /// The Linked Documents view remembers which Document is open, per
     /// tab (like the Today view's selected date).
     pub fn set_project_section(&self, section: super::tabs::ProjectSection) {
+        if section != ProjectSection::Documents && !self.finish_tab_editor(self.active_tab_id()) {
+            return;
+        }
         self.strip
             .update(|strip| strip.set_project_section(section));
     }
 
     pub fn set_project_document(&self, document: Option<i64>) {
+        if document.is_some_and(|id| self.focus_existing_document_editor(id)) {
+            return;
+        }
+        if !self.finish_tab_editor(self.active_tab_id()) {
+            return;
+        }
         self.strip
             .update(|strip| strip.set_project_document(document));
     }
@@ -1214,6 +1226,9 @@ impl Store {
     // ------------------------------------------------------------------
 
     pub fn open_new_tab(&self) {
+        if self.active_editor_composing() {
+            return;
+        }
         let today = self.now().date;
         crate::ui::motion::tab_change();
         self.strip
@@ -1221,6 +1236,20 @@ impl Store {
     }
 
     pub fn open_or_focus(&self, route: Route) {
+        if self.active_editor_composing() {
+            return;
+        }
+        if let Route::Document(id) = route
+            && self.focus_existing_document_editor(id)
+        {
+            return;
+        }
+        let replacing = self.strip.with_untracked(|strip| {
+            !strip.tabs[strip.active].pinned && !strip.tabs.iter().any(|tab| tab.current == route)
+        });
+        if replacing && !self.finish_tab_editor(self.active_tab_id()) {
+            return;
+        }
         let today = self.now().date;
         self.strip.update(|strip| strip.open_or_focus(route, today));
         if window().width.0 < 680.0 {
@@ -1235,9 +1264,9 @@ impl Store {
         {
             return;
         }
-        // Closing ends the tab's edit session first: the finish-to-read
-        // snapshot lands and the single-editor lock frees.
-        self.release_editor(id, true);
+        if !self.finish_tab_editor(id) {
+            return;
+        }
         crate::ui::motion::tab_change();
         self.strip.update(|strip| {
             strip.close_tab(id);
@@ -1245,10 +1274,16 @@ impl Store {
     }
 
     pub fn cycle_tab(&self) {
+        if self.active_editor_composing() {
+            return;
+        }
         self.strip.update(TabStrip::cycle);
     }
 
     pub fn reopen_tab(&self) {
+        if self.active_editor_composing() {
+            return;
+        }
         self.strip.update(|strip| {
             strip.reopen_last(|route| match route {
                 Route::Book(id) => self.knowledge_base(*id).is_some(),
@@ -1265,11 +1300,17 @@ impl Store {
     }
 
     pub fn activate_tab(&self, index: usize) {
+        if self.active_editor_composing() {
+            return;
+        }
         self.strip.update(|strip| strip.set_active(index));
     }
 
     /// Focuses the tab with `id` (a tab chip press).
     pub fn activate_tab_by_id(&self, id: u64) {
+        if self.active_editor_composing() {
+            return;
+        }
         self.strip.update(|strip| {
             if let Some(index) = strip.tabs.iter().position(|tab| tab.id == id) {
                 strip.set_active(index);
@@ -1278,12 +1319,26 @@ impl Store {
     }
 
     pub fn back(&self) {
+        if !self
+            .strip
+            .with_untracked(|strip| strip.tabs[strip.active].can_back())
+            || !self.finish_tab_editor(self.active_tab_id())
+        {
+            return;
+        }
         self.strip.update(|strip| {
             strip.back();
         });
     }
 
     pub fn forward(&self) {
+        if !self
+            .strip
+            .with_untracked(|strip| strip.tabs[strip.active].can_forward())
+            || !self.finish_tab_editor(self.active_tab_id())
+        {
+            return;
+        }
         self.strip.update(|strip| {
             strip.forward();
         });
@@ -1296,6 +1351,25 @@ impl Store {
         });
     }
 
+    fn active_tab_id(&self) -> u64 {
+        self.strip
+            .with_untracked(|strip| strip.tabs[strip.active].id)
+    }
+
+    fn active_editor_composing(&self) -> bool {
+        self.editors
+            .tab(self.active_tab_id())
+            .is_some_and(|key| untracked(|| self.composing(key)))
+    }
+
+    fn focus_existing_document_editor(&self, document_id: i64) -> bool {
+        let Some(key) = self.editors.document(document_id) else {
+            return false;
+        };
+        self.activate_tab_by_id(key.tab_id);
+        true
+    }
+
     // ------------------------------------------------------------------
     // Documents: navigation, the single-editor lock, writes
     // ------------------------------------------------------------------
@@ -1303,6 +1377,12 @@ impl Store {
     /// Opens a Document in a new tab on purpose: how one Document is read
     /// concurrently from several tabs.
     pub fn open_document_in_new_tab(&self, id: i64) {
+        if self.active_editor_composing() {
+            return;
+        }
+        if self.focus_existing_document_editor(id) {
+            return;
+        }
         let today = self.now().date;
         self.strip
             .update(|strip| strip.open_tab(Route::Document(id), today));
@@ -1313,97 +1393,6 @@ impl Store {
         self.bump.get();
         self.workspace
             .with(|ws| ws.document_revisions(id).unwrap_or_default())
-    }
-
-    /// Answers a tab's Edit request under the single-editor invariant:
-    /// at most one tab holds edit ownership FOR THIS DOCUMENT (issue
-    /// #6). Grant the lock when it is free or already this tab's; when
-    /// another tab edits this Document, name the tab the requester must
-    /// focus. A lock on a different Document never blocks this request.
-    pub fn request_edit(&self, tab_id: u64, document_id: i64) -> EditOutcome {
-        match self
-            .editor_lock
-            .get_untracked()
-            .iter()
-            .find(|lock| lock.document_id == document_id)
-        {
-            Some(lock) if lock.tab_id == tab_id => EditOutcome::Granted,
-            Some(lock) => EditOutcome::FocusOther(lock.tab_id),
-            None => {
-                self.editor_lock.update(|locks| {
-                    locks.push(EditorLock {
-                        tab_id,
-                        document_id,
-                    })
-                });
-                EditOutcome::Granted
-            }
-        }
-    }
-
-    /// Whether an edit session for this Document is active. Reading
-    /// tabs of the same Document lock their Checklist Items while it
-    /// holds; other Documents' sessions are irrelevant to them.
-    pub fn editing_locked(&self, document_id: i64) -> bool {
-        self.editor_lock
-            .get()
-            .iter()
-            .any(|lock| lock.document_id == document_id)
-    }
-
-    /// Ends the tab's edit session: records the finish-to-read transition
-    /// as an automatic history snapshot, then frees the lock. No-op when
-    /// the tab does not hold a lock.
-    pub fn release_editor(&self, tab_id: u64, snapshot: bool) {
-        let lock = self
-            .editor_lock
-            .get_untracked()
-            .iter()
-            .copied()
-            .find(|lock| lock.tab_id == tab_id);
-        let Some(lock) = lock else { return };
-        if snapshot {
-            self.take_snapshot(lock.document_id);
-        }
-        self.editor_lock
-            .update(|locks| locks.retain(|held| held.tab_id != tab_id));
-    }
-
-    /// The unmount cleanup of `editing_view`: the edit session ends only
-    /// when its tab leaves the Document (navigates or closes). Switching
-    /// to another tab unmounts the view too, but the lock belongs to the
-    /// tab — it must survive so the editor keeps ownership.
-    pub fn release_editor_if_route_left(&self, tab_id: u64, snapshot: bool) {
-        let lock = self
-            .editor_lock
-            .get_untracked()
-            .iter()
-            .copied()
-            .find(|lock| lock.tab_id == tab_id);
-        let Some(lock) = lock else { return };
-        let still_on_document = self.strip.with_untracked(|strip| {
-            strip.tabs.iter().any(|tab| {
-                tab.id == tab_id
-                    && (matches!(tab.current, Route::Document(id) if id == lock.document_id)
-                        || (matches!(tab.current, Route::Project(_))
-                            && tab.project_section == ProjectSection::Documents
-                            && tab.project_doc == Some(lock.document_id)))
-            })
-        });
-        if still_on_document {
-            return;
-        }
-        self.release_editor(tab_id, snapshot);
-    }
-
-    /// Records an automatic history snapshot of the committed Document.
-    pub fn take_snapshot(&self, document_id: i64) {
-        if let Err(err) = self
-            .workspace
-            .with(|ws| ws.save_document_revision(document_id, None))
-        {
-            log::warn!("snapshot document {document_id} failed: {err}");
-        }
     }
 
     /// Saves the committed state as a user-named version.
@@ -1425,56 +1414,6 @@ impl Store {
                 false
             }
         }
-    }
-
-    /// The editing tab's auto-save: optimistic commit of title+body plus
-    /// reconciliation of the reference index (Linked Task Cards and `@`
-    /// mentions) in the same transaction. `Ok` carries the committed
-    /// document (its `version` becomes the next save's base);
-    /// `Err(StaleDocument)` means another writer committed first and the
-    /// caller must keep the draft and offer a retry against a fresh base.
-    pub fn save_document_body(
-        &self,
-        document_id: i64,
-        title: &str,
-        body: &str,
-        base_version: i64,
-    ) -> Result<Document, WorkspaceError> {
-        let result = self.workspace.with(|ws| {
-            ws.update_document_body_and_references(document_id, title, body, Some(base_version))
-        });
-        if result.is_ok() {
-            self.bump();
-        }
-        result
-    }
-
-    /// Promotes the editing tab's selected Checklist Item into a Task:
-    /// Task creation, Document card replacement and the reference index
-    /// commit atomically. `editor_body` is the session's serialization
-    /// holding the `@task(0)` placeholder; the domain substitutes the
-    /// real id. `project_id = None` lands the Task in the Inbox.
-    pub fn promote_checklist_item(
-        &self,
-        document_id: i64,
-        base_version: i64,
-        editor_body: &str,
-        title: &str,
-        project_id: Option<i64>,
-    ) -> Result<crate::domain::Promotion, WorkspaceError> {
-        let result = self.workspace.with(|ws| {
-            ws.promote_checklist_item(
-                document_id,
-                Some(base_version),
-                editor_body,
-                title,
-                project_id,
-            )
-        });
-        if result.is_ok() {
-            self.bump();
-        }
-        result
     }
 
     /// A reading tab's Checklist toggle when no edit session is active:

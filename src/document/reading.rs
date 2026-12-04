@@ -264,10 +264,8 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
 fn lock_banner(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement {
     let locked_elsewhere = move || {
         store
-            .editor_lock
-            .get()
-            .iter()
-            .any(|lock| lock.tab_id != tab_id && lock.document_id == document_id)
+            .editor_for(document_id)
+            .is_some_and(|key| key.tab_id != tab_id)
     };
     when(locked_elsewhere, move || {
         view()
@@ -284,13 +282,8 @@ fn lock_banner(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement 
             )
             .child(
                 app_button(ButtonKind::Ghost, "跳到编辑标签", move || {
-                    let editor = store
-                        .editor_lock
-                        .get_untracked()
-                        .into_iter()
-                        .find(|lock| lock.document_id == document_id);
-                    if let Some(lock) = editor {
-                        store.activate_tab_by_id(lock.tab_id);
+                    if let Some(key) = store.editor_for(document_id) {
+                        store.activate_tab_by_id(key.tab_id);
                     }
                 })
                 .flex_none(),
@@ -411,7 +404,7 @@ fn reading_header(
 /// the tab that already holds it.
 fn request_edit(store: Store, tab_id: u64, document_id: i64) {
     match store.request_edit(tab_id, document_id) {
-        EditOutcome::Granted => {}
+        EditOutcome::Granted | EditOutcome::Unavailable => {}
         EditOutcome::FocusOther(other) => store.activate_tab_by_id(other),
     }
 }
