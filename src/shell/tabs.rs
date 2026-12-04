@@ -64,6 +64,14 @@ impl ProjectSection {
 }
 
 impl Route {
+    /// The existing Project behind either of its workbench routes.
+    pub(super) fn project_id(&self) -> Option<i64> {
+        match *self {
+            Self::Project(id) | Self::ProjectEditor(Some(id)) => Some(id),
+            _ => None,
+        }
+    }
+
     /// The tab title (工作标签标题).
     pub fn title(&self) -> String {
         match self {
@@ -154,6 +162,10 @@ impl Tab {
         self.past.push(self.current.clone());
         self.current = route;
         self.future.clear();
+        self.reset_project_view();
+    }
+
+    fn reset_project_view(&mut self) {
         self.project_section = ProjectSection::default();
         self.project_doc = None;
     }
@@ -192,13 +204,14 @@ impl Tab {
         !self.future.is_empty()
     }
 
-    /// Drops every back/forward entry pointing at `route`. Trash and
-    /// permanent-delete fallbacks navigate away from the doomed
-    /// destination; without the purge, Back would happily reopen it
-    /// (spec: a trashed Project cannot be opened).
+    /// Drops every back/forward entry pointing at `route`.
     pub fn purge_route(&mut self, route: &Route) {
-        self.past.retain(|entry| entry != route);
-        self.future.retain(|entry| entry != route);
+        self.retain_history(|entry| entry != route);
+    }
+
+    fn retain_history(&mut self, keep: impl Fn(&Route) -> bool) {
+        self.past.retain(&keep);
+        self.future.retain(keep);
     }
 }
 
@@ -304,11 +317,29 @@ impl TabStrip {
         self.active = (self.active + 1) % self.tabs.len();
     }
 
+    /// Replaces open Project pages in place and removes their navigation shortcuts.
+    pub(super) fn remove_project_routes(&mut self, id: i64) {
+        let keep = |route: &Route| route.project_id() != Some(id);
+        for tab in &mut self.tabs {
+            tab.retain_history(keep);
+            if !keep(&tab.current) {
+                tab.current = Route::Tasks;
+                tab.reset_project_view();
+            }
+        }
+        self.closed.retain_mut(|tab| {
+            if !keep(&tab.current) {
+                return false;
+            }
+            tab.retain_history(keep);
+            true
+        });
+    }
+
     pub fn reopen_last(&mut self, is_live: impl Fn(&Route) -> bool) {
         while let Some(mut tab) = self.closed.pop() {
             if is_live(&tab.current) {
-                tab.past.retain(&is_live);
-                tab.future.retain(&is_live);
+                tab.retain_history(&is_live);
                 self.tabs.push(tab);
                 self.active = self.tabs.len() - 1;
                 return;

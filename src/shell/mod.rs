@@ -236,7 +236,12 @@ fn main_panel(store: Store, create_open: Signal<Option<create::Create>>) -> impl
     let current = computed(move || {
         let strip = store.strip.get();
         let tab = &strip.tabs[strip.active];
-        (tab.id, tab.current.clone())
+        let route = if store.project_route_eligible(&tab.current) {
+            tab.current.clone()
+        } else {
+            Route::Tasks
+        };
+        (tab.id, route)
     });
     crate::ui::controls::panel().child(dynamic(move || {
         let (tab_id, route) = current.get();

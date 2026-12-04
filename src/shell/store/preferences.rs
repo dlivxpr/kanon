@@ -63,6 +63,9 @@ impl Store {
             self.open_or_focus(route);
             return;
         }
+        if !self.project_route_eligible(&route) {
+            return;
+        }
         let store = *self;
         if !self.editor_input_ready({
             let route = route.clone();
