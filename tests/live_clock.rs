@@ -10,22 +10,22 @@ use nsh_engine::{EngineConfig, Environment, Points, Root, Size};
 use nsh_testing::Headless;
 use rusqlite::{Connection, OpenFlags};
 
-struct Fixture(PathBuf);
+struct Fixture {
+    path: PathBuf,
+    _dir: tempfile::TempDir,
+}
 
 impl Fixture {
     fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        Self(std::env::temp_dir().join(format!(
-            "kanon-live-clock-{}-{nonce}.sqlite3",
-            std::process::id()
-        )))
+        let dir = tempfile::tempdir().expect("create an isolated clock test directory");
+        Self {
+            path: dir.path().join("workspace.sqlite3"),
+            _dir: dir,
+        }
     }
 
     fn start(&self, now: &str) -> Headless {
-        let path = self.0.to_string_lossy().into_owned();
+        let path = self.path.to_string_lossy().into_owned();
         Headless::start(EngineConfig {
             viewport: Size::new(Points(1280.0), Points(800.0)),
             clock: nsh_engine::Clock::manual(wall_time(now)),
@@ -42,13 +42,7 @@ impl Fixture {
     }
 
     fn observer(&self) -> Connection {
-        Connection::open_with_flags(&self.0, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap()
     }
 }
 
@@ -82,7 +76,7 @@ fn data_version(connection: &Connection) -> i64 {
 fn due_minutes_refresh_mounted_rows_overview_and_start_counts() -> Result<(), String> {
     let fixture = Fixture::new();
     let clock = FixedClock::at(at("2026-11-20 10:00"));
-    let mut workspace = Workspace::open(&fixture.0, clock).unwrap();
+    let mut workspace = Workspace::open(&fixture.path, clock).unwrap();
     for (title, due) in [
         ("第一项定时任务", "2026-11-20 10:00"),
         ("第二项定时任务", "2026-11-20 10:01"),
@@ -144,7 +138,7 @@ fn due_minutes_refresh_mounted_rows_overview_and_start_counts() -> Result<(), St
 fn midnight_moves_today_and_carryover_without_changing_tab_dates() -> Result<(), String> {
     let fixture = Fixture::new();
     let clock = FixedClock::at(at("2026-11-20 23:59"));
-    let mut workspace = Workspace::open(&fixture.0, clock).unwrap();
+    let mut workspace = Workspace::open(&fixture.path, clock).unwrap();
     for (title, when) in [
         ("旧计划", "2026-11-19 00:00"),
         ("午夜截止任务", "2026-11-20 00:00"),
@@ -208,7 +202,7 @@ fn midnight_moves_today_and_carryover_without_changing_tab_dates() -> Result<(),
 fn wake_updates_upcoming_and_foreground_resume_updates_calendar_markers() -> Result<(), String> {
     let fixture = Fixture::new();
     let clock = FixedClock::at(at("2026-11-20 23:59"));
-    let mut workspace = Workspace::open(&fixture.0, clock).unwrap();
+    let mut workspace = Workspace::open(&fixture.path, clock).unwrap();
     for (title, when) in [
         ("即将成为今天的任务", "2026-11-21 00:00"),
         ("之后的任务", "2026-11-22 00:00"),
