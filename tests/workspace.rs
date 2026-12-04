@@ -44,6 +44,49 @@ fn time(text: &str) -> LocalTime {
 }
 
 #[test]
+fn workspace_rejects_impossible_dates_without_committing_other_changes() {
+    let (mut ws, path, clock) = workspace_at("date-writes", "2026-04-30 09:00");
+    let scheduled = date("2026-04-30");
+    let due = date("2024-02-29");
+    let task = ws.create_task(&NewTask {
+        title: "写计划".into(),
+        scheduled_date: Some(scheduled),
+        due_date: Some(due),
+        ..Default::default()
+    }).unwrap().task;
+    let project = ws.create_project("发布计划", "#547093", "", None, None).unwrap();
+    let milestone = ws.create_milestone(project.id, "定稿", Some(scheduled)).unwrap();
+    let april_31 = LocalDate::new(2026, 4, 31);
+    let february_30 = LocalDate::new(2024, 2, 30);
+
+    assert!(matches!(ws.create_task(&NewTask {
+        title: "不应创建".into(),
+        scheduled_date: Some(april_31),
+        ..Default::default()
+    }), Err(WorkspaceError::InvalidDateTime(_))));
+    assert!(matches!(ws.update_task(task.id, &TaskPatch {
+        title: Some("不应改名".into()),
+        scheduled_date: Some(None),
+        due_date: Some(Some(february_30)),
+        ..Default::default()
+    }), Err(WorkspaceError::InvalidDateTime(_))));
+    assert!(matches!(ws.create_milestone(project.id, "不应添加", Some(february_30)),
+        Err(WorkspaceError::InvalidDateTime(_))));
+    assert!(matches!(ws.update_milestone(milestone.id, "不应改名", Some(april_31)),
+        Err(WorkspaceError::InvalidDateTime(_))));
+    drop(ws);
+
+    let ws = Workspace::open(&path, clock).unwrap();
+    let task = ws.task(task.id).unwrap().unwrap().task;
+    assert_eq!(task.title, "写计划");
+    assert_eq!(task.scheduled_date, Some(scheduled));
+    assert_eq!(task.due_date, Some(due));
+    assert_eq!(ws.milestones(project.id).unwrap(), [milestone]);
+    drop(ws);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
 fn full_schema_survives_close_and_reopen() {
     let (mut ws, path, _clock) = workspace_at("schema", "2026-11-20 09:00");
 
@@ -125,6 +168,153 @@ fn full_schema_survives_close_and_reopen() {
     );
 
     let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn workspace_open_initializes_an_unclaimed_database_and_reopens_it() {
+    let path = temp_db("unclaimed");
+    let clock = at("2026-11-20 09:00");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("VACUUM;").unwrap();
+    conn.close().unwrap();
+
+    let mut ws = Workspace::open(&path, clock.clone()).unwrap();
+    let book = ws.create_knowledge_base("笔记").unwrap();
+    drop(ws);
+    let before = std::fs::read(&path).unwrap();
+
+    let ws = Workspace::open(&path, clock).unwrap();
+    assert_eq!(ws.knowledge_base(book.id).unwrap().unwrap().name, "笔记");
+    drop(ws);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn workspace_open_rejects_an_unrelated_database_with_a_matching_version() {
+    let path = temp_db("unrelated-matching-version");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE recipes (name TEXT NOT NULL);
+         INSERT INTO recipes VALUES ('苹果派');
+         PRAGMA user_version = 5;",
+    )
+    .unwrap();
+    conn.close().unwrap();
+    let before = std::fs::read(&path).unwrap();
+
+    let result = Workspace::open(&path, at("2026-11-20 09:00"));
+    assert!(matches!(result, Err(WorkspaceError::UnknownWorkspace)));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let original = conn
+        .query_row(
+            "SELECT name, application_id, user_version
+             FROM recipes, pragma_application_id, pragma_user_version",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i32>(1)?,
+                    row.get::<_, i32>(2)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(original, ("苹果派".to_owned(), 0, 5));
+    conn.close().unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn workspace_open_preserves_foreign_unknown_and_newer_database_files() {
+    let clock = at("2026-11-20 09:00");
+    let cases = [
+        ("foreign", 0x1234, 5),
+        ("lookalike", 0, 1),
+        ("future", 0x4b41_4e4f, 42),
+    ];
+    for (case, marker, version) in cases {
+        let path = temp_db(case);
+        if case != "lookalike" {
+            let mut ws = Workspace::open(&path, clock.clone()).unwrap();
+            ws.create_knowledge_base("原来的知识库").unwrap();
+        }
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        if case == "lookalike" {
+            conn.execute_batch(
+                "CREATE TABLE knowledge_bases (id INTEGER PRIMARY KEY, name TEXT);
+                 CREATE TABLE documents (id INTEGER PRIMARY KEY, book_id INTEGER, title TEXT);
+                 INSERT INTO knowledge_bases VALUES (1, '原来的知识库');",
+            )
+            .unwrap();
+        }
+        conn.pragma_update(None, "application_id", marker).unwrap();
+        conn.pragma_update(None, "user_version", version).unwrap();
+        conn.close().unwrap();
+        let before = std::fs::read(&path).unwrap();
+
+        let error = Workspace::open(&path, clock.clone()).err();
+        assert!(
+            matches!(
+                (case, &error),
+                ("foreign", Some(WorkspaceError::ForeignDatabase))
+                    | ("lookalike", Some(WorkspaceError::UnknownWorkspace))
+                    | ("future", Some(WorkspaceError::NewerWorkspace(42)))
+            ),
+            "{case}: {error:?}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before, "{case}");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let original = conn
+            .query_row(
+                "SELECT name, application_id, user_version
+                 FROM knowledge_bases, pragma_application_id, pragma_user_version",
+                [],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i32>(1)?,
+                        row.get::<_, i32>(2)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            original,
+            ("原来的知识库".to_owned(), marker, version),
+            "{case}"
+        );
+        conn.close().unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
+fn workspace_open_migrates_a_marked_workspace_with_its_project_binding() {
+    let (mut ws, path, clock) = workspace_at("marked-v4", "2026-11-20 09:00");
+    let book = ws.create_knowledge_base("项目知识库").unwrap();
+    let project = ws
+        .create_project("旧项目", "#547093", "", Some(book.id), None)
+        .unwrap();
+    drop(ws);
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("ALTER TABLE projects DROP COLUMN favorited; PRAGMA user_version = 4;")
+        .unwrap();
+    conn.close().unwrap();
+
+    let ws = Workspace::open(&path, clock).unwrap();
+    let project = ws.project(project.id).unwrap().unwrap();
+    assert_eq!(project.name, "旧项目");
+    assert_eq!(project.linked_book_id, Some(book.id));
+    drop(ws);
+
+    let ws = Workspace::open(&path, at("2026-11-20 10:00")).unwrap();
+    assert_eq!(ws.project(project.id).unwrap().unwrap().name, "旧项目");
+    drop(ws);
+    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -1597,6 +1787,163 @@ fn catalog_trash_and_restore_moves_the_whole_subtree() {
     ws.trash_catalog_node(lone.id).expect("trash after reopen");
     assert_eq!(ws.catalog_outline(book.id).expect("outline").len(), 2);
     let _ = doc;
+}
+
+#[test]
+fn catalog_restore_requires_an_active_book_and_keeps_an_active_parent() {
+    let (mut ws, path, _clock) = workspace_at("catalog-restore-book", "2026-11-20 09:00");
+    let book = ws.create_knowledge_base("手册").unwrap();
+    let parent = ws.create_catalog_node(book.id, None, "第一章").unwrap();
+    let child = ws
+        .create_document(book.id, Some(parent.id), "章节文档")
+        .unwrap();
+    let node = ws.catalog_node_of_document(child.id).unwrap().unwrap();
+    ws.trash_knowledge_base(book.id).unwrap();
+
+    assert!(matches!(
+        ws.restore_catalog_node(node.id),
+        Err(WorkspaceError::InvalidOperation(message)) if message.contains("restore the Knowledge Base first")
+    ));
+    assert!(ws.catalog_node_is_trashed(node.id).unwrap());
+    assert!(ws.catalog_outline(book.id).unwrap().is_empty());
+    assert_eq!(ws.book_stats(book.id).unwrap().documents, 0);
+
+    ws.restore_knowledge_base(book.id).unwrap();
+    ws.trash_catalog_node(node.id).unwrap();
+    ws.restore_catalog_node(node.id).unwrap();
+    let outline = ws.catalog_outline(book.id).unwrap();
+    assert_eq!(
+        (outline[1].node.parent_id, outline[1].depth),
+        (Some(parent.id), 1)
+    );
+    assert_eq!(outline[1].node.document_id, Some(child.id));
+    drop(ws);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn catalog_purge_separates_legacy_active_branches_or_rolls_back() {
+    let (mut ws, path, clock) = workspace_at("legacy-catalog-purge", "2026-11-20 09:00");
+    let book = ws.create_knowledge_base("旧工作区").unwrap();
+    let ancestor = ws.create_catalog_node(book.id, None, "旧版").unwrap();
+    let middle = ws
+        .create_catalog_node(book.id, Some(ancestor.id), "待删除")
+        .unwrap();
+    let branch = ws
+        .create_catalog_node(book.id, Some(middle.id), "恢复分组")
+        .unwrap();
+    let sibling = ws
+        .create_catalog_node(book.id, Some(ancestor.id), "另一恢复分组")
+        .unwrap();
+    let doc = ws
+        .create_document(book.id, Some(branch.id), "保留文档")
+        .unwrap();
+    let doc_node = ws.catalog_node_of_document(doc.id).unwrap().unwrap();
+    let hidden = ws
+        .create_document(book.id, Some(branch.id), "暂不恢复")
+        .unwrap();
+    let hidden_node = ws.catalog_node_of_document(hidden.id).unwrap().unwrap();
+    ws.save_document(doc.id, "保留文档", "重要正文").unwrap();
+    let revision = ws.save_document_revision(doc.id, Some("审阅存档")).unwrap();
+    let kept_project = ws
+        .create_project("保留项目", "#547093", "📌", Some(book.id), Some(branch.id))
+        .unwrap();
+    let former_project = ws
+        .create_project("原项目", "#547093", "📌", Some(book.id), Some(middle.id))
+        .unwrap();
+    ws.trash_catalog_node(ancestor.id).unwrap();
+    drop(ws);
+
+    // Older releases cleared the branch's Trash flags without updating its parent link.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute(
+        "UPDATE catalog_nodes SET trashed_at = NULL WHERE id IN (?1, ?2, ?3)",
+        [branch.id, sibling.id, doc_node.id],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE documents SET trashed_at = NULL WHERE id = ?",
+        [doc.id],
+    )
+    .unwrap();
+    // Let one branch detach, then prevent the second detach in either order.
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER refuse_separation BEFORE UPDATE OF parent_id ON catalog_nodes \
+         WHEN OLD.id IN ({branch}, {sibling}) AND EXISTS ( \
+             SELECT 1 FROM catalog_nodes WHERE id IN ({branch}, {sibling}) AND parent_id IS NULL \
+         ) BEGIN SELECT RAISE(IGNORE); END;",
+        branch = branch.id,
+        sibling = sibling.id,
+    ))
+    .unwrap();
+    drop(conn);
+
+    let mut ws = Workspace::open(&path, clock.clone()).unwrap();
+    assert!(ws.delete_catalog_node_permanent(ancestor.id).is_err());
+    assert!(ws.catalog_node_is_trashed(ancestor.id).unwrap());
+    assert_eq!(
+        ws.catalog_node(branch.id).unwrap().unwrap().parent_id,
+        Some(middle.id)
+    );
+    assert_eq!(
+        ws.catalog_node(sibling.id).unwrap().unwrap().parent_id,
+        Some(ancestor.id)
+    );
+    assert_eq!(
+        ws.project_document_target(former_project.id)
+            .unwrap()
+            .unwrap()
+            .group_node_id,
+        Some(middle.id)
+    );
+    assert_eq!(
+        ws.document_revision(revision.id).unwrap().as_ref(),
+        Some(&revision)
+    );
+    drop(ws);
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("DROP TRIGGER refuse_separation")
+        .unwrap();
+    drop(conn);
+    let mut ws = Workspace::open(&path, clock.clone()).unwrap();
+    ws.delete_catalog_node_permanent(ancestor.id).unwrap();
+    drop(ws);
+
+    let ws = Workspace::open(&path, clock).unwrap();
+    assert!(ws.catalog_node(ancestor.id).unwrap().is_none());
+    assert!(ws.catalog_node(middle.id).unwrap().is_none());
+    assert!(
+        ws.project_document_target(former_project.id)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(ws.catalog_node(branch.id).unwrap().unwrap().parent_id, None);
+    assert_eq!(
+        ws.catalog_node(sibling.id).unwrap().unwrap().parent_id,
+        None
+    );
+    assert_eq!(
+        ws.catalog_node(doc_node.id).unwrap().unwrap().parent_id,
+        Some(branch.id)
+    );
+    assert_eq!(ws.document(doc.id).unwrap().unwrap().body, "重要正文");
+    assert_eq!(ws.document_revision(revision.id).unwrap(), Some(revision));
+    assert_eq!(
+        ws.project_document_target(kept_project.id)
+            .unwrap()
+            .unwrap()
+            .group_node_id,
+        Some(branch.id)
+    );
+    assert_eq!(ws.project_document_count(kept_project.id).unwrap(), 1);
+    assert!(ws.catalog_node_is_trashed(hidden_node.id).unwrap());
+    assert_eq!(
+        ws.catalog_node(hidden_node.id).unwrap().unwrap().parent_id,
+        Some(branch.id)
+    );
+    drop(ws);
+    std::fs::remove_file(path).unwrap();
 }
 
 #[test]

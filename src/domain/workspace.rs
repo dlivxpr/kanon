@@ -22,6 +22,8 @@ mod collections;
 pub use collections::*;
 mod quick_notes;
 pub use quick_notes::*;
+mod identity;
+use identity::{WorkspaceFormat, classify_workspace};
 mod status;
 pub use status::*;
 
@@ -29,7 +31,7 @@ pub use status::*;
 #[derive(Debug)]
 pub enum WorkspaceError {
     Sqlite(rusqlite::Error),
-    /// A date/time string in storage or input that is not well-formed.
+    /// A date/time submitted for storage that is not valid.
     InvalidDateTime(String),
     /// The workspace file could not be prepared (its directory is not
     /// creatable, and the like).
@@ -50,6 +52,12 @@ pub enum WorkspaceError {
     /// (creating a Document for an unbound Project, or into a trashed
     /// grouping node).
     InvalidOperation(String),
+    /// The file carries another application's SQLite marker.
+    ForeignDatabase,
+    /// The file's metadata and schema do not identify a supported workspace.
+    UnknownWorkspace,
+    /// Recognized Kanon workspace written by a newer version.
+    NewerWorkspace(i32),
 }
 
 impl fmt::Display for WorkspaceError {
@@ -63,6 +71,11 @@ impl fmt::Display for WorkspaceError {
             Self::InvalidMove(value) => write!(f, "invalid catalog move: {value}"),
             Self::InvalidPromotion(value) => write!(f, "invalid checklist promotion: {value}"),
             Self::InvalidOperation(value) => write!(f, "invalid operation: {value}"),
+            Self::ForeignDatabase => write!(f, "the database belongs to another application"),
+            Self::UnknownWorkspace => write!(f, "unrecognized Kanon workspace format"),
+            Self::NewerWorkspace(version) => {
+                write!(f, "workspace format {version} requires a newer Kanon")
+            }
         }
     }
 }
@@ -433,7 +446,7 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// Opens (creating if needed) the workspace at `path` and migrates it.
+    /// Opens a Kanon workspace, initializing or migrating it after identification.
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> Result<Self> {
         if let Some(parent) = path
             .parent()
@@ -441,9 +454,7 @@ impl Workspace {
         {
             std::fs::create_dir_all(parent).map_err(WorkspaceError::Io)?;
         }
-        let mut workspace = Self::connect(Connection::open(path)?, clock)?;
-        workspace.migrate()?;
-        Ok(workspace)
+        Self::connect(Connection::open(path)?, clock)
     }
 
     /// An in-memory workspace (tests and the ephemeral default).
@@ -453,28 +464,36 @@ impl Workspace {
 
     /// An in-memory workspace with an explicit clock.
     pub fn open_in_memory_with_clock(clock: Arc<dyn Clock>) -> Result<Self> {
-        let mut workspace = Self::connect(Connection::open_in_memory()?, clock)?;
-        workspace.migrate()?;
-        Ok(workspace)
+        Self::connect(Connection::open_in_memory()?, clock)
     }
 
     /// A workspace over an open connection, with the enforcement
     /// pragmas applied (ADR-0001: Documents belong strictly to one
     /// Knowledge Base — the schema's foreign keys actually reject
     /// orphans).
-    fn connect(conn: Connection, clock: Arc<dyn Clock>) -> Result<Self> {
+    fn connect(mut conn: Connection, clock: Arc<dyn Clock>) -> Result<Self> {
+        conn.pragma_update(None, "trusted_schema", false)?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        Self::migrate(&mut conn)?;
         Ok(Self { conn, clock })
     }
 
-    /// Initializes the full schema in one transaction; safe to re-run.
-    pub fn migrate(&mut self) -> Result<()> {
-        let tx = self.conn.transaction()?;
-        tx.execute_batch(SCHEMA)?;
-        let version: i32 =
-            tx.query_row("SELECT user_version FROM pragma_user_version", [], |row| {
-                row.get(0)
-            })?;
+    /// Identifies and, if necessary, upgrades the same database atomically.
+    fn migrate(conn: &mut Connection) -> Result<()> {
+        let tx = conn.transaction()?;
+        // The metadata reads establish a snapshot. If another writer changes
+        // it, SQLite refuses the upgrade instead of letting us migrate it.
+        let (version, marked) = match classify_workspace(&tx)? {
+            WorkspaceFormat::Empty => (0, false),
+            WorkspaceFormat::Kanon { version, marked } => (version, marked),
+        };
+        if version == SCHEMA_VERSION && marked {
+            tx.commit()?;
+            return Ok(());
+        }
+        if version < SCHEMA_VERSION {
+            tx.execute_batch(SCHEMA)?;
+        }
         if version < 2 && !table_has_column(&tx, "documents", "version")? {
             // Version 2 adds the optimistic-locking counter of the
             // single-editor auto-save.
@@ -496,7 +515,9 @@ impl Workspace {
         if version < SCHEMA_VERSION {
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
-        tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+        if !marked {
+            tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -596,6 +617,8 @@ impl Workspace {
     /// Creates a Task (its cross-object effects, tags for instance, commit
     /// atomically with the row).
     pub fn create_task(&mut self, new: &NewTask) -> Result<TaskAggregate> {
+        validate_date(new.scheduled_date)?;
+        validate_date(new.due_date)?;
         let now = self.stamp();
         let tx = self.conn.transaction()?;
         tx.execute(
@@ -655,6 +678,8 @@ impl Workspace {
     /// Applies a partial edit. `Some(Some(v))` sets a field, `Some(None)`
     /// clears it, `None` leaves it untouched.
     pub fn update_task(&mut self, id: i64, patch: &TaskPatch) -> Result<Task> {
+        validate_date(patch.scheduled_date.flatten())?;
+        validate_date(patch.due_date.flatten())?;
         let mut sets: Vec<&str> = Vec::new();
         let mut values: Vec<Option<String>> = Vec::new();
         if let Some(title) = &patch.title {
@@ -1313,9 +1338,8 @@ impl Workspace {
     }
 
     /// The flattened catalog of one book in display order (pre-order),
-    /// depths included. Trashed nodes disappear; a node whose parent is
-    /// still trashed renders at top level until its parent comes back
-    /// (its stored parent link never changes).
+    /// depths included. Trashed nodes disappear. A legacy active branch
+    /// still linked to a trashed parent renders at top level.
     pub fn catalog_outline(&self, book_id: i64) -> Result<Vec<CatalogEntry>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, book_id, parent_id, document_id, title, expanded, updated_at FROM catalog_nodes \
@@ -1401,28 +1425,59 @@ impl Workspace {
         )?)
     }
 
-    /// Permanently deletes a Catalog Node and its whole subtree — every
-    /// descendant node and their Documents (with revisions, references
-    /// and tag links) — and resets every Project bound to any node of
-    /// the subtree cleanly to unbound, never widening it to the whole
-    /// Knowledge Base (ADR-0001). One transaction; not undoable.
+    /// Permanently deletes a trashed Catalog Node and its trashed subtree.
+    /// Any legacy active branch is detached to the same Knowledge Base
+    /// root before deletion. Only Projects bound to deleted nodes are
+    /// reset to unbound (ADR-0001). One transaction; not undoable.
     pub fn delete_catalog_node_permanent(&mut self, id: i64) -> Result<()> {
         let now = self.stamp();
         let tx = self.conn.transaction()?;
-        let mut stmt = tx.prepare(
-            "WITH RECURSIVE subtree(id) AS ( \
-                SELECT id FROM catalog_nodes WHERE id = :id \
-                UNION ALL \
-                SELECT child.id FROM catalog_nodes child JOIN subtree ON child.parent_id = subtree.id \
-            ) \
-            SELECT id FROM subtree",
-        )?;
-        let ids = stmt
-            .query_map(&[(":id", &id)], |row| row.get::<_, i64>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        drop(stmt);
-        if ids.is_empty() {
-            return Err(WorkspaceError::InvalidMove(format!("no catalog node {id}")));
+        let (book_id, trashed) = tx
+            .query_row(
+                "SELECT book_id, trashed_at IS NOT NULL FROM catalog_nodes WHERE id = ?",
+                [id],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| WorkspaceError::NotFound(format!("catalog node {id}")))?;
+        if !trashed {
+            return Err(WorkspaceError::InvalidOperation(format!(
+                "catalog node {id} is not in Trash"
+            )));
+        }
+
+        // Walk only the trashed portion of the tree. Reaching an active
+        // node protects its entire branch, including any independently
+        // trashed descendants that still belong beneath it.
+        let mut ids = Vec::new();
+        let mut active_branches = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "WITH RECURSIVE subtree(id, book_id, trashed) AS ( \
+                    SELECT id, book_id, 1 FROM catalog_nodes WHERE id = ?1 \
+                    UNION \
+                    SELECT child.id, child.book_id, child.trashed_at IS NOT NULL \
+                    FROM catalog_nodes child JOIN subtree ON child.parent_id = subtree.id \
+                    WHERE subtree.trashed AND subtree.book_id = ?2 \
+                ) SELECT id, book_id, trashed FROM subtree",
+            )?;
+            let mut rows = stmt.query(params![id, book_id])?;
+            while let Some(row) = rows.next()? {
+                let node_id: i64 = row.get(0)?;
+                if row.get::<_, i64>(1)? != book_id {
+                    return Err(WorkspaceError::InvalidMove(format!(
+                        "catalog node {node_id} belongs to a different Knowledge Base"
+                    )));
+                }
+                if row.get::<_, bool>(2)? {
+                    ids.push(node_id);
+                } else {
+                    active_branches.push(node_id);
+                }
+            }
+        }
+        for node_id in active_branches {
+            detach_catalog_branch(&tx, node_id, &now)?;
         }
         let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         // The subtree's documents go with it (their ids are collected
@@ -1442,14 +1497,17 @@ impl Workspace {
                 )?;
             }
         }
-        // Projects bound to any node of the subtree reset to unbound.
-        for node_id in &ids {
-            tx.execute(
+        // Projects bound to deleted nodes reset to unbound.
+        tx.execute(
+            &format!(
                 "UPDATE projects SET linked_book_id = NULL, linked_group_node_id = NULL, updated_at = ? \
-                 WHERE linked_group_node_id = ?",
-                params![now, node_id],
-            )?;
-        }
+                 WHERE linked_group_node_id IN ({placeholders})"
+            ),
+            rusqlite::params_from_iter(
+                std::iter::once(&now as &dyn rusqlite::ToSql)
+                    .chain(ids.iter().map(|id| id as &dyn rusqlite::ToSql)),
+            ),
+        )?;
         tx.execute(
             &format!("DELETE FROM catalog_nodes WHERE id IN ({placeholders})"),
             rusqlite::params_from_iter(ids.iter()),
@@ -1576,8 +1634,9 @@ impl Workspace {
         self.set_catalog_subtree_trashed(id, true)
     }
 
-    /// Restores a Catalog Node and its whole descendant subtree from
-    /// Trash, atomically.
+    /// Restores a Catalog Node and its subtree atomically. If the parent
+    /// is in Trash, only the branch root moves to the Knowledge Base root.
+    /// The Knowledge Base itself must be active.
     pub fn restore_catalog_node(&mut self, id: i64) -> Result<()> {
         self.set_catalog_subtree_trashed(id, false)
     }
@@ -1585,6 +1644,26 @@ impl Workspace {
     fn set_catalog_subtree_trashed(&mut self, id: i64, trashed: bool) -> Result<()> {
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        if !trashed {
+            let (book_id, book_trashed, parent_trashed) = tx
+                .query_row(
+                    "SELECT book.id, book.trashed_at IS NOT NULL, parent.trashed_at IS NOT NULL \
+                     FROM catalog_nodes node JOIN knowledge_bases book ON book.id = node.book_id \
+                     LEFT JOIN catalog_nodes parent ON parent.id = node.parent_id WHERE node.id = ?",
+                    [id],
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?, row.get::<_, bool>(2)?)),
+                )
+                .optional()?
+                .ok_or_else(|| WorkspaceError::NotFound(format!("catalog node {id}")))?;
+            if book_trashed {
+                return Err(WorkspaceError::InvalidOperation(format!(
+                    "restore the Knowledge Base first (id {book_id})"
+                )));
+            }
+            if parent_trashed {
+                detach_catalog_branch(&tx, id, &now)?;
+            }
+        }
         let mut stmt = tx.prepare(
             "WITH RECURSIVE subtree(id) AS ( \
                 SELECT id FROM catalog_nodes WHERE id = :id \
@@ -2470,6 +2549,7 @@ impl Workspace {
         title: &str,
         target_date: Option<LocalDate>,
     ) -> Result<Milestone> {
+        validate_date(target_date)?;
         let now = self.stamp();
         self.conn.execute(
             "INSERT INTO milestones (project_id, title, target_date, created_at, updated_at) \
@@ -2489,6 +2569,31 @@ impl Workspace {
             title: title.to_owned(),
             target_date,
         })
+    }
+
+    /// Edits an existing Milestone in place, preserving its Task assignments.
+    pub fn update_milestone(
+        &mut self,
+        milestone_id: i64,
+        title: &str,
+        target_date: Option<LocalDate>,
+    ) -> Result<()> {
+        validate_date(target_date)?;
+        let changed = self.conn.execute(
+            "UPDATE milestones SET title = ?, target_date = ?, updated_at = ? WHERE id = ?",
+            params![
+                title,
+                target_date.map(|date| date.to_string()),
+                self.stamp(),
+                milestone_id,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(WorkspaceError::NotFound(format!(
+                "milestone {milestone_id}"
+            )));
+        }
+        Ok(())
     }
 
     /// A Project's Milestones in display order (the Overview's list).
@@ -2686,9 +2791,18 @@ impl Workspace {
     }
 }
 
+fn validate_date(date: Option<LocalDate>) -> Result<()> {
+    if let Some(date) = date
+        && !date.is_valid()
+    {
+        return Err(WorkspaceError::InvalidDateTime(date.to_string()));
+    }
+    Ok(())
+}
+
 fn opt_date(value: Option<String>) -> std::result::Result<Option<LocalDate>, rusqlite::Error> {
     value
-        .map(|text| LocalDate::parse(&text).ok_or_else(|| rusqlite::Error::InvalidQuery))
+        .map(|text| LocalDate::decode_stored(&text).ok_or(rusqlite::Error::InvalidQuery))
         .transpose()
 }
 
@@ -2932,6 +3046,21 @@ fn catalog_node_from_row(row: &Row<'_>) -> std::result::Result<CatalogNode, rusq
         expanded: row.get::<_, i64>(5)? != 0,
         updated_at: row.get(6)?,
     })
+}
+
+fn detach_catalog_branch(tx: &rusqlite::Transaction<'_>, id: i64, now: &str) -> Result<()> {
+    // Keep the branch's position among the top-level rows and leave all
+    // descendants and their ordering untouched.
+    let changed = tx.execute(
+        "UPDATE catalog_nodes SET parent_id = NULL, updated_at = ? WHERE id = ?",
+        params![now, id],
+    )?;
+    if changed != 1 {
+        return Err(WorkspaceError::InvalidMove(format!(
+            "could not separate catalog branch {id}"
+        )));
+    }
+    Ok(())
 }
 
 /// The `sort_order` that puts a new sibling at the TOP of its level:

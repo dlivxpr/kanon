@@ -57,6 +57,27 @@ fn visible_texts(app: &Headless) -> Vec<String> {
 }
 
 #[test]
+fn workspace_open_explains_when_a_newer_kanon_is_required() -> Result<(), String> {
+    let path = temp_db("future-workspace");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("PRAGMA application_id = 0x4b414e4f; PRAGMA user_version = 42;")
+        .unwrap();
+    conn.close().unwrap();
+    let before = std::fs::read(&path).unwrap();
+
+    let mut app = start(&path, "2026-11-20 09:00");
+    app.wait_for_within(
+        "text:此工作区需要更新版本的 Kanon（文件格式 42）。请更新 Kanon 后重试。",
+        Duration::from_secs(2),
+    )?;
+    assert!(!app.shows("今天"));
+    drop(app);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
 fn creating_scheduling_completing_and_editing_a_task_survives_restart() -> Result<(), String> {
     let path = temp_db("restart");
     let mut app = start(&path, "2026-11-20 09:00");
@@ -716,6 +737,7 @@ fn trash_and_restore_a_knowledge_base() -> Result<(), String> {
     let path = temp_db("kb-trash-ui");
     let mut app = start_sized(&path, "2026-11-20 09:00", 1440.0);
     create_book(&mut app, "临时库")?;
+    create_top_document(&mut app, "库内文档")?;
 
     // Trash it from the shelf.
     app.press("id:nav-知识库")?;
@@ -731,8 +753,11 @@ fn trash_and_restore_a_knowledge_base() -> Result<(), String> {
     // Restore it from the Trash screen.
     app.press("id:nav-回收站")?;
     app.wait_for("临时库")?;
+    app.wait_for("库内文档")?;
+    app.wait_for("请先恢复知识库")?;
     app.press("恢复 >> nth=0")?;
     app.wait_for_gone("恢复", Duration::from_secs(2))?;
+    app.wait_for_gone("请先恢复知识库", Duration::from_secs(2))?;
     app.press("id:nav-知识库")?;
     app.wait_for("打开知识库 临时库")?;
 
@@ -1456,6 +1481,43 @@ fn trashed_linked_task_card_degrades_recovers_and_stays_invalid_after_delete() -
     let mut app = start(&path, "2026-11-20 09:30");
     open_seeded_document(&mut app, "周报")?;
     app.wait_for("任务已移除")?;
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn typed_date_mentions_only_suggest_real_days_and_survive_restart() -> Result<(), String> {
+    let path = temp_db("typed-date-mention");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_document(book.id, None, "约定").unwrap().id
+    });
+    let mut app = start(&path, now);
+    open_seeded_document(&mut app, "约定")?;
+    app.press("编辑")?;
+    let editor = "label:文档正文";
+    for (prefix, rest) in [("", "2026-04-31"), (" ", "2024-02-30"), (" ", "2026-02-29")] {
+        app.type_text(editor, &format!("{prefix}@{rest}"))?;
+        assert!(!app.shows(&format!("日期 · {rest}")), "invalid candidate {rest}");
+    }
+    app.type_text(editor, " @2024-02-")?;
+    assert!(!app.shows("日期 · 2024-02-29"));
+    app.type_text(editor, "29")?;
+    app.press("日期 · 2024-02-29")?;
+    app.press("完成")?;
+    drop(app);
+
+    let mut app = start(&path, now);
+    open_seeded_document(&mut app, "约定")?;
+    app.wait_for("2024-02-29")?;
+    let body = seed(&path, now, |ws| ws.document(id).unwrap().unwrap().body);
+    let mentions = nsh_app_kanon::domain::scan_mention_markers(&body);
+    assert_eq!(mentions.len(), 1, "saved body: {body}");
+    assert_eq!(mentions[0].kind, "date");
+    assert_eq!(mentions[0].id_part, "2024-02-29");
+    assert_eq!(mentions[0].label, "2024-02-29");
+    drop(app);
     let _ = std::fs::remove_file(path);
     Ok(())
 }
