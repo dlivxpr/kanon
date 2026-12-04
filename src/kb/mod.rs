@@ -2028,13 +2028,9 @@ fn home_catalog(
     let create_document = move || {
         if let Some(id) = store.create_document_in(book_id, scope, "未命名文档") {
             match nav {
-                CatalogNav::Book => store.open_document(id),
-                CatalogNav::Project { .. } => store.set_project_document(Some(id)),
+                CatalogNav::Book => store.edit_new_document(id),
+                CatalogNav::Project { .. } => store.edit_new_project_document(id),
             }
-            let tab_id = store
-                .strip
-                .with_untracked(|strip| strip.tabs[strip.active].id);
-            store.request_edit(tab_id, id);
         }
     };
     view()

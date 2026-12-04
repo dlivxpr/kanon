@@ -149,11 +149,7 @@ fn create_from_template(
         show_notice(notice, "无法创建文档。请检查当前目录是否可用。".to_owned());
         return;
     };
-    store.open_document(id);
-    let active_tab = store
-        .strip
-        .with_untracked(|strip| strip.tabs[strip.active].id);
-    store.request_edit(active_tab, id);
+    store.edit_new_document(id);
 }
 
 fn trash_document_subtree(

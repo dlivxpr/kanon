@@ -150,11 +150,7 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
             Create::Document(template) => book.get_untracked().and_then(|book| {
                 let body = template.map_or_else(String::new, Template::markdown);
                 let id = store.create_document_with_body_in(book, None, name, &body)?;
-                store.open_document(id);
-                let tab_id = store
-                    .strip
-                    .with_untracked(|strip| strip.tabs[strip.active].id);
-                store.request_edit(tab_id, id);
+                store.edit_new_document(id);
                 Some(())
             }),
             _ => None,

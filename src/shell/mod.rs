@@ -27,7 +27,7 @@ use tabs::Route;
 
 /// Builds the workbench. The root component provides the store.
 pub fn workbench(store: Store) -> View {
-    crate::desktop::check_before_quit(move || store.save_editors_before_quit());
+    crate::desktop::check_before_quit(move |answer| store.save_editors_before_quit(answer));
     let has_editors = computed(move || store.has_editors());
     effect(move || {
         if has_editors.get() {
