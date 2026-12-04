@@ -37,20 +37,17 @@ view()
 
 | Command | Does |
 |---|---|
-| `nsh check` | `cargo check` on the crate, then type-checks `*.test.tsx` |
-| `nsh test` | `cargo test`, then every `*.test.tsx` headless |
+| `nsh check` | Checks the Rust crate and type-checks `*.test.tsx` |
 | `nsh run` | Run on this machine's Windows or macOS backend |
-| `nsh test nsh.json --trace` | Headless: what the root mounts + time per commit |
 | `nsh package --target windows` | Package on Windows; use `--target macos` on macOS |
 | `cargo check --all-targets` | Fastest edit loop for pure-Rust changes |
 | `cargo run` | Direct native desktop run via `src/main.rs` (Win32 or AppKit) |
-| `nsh test --target macos` | Run `*.test.tsx` on a real platform |
 
-Typical loop: `nsh check` → `nsh test` → `nsh run` to see the UI. Rust edits under `nsh run` rebuild and restart; there is no hot reload for Rust.
+Rust edits under `nsh run` rebuild and restart the app.
 
 ## Code Conventions & Common Patterns
 
-- Edition **2024** (Rust ≥ 1.85); `use nsh_core::prelude::*;` + `use nsh_base::theme;` at top of UI files. Builder methods (`Styled`, `Interactive`, `Accessible`, `ParentElement`) come from the prelude.
+- Edition **2024**, with `use nsh_core::prelude::*;` and `use nsh_base::theme;` at the top of UI files. Builder methods (`Styled`, `Interactive`, `Accessible`, `ParentElement`) come from the prelude.
 - Components: `#[component] pub fn Name() -> impl IntoElement`, PascalCase names, constructed by snake_case fns (`stepper()` → `Stepper`). Plain functions returning `impl IntoElement` are the default for UI pieces; `#[component]` only when it needs its own owner/events/TSX export.
 - Signals are `Copy` — capture freely in `move` closures. `.get()` inside a binding subscribes; in a body/listener it is a snapshot (use `.get_untracked()` there anyway). `.set()` skips equal values; `.update()` always notifies.
 - Conditional/list content is a region, not `.child(closure)`: `when(cond, a).otherwise(b)`, `each(items, key_fn, row_fn)`, `dynamic(..)`, `virtual_list` for unbounded lists. `.style_when(cond, |s| ..)` for state-driven styles.
@@ -68,7 +65,6 @@ Typical loop: `nsh check` → `nsh test` → `nsh run` to see the UI. Rust edits
 | `Cargo.toml` | NSH crate versions and native feature flags; keep the Windows and macOS feature lists in sync |
 | `src/lib.rs` | `#[native_module("kanon/native")]` + root component |
 | `src/main.rs` | Native Windows/macOS launcher; rejects other targets |
-| `App.test.tsx` | Only test file (see below) |
 | `tsconfig.json` | Extends generated `.nsh/tsconfig.json`; `include: ["**/*.ts","**/*.tsx"]` |
 | `.nsh/types/nsh/test.d.ts` | Test API reference (`open`, `expect`, `App` driver methods) |
 
@@ -80,13 +76,8 @@ Typical loop: `nsh check` → `nsh test` → `nsh run` to see the UI. Rust edits
 
 ## Testing & QA
 
-- Test framework: `nsh/test` — `import { expect, open, test } from "nsh/test"`. `open(".")` starts the Rust root (relative to the test file) on a headless engine.
-- Driver: `app.press(sel)`, `app.texts()`, `app.type(sel, text)`, `app.waitFor(sel)`, `app.back()`; `open` options: `platform`, `width`/`height`, `colorScheme`, `storage`, `network`, `clock`.
-- Selectors: bare string resolves test-id → label → text; prefixes `id:`, `label:`, `text:`, `role:`, `view:`; `a >> b` nesting; `nth=N`.
-- Existing coverage: one test asserting `Count: 0` → `Count: 2` after two presses.
-- For new Rust-side UI tests, use `nsh-engine` and `nsh-testing` at the app's NSH version (`default-features = false`). Start `Headless` with `EngineConfig::new(Root::of::<nsh_app_kanon::App>())` and drive it with semantic selectors.
-- Headless proves behavior, not appearance — visuals need `app.screenshot(path)` under `nsh test --target <graphical>` or a manual `nsh run`, checked in light + dark.
-- New behavior should come with a `*.test.tsx` (or `Headless`) test; name tests for behavior (`counts_taps`), one flow per test.
+- Use the [contributor test map](README.md#按改动选择测试) to choose between the public `Workspace` seam, real Rust `App` through `Headless`, the restart journey, and native desktop checks. Run the focused case and confirm the runner selected it.
+- For Rust workbench tests, follow `tests/app.rs`. Drive semantic controls, isolate the SQLite workspace, and control time when the behavior depends on it. Verify persisted behavior by reopening the workspace and reading the result.
 
 ## Agent Working Conventions
 
