@@ -59,12 +59,10 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
     // effect rebuilds the editor only when the committed body differs
     // from this: a checklist toggle this tab just made updates it first,
     // so the view stays put; another tab's commit does not.
-    let shown_body = signal(
-        store
-            .document(document_id)
-            .map(|doc| doc.body)
-            .unwrap_or_default(),
-    );
+    let committed = computed(move || store.document(document_id));
+    let shown_body = signal(committed.with(|doc| {
+        doc.as_ref().map(|doc| doc.body.clone()).unwrap_or_default()
+    }));
     let epoch = signal(0_u64);
     let history_open = signal(false);
     // Failed document actions report under the reading header. Cancel is silent.
@@ -77,15 +75,13 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
     // checklist toggles.
     let current: Signal<Option<EditorSession>> = signal(None);
     effect(move || {
-        store.bump.get();
-        let committed = store
-            .document(document_id)
-            .map(|doc| doc.body)
-            .unwrap_or_default();
-        if committed != shown_body.get_untracked() {
-            shown_body.set(committed);
-            epoch.update(|value| *value += 1);
-        }
+        committed.with(|doc| {
+            let body = doc.as_ref().map_or("", |doc| doc.body.as_str());
+            if shown_body.with_untracked(|shown| shown != body) {
+                shown_body.set(body.to_owned());
+                epoch.update(|value| *value += 1);
+            }
+        });
     });
     effect(move || {
         let Some(request) = store.outline_request.get() else {
@@ -145,11 +141,9 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                     // The paper's title (docs/kanon.html
                                     // `.paper > h1`).
                                     text(move || {
-                                        store.bump.get();
-                                        store
-                                            .document(document_id)
-                                            .map(|doc| doc.title)
-                                            .unwrap_or_default()
+                                        committed.with(|doc| {
+                                            doc.as_ref().map(|doc| doc.title.clone()).unwrap_or_default()
+                                        })
                                     })
                                     .text_size(tokens::text_px(editor_ui::PAPER_TITLE_SIZE))
                                     .font_weight(FontWeight::BOLD)
@@ -242,9 +236,11 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                 .child(outline_rail(store, tab_id, current))
                 .child(super::history::history_panel(
                     store,
+                    tab_id,
                     document_id,
                     true,
                     history_open,
+                    move || committed.with_untracked(|doc| doc.as_ref().map(|doc| doc.version)),
                 )),
         )
         .child(reading_dialog(

@@ -9,6 +9,9 @@ use nsh_core::time::{Instant, now};
 use super::{EditOutcome, Store};
 use crate::domain::{Document, Promotion, WorkspaceError};
 
+mod revision;
+use revision::NamedRevisions;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EditorKey {
     pub(crate) tab_id: u64,
@@ -74,6 +77,7 @@ impl Draft {
 #[derive(Clone, Copy)]
 pub(super) struct Editors {
     drafts: Stored<Vec<Draft>>,
+    named: NamedRevisions,
     ownership_revision: Signal<u64>,
     revision: Signal<u64>,
     next_session: Stored<u64>,
@@ -84,6 +88,7 @@ impl Editors {
     pub(super) fn new() -> Self {
         Self {
             drafts: stored(Vec::new()),
+            named: NamedRevisions::new(),
             ownership_revision: signal(0),
             revision: signal(0),
             next_session: stored(0),
@@ -253,6 +258,9 @@ impl Store {
     }
 
     fn schedule_autosave(&self, key: EditorKey) {
+        if self.editors.named.pending(key) {
+            return;
+        }
         let store = *self;
         self.editors.with(key, |draft| {
             if let Some(timer) = draft.timer.take() {
@@ -278,13 +286,20 @@ impl Store {
     /// Synchronously flush the latest confirmed input. Conflicts require an
     /// explicit decision and cannot be bypassed by retrying navigation.
     pub(crate) fn flush_editor(&self, key: EditorKey) -> bool {
-        self.edit_token(key)
-            .is_none_or(|token| self.commit_draft(token, false))
+        self.edit_token(key).is_none_or(|token| {
+            if self.commit_named_editor_revision(token, false) == Some(false) {
+                self.focus_named_history(key);
+                return false;
+            }
+            self.commit_draft(token, false)
+        })
     }
 
     pub(crate) fn resolve_conflict(&self, token: EditToken, resolution: ConflictResolution) {
         if matches!(resolution, ConflictResolution::Overwrite) {
-            self.commit_draft(token, true);
+            if self.commit_named_editor_revision(token, true).is_none() {
+                self.commit_draft(token, true);
+            }
         } else if self.editors.with(token.key, |draft| {
             draft.token() == token
                 && !draft.composing()
@@ -292,6 +307,7 @@ impl Store {
         }) == Some(true)
         {
             self.remove_editor(token.key);
+            self.cancel_named_revision(token.key.tab_id, token.key.document_id);
             self.bump();
         }
     }
@@ -521,6 +537,9 @@ impl Store {
         task_title: &str,
         project_id: Option<i64>,
     ) -> Option<Promotion> {
+        if self.editors.named.pending(key) && !self.flush_editor(key) {
+            return None;
+        }
         let result = self
             .editors
             .with(key, |draft| {

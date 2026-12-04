@@ -1747,6 +1747,34 @@ impl Workspace {
         })
     }
 
+    /// Names exactly the expected committed version, or commits an editor's
+    /// confirmed content and names it in the same transaction. The returned
+    /// Document, if any, is the commit the editor can acknowledge.
+    pub fn save_named_revision(
+        &mut self,
+        id: i64,
+        name: &str,
+        base_version: i64,
+        edit: Option<(&str, &str)>,
+    ) -> Result<Option<Document>> {
+        let now = self.stamp();
+        let tx = self.conn.transaction()?;
+        let document = edit
+            .map(|(title, body)| write_document_body(&tx, id, title, body, Some(base_version), &now))
+            .transpose()?;
+        let version = document.as_ref().map_or(base_version, |doc| doc.version);
+        let changed = tx.execute(
+            "INSERT INTO document_revisions (document_id, title, body, name, created_at) \
+             SELECT id, title, body, ?, ? FROM documents WHERE id = ? AND version = ?",
+            params![name, now, id, version],
+        )?;
+        if changed == 0 {
+            return Err(document_write_error(&tx, id, Some(version))?);
+        }
+        tx.commit()?;
+        Ok(document)
+    }
+
     /// Records a checkpoint only if the expected committed version is still current.
     pub(crate) fn save_automatic_revision(&mut self, id: i64, version: i64) -> Result<bool> {
         Ok(self.conn.execute(
@@ -2046,28 +2074,8 @@ impl Workspace {
         base_version: Option<i64>,
     ) -> Result<Document> {
         let now = self.stamp();
-        let words = super::document::count_words(body) as i64;
         let tx = self.conn.transaction()?;
-        let changed = match base_version {
-            Some(base) => tx.execute(
-                "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
-                 version = version + 1 WHERE id = ? AND version = ?",
-                params![title, body, words, now, id, base],
-            )?,
-            None => tx.execute(
-                "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
-                 version = version + 1 WHERE id = ?",
-                params![title, body, words, now, id],
-            )?,
-        };
-        if changed == 0 {
-            if base_version.is_some() && document_exists(&tx, id)? {
-                return Err(WorkspaceError::StaleDocument);
-            }
-            return Err(WorkspaceError::NotFound(format!("document {id}")));
-        }
-        reconcile_references(&tx, id, body, &now)?;
-        let document = load_document(&tx, id)?.expect("document exists after update");
+        let document = write_document_body(&tx, id, title, body, base_version, &now)?;
         tx.commit()?;
         Ok(document)
     }
@@ -2806,6 +2814,46 @@ fn table_has_column(conn: &Connection, table: &str, column: &str) -> Result<bool
         .query_map(params![table], |row| row.get::<_, String>(0))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(columns.iter().any(|name| name == column))
+}
+
+fn write_document_body(
+    conn: &Connection,
+    id: i64,
+    title: &str,
+    body: &str,
+    base_version: Option<i64>,
+    now: &str,
+) -> Result<Document> {
+    let words = super::document::count_words(body) as i64;
+    let changed = match base_version {
+        Some(base) => conn.execute(
+            "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
+             version = version + 1 WHERE id = ? AND version = ?",
+            params![title, body, words, now, id, base],
+        )?,
+        None => conn.execute(
+            "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
+             version = version + 1 WHERE id = ?",
+            params![title, body, words, now, id],
+        )?,
+    };
+    if changed == 0 {
+        return Err(document_write_error(conn, id, base_version)?);
+    }
+    reconcile_references(conn, id, body, now)?;
+    Ok(load_document(conn, id)?.expect("document exists after update"))
+}
+
+fn document_write_error(
+    conn: &Connection,
+    id: i64,
+    base_version: Option<i64>,
+) -> Result<WorkspaceError> {
+    if base_version.is_some() && document_exists(conn, id)? {
+        Ok(WorkspaceError::StaleDocument)
+    } else {
+        Ok(WorkspaceError::NotFound(format!("document {id}")))
+    }
 }
 
 /// Whether a Document row exists (any Trash state).

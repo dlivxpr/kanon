@@ -71,6 +71,11 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
     let composing = computed(move || store.composing(key));
     let body_focused = signal(false);
     let history_open = signal(false);
+    effect(move || {
+        if store.named_history_requested(key) {
+            history_open.set(true);
+        }
+    });
     // The promote chooser (转为任务) and the task card picker.
     let promote_open = signal(false);
     let card_picker_open = signal(false);
@@ -111,10 +116,15 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
         let Some(token) = store.edit_token(key) else {
             return;
         };
+        let description = if store.has_pending_named_revision(key) {
+            "覆盖时将保存命名时的文档内容。此后输入的内容仍会留在草稿中。"
+        } else {
+            "可以用草稿覆盖已保存的内容，或放弃草稿并打开已保存的版本。"
+        };
         spawn(async move {
             let answer = nsh_base::alert_dialog()
                 .title("文档已被其他来源修改")
-                .description("可以用草稿覆盖已保存的内容，或放弃草稿并打开已保存的版本。")
+                .description(description)
                 .cancel("cancel", "取消")
                 .destructive("discard", "放弃草稿")
                 .destructive("overwrite", "用草稿覆盖")
@@ -272,9 +282,11 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
                 )
                 .child(super::history::history_panel(
                     store,
+                    tab_id,
                     document_id,
                     false,
                     history_open,
+                    || None,
                 )),
         )
         .into_element()
