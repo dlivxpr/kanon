@@ -9,7 +9,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::clock::{Clock, SystemClock};
 use super::date::{LocalDate, LocalDateTime, LocalTime};
@@ -18,10 +18,13 @@ use super::task::{
     NewTask, Priority, ProjectRef, Subtask, Tag, Task, TaskAggregate, TaskPatch, TaskStatus,
 };
 
+mod backup;
 mod collections;
 pub use collections::*;
 mod quick_notes;
 pub use quick_notes::*;
+mod identity;
+use identity::{WorkspaceFormat, classify_workspace};
 mod status;
 pub use status::*;
 
@@ -50,6 +53,16 @@ pub enum WorkspaceError {
     /// (creating a Document for an unbound Project, or into a trashed
     /// grouping node).
     InvalidOperation(String),
+    /// The file carries another application's SQLite marker.
+    ForeignDatabase,
+    /// The file's metadata and schema do not identify a supported workspace.
+    UnknownWorkspace,
+    /// Recognized Kanon workspace written by a newer version.
+    NewerWorkspace(i32),
+    /// The backup snapshot failed SQLite's consistency check.
+    DamagedBackup(String),
+    /// A required relationship in the backup snapshot is broken.
+    BrokenBackupRelationships(String),
 }
 
 impl fmt::Display for WorkspaceError {
@@ -63,6 +76,15 @@ impl fmt::Display for WorkspaceError {
             Self::InvalidMove(value) => write!(f, "invalid catalog move: {value}"),
             Self::InvalidPromotion(value) => write!(f, "invalid checklist promotion: {value}"),
             Self::InvalidOperation(value) => write!(f, "invalid operation: {value}"),
+            Self::ForeignDatabase => write!(f, "the database belongs to another application"),
+            Self::UnknownWorkspace => write!(f, "unrecognized Kanon workspace format"),
+            Self::NewerWorkspace(version) => {
+                write!(f, "workspace format {version} requires a newer Kanon")
+            }
+            Self::DamagedBackup(details) => write!(f, "damaged SQLite backup: {details}"),
+            Self::BrokenBackupRelationships(details) => {
+                write!(f, "broken workspace relationships: {details}")
+            }
         }
     }
 }
@@ -433,7 +455,7 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// Opens (creating if needed) the workspace at `path` and migrates it.
+    /// Opens a Kanon workspace, initializing or migrating it after identification.
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> Result<Self> {
         if let Some(parent) = path
             .parent()
@@ -441,9 +463,7 @@ impl Workspace {
         {
             std::fs::create_dir_all(parent).map_err(WorkspaceError::Io)?;
         }
-        let mut workspace = Self::connect(Connection::open(path)?, clock)?;
-        workspace.migrate()?;
-        Ok(workspace)
+        Self::connect(Connection::open(path)?, clock)
     }
 
     /// An in-memory workspace (tests and the ephemeral default).
@@ -453,28 +473,36 @@ impl Workspace {
 
     /// An in-memory workspace with an explicit clock.
     pub fn open_in_memory_with_clock(clock: Arc<dyn Clock>) -> Result<Self> {
-        let mut workspace = Self::connect(Connection::open_in_memory()?, clock)?;
-        workspace.migrate()?;
-        Ok(workspace)
+        Self::connect(Connection::open_in_memory()?, clock)
     }
 
     /// A workspace over an open connection, with the enforcement
     /// pragmas applied (ADR-0001: Documents belong strictly to one
     /// Knowledge Base — the schema's foreign keys actually reject
     /// orphans).
-    fn connect(conn: Connection, clock: Arc<dyn Clock>) -> Result<Self> {
+    fn connect(mut conn: Connection, clock: Arc<dyn Clock>) -> Result<Self> {
+        conn.pragma_update(None, "trusted_schema", false)?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        Self::migrate(&mut conn)?;
         Ok(Self { conn, clock })
     }
 
-    /// Initializes the full schema in one transaction; safe to re-run.
-    pub fn migrate(&mut self) -> Result<()> {
-        let tx = self.conn.transaction()?;
-        tx.execute_batch(SCHEMA)?;
-        let version: i32 =
-            tx.query_row("SELECT user_version FROM pragma_user_version", [], |row| {
-                row.get(0)
-            })?;
+    /// Identifies and, if necessary, upgrades the same database atomically.
+    fn migrate(conn: &mut Connection) -> Result<()> {
+        let tx = conn.transaction()?;
+        // The metadata reads establish a snapshot. If another writer changes
+        // it, SQLite refuses the upgrade instead of letting us migrate it.
+        let (version, marked) = match classify_workspace(&tx)? {
+            WorkspaceFormat::Empty => (0, false),
+            WorkspaceFormat::Kanon { version, marked } => (version, marked),
+        };
+        if version == SCHEMA_VERSION && marked {
+            tx.commit()?;
+            return Ok(());
+        }
+        if version < SCHEMA_VERSION {
+            tx.execute_batch(SCHEMA)?;
+        }
         if version < 2 && !table_has_column(&tx, "documents", "version")? {
             // Version 2 adds the optimistic-locking counter of the
             // single-editor auto-save.
@@ -496,7 +524,9 @@ impl Workspace {
         if version < SCHEMA_VERSION {
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
-        tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+        if !marked {
+            tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -505,33 +535,6 @@ impl Workspace {
     /// relationships. The destination must be a new file.
     pub fn export_backup(&self, destination: &Path) -> Result<()> {
         Self::copy_snapshot(&self.conn, destination)
-    }
-
-    /// Recover a backup to a new workspace. Neither the input file nor
-    /// any existing destination is opened for writing.
-    pub fn restore_backup_copy(backup: &Path, destination: &Path) -> Result<()> {
-        let conn = Connection::open_with_flags(
-            backup,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        conn.pragma_update(None, "trusted_schema", false)?;
-        let identity =
-            conn.pragma_query_value(None, "application_id", |row| row.get::<_, i32>(0))?;
-        let version = conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))?;
-        if identity != APPLICATION_ID || !(1..=SCHEMA_VERSION).contains(&version) {
-            return Err(WorkspaceError::InvalidOperation(
-                "not a compatible Kanon backup".to_owned(),
-            ));
-        }
-        let clean = conn.query_row("PRAGMA quick_check(1)", [], |row| {
-            Ok(row.get_ref(0)?.as_str()? == "ok")
-        })?;
-        if !clean {
-            return Err(WorkspaceError::InvalidOperation(
-                "invalid SQLite backup".to_owned(),
-            ));
-        }
-        Self::copy_snapshot(&conn, destination)
     }
 
     fn copy_snapshot(conn: &Connection, destination: &Path) -> Result<()> {
@@ -1749,6 +1752,15 @@ impl Workspace {
         })
     }
 
+    /// Records a checkpoint only if the expected committed version is still current.
+    pub(crate) fn save_automatic_revision(&mut self, id: i64, version: i64) -> Result<bool> {
+        Ok(self.conn.execute(
+            "INSERT INTO document_revisions (document_id, title, body, name, created_at) \
+             SELECT id, title, body, NULL, ? FROM documents WHERE id = ? AND version = ?",
+            params![self.stamp(), id, version],
+        )? != 0)
+    }
+
     /// Indexes a Linked Task Card or `@` mention inside a Document.
     #[allow(clippy::too_many_arguments)]
     pub fn add_document_reference(
@@ -1788,23 +1800,16 @@ impl Workspace {
 
     /// Loads a Document.
     pub fn document(&self, id: i64) -> Result<Option<Document>> {
+        load_document(&self.conn, id)
+    }
+
+    pub(crate) fn document_version(&self, id: i64) -> Result<Option<i64>> {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, book_id, title, body, updated_at, word_count, version \
-                 FROM documents WHERE id = ?",
+                "SELECT version FROM documents WHERE id = ?",
                 params![id],
-                |row| {
-                    Ok(Document {
-                        id: row.get(0)?,
-                        book_id: row.get(1)?,
-                        title: row.get(2)?,
-                        body: row.get(3)?,
-                        updated_at: row.get(4)?,
-                        word_count: row.get::<_, i64>(5)? as u64,
-                        version: row.get(6)?,
-                    })
-                },
+                |row| row.get(0),
             )
             .optional()?)
     }
@@ -2011,13 +2016,8 @@ impl Workspace {
             return Err(WorkspaceError::NotFound(format!("document {document_id}")));
         }
         reconcile_references(&tx, document_id, &final_body, &now)?;
-        tx.commit()?;
-
-        let document = self
-            .document(document_id)?
-            .expect("document exists after promotion");
-        let reference = self
-            .conn
+        let document = load_document(&tx, document_id)?.expect("document exists after promotion");
+        let reference = tx
             .query_row(
                 "SELECT id, document_id, ref_type, target_kind, target_id, target_label, position \
                  FROM document_references \
@@ -2029,6 +2029,7 @@ impl Workspace {
             .ok_or_else(|| {
                 WorkspaceError::InvalidPromotion(format!("reference for task {task_id} missing"))
             })?;
+        tx.commit()?;
         Ok(Promotion {
             task_id,
             document,
@@ -2071,8 +2072,9 @@ impl Workspace {
             return Err(WorkspaceError::NotFound(format!("document {id}")));
         }
         reconcile_references(&tx, id, body, &now)?;
+        let document = load_document(&tx, id)?.expect("document exists after update");
         tx.commit()?;
-        Ok(self.document(id)?.expect("document exists after update"))
+        Ok(document)
     }
 
     /// Every reference across the workspace pointing at
@@ -2821,6 +2823,27 @@ fn document_exists(conn: &Connection, document_id: i64) -> Result<bool> {
         )
         .optional()?
         .is_some())
+}
+
+fn load_document(conn: &Connection, id: i64) -> Result<Option<Document>> {
+    Ok(conn
+        .query_row(
+            "SELECT id, book_id, title, body, updated_at, word_count, version \
+             FROM documents WHERE id = ?",
+            params![id],
+            |row| {
+                Ok(Document {
+                    id: row.get(0)?,
+                    book_id: row.get(1)?,
+                    title: row.get(2)?,
+                    body: row.get(3)?,
+                    updated_at: row.get(4)?,
+                    word_count: row.get::<_, i64>(5)? as u64,
+                    version: row.get(6)?,
+                })
+            },
+        )
+        .optional()?)
 }
 
 fn reference_from_row(row: &Row<'_>) -> std::result::Result<DocumentReference, rusqlite::Error> {

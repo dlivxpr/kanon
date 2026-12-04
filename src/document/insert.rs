@@ -107,7 +107,7 @@ fn apply_block(session: &EditorSession, block: Block, slash: bool) {
 
 pub(super) fn toolbar_panel(
     session: EditorSession,
-    composing: Signal<bool>,
+    composing: Memo<bool>,
     open_task_picker: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     let open = signal(false);
@@ -218,7 +218,7 @@ pub(super) fn caret_menu(
     session: EditorSession,
     revision: Signal<u64>,
     focused: Signal<bool>,
-    composing: Signal<bool>,
+    composing: Memo<bool>,
     open_task_picker: impl Fn() + Copy + 'static,
     insert_task: impl Fn(&EditorSession, i64) + Copy + 'static,
 ) -> impl IntoElement {

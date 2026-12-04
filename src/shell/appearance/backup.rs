@@ -58,7 +58,17 @@ async fn restore_copy() -> Option<(bool, String)> {
                 "文件已存在。请选择一个新文件名。"
             }
             WorkspaceError::Io(_) => "无法写入副本。请检查目标文件夹是否可写。",
-            _ => "无法恢复。请选择有效且与当前版本兼容的 Kanon SQLite 备份。",
+            WorkspaceError::ForeignDatabase | WorkspaceError::UnknownWorkspace => {
+                "这不是兼容的 Kanon 工作区备份。请选择其他备份。"
+            }
+            WorkspaceError::NewerWorkspace(_) => {
+                "此备份需要更新版本的 Kanon。请更新 Kanon 或选择其他备份。"
+            }
+            WorkspaceError::DamagedBackup(_) => "备份文件已损坏。请选择其他备份。",
+            WorkspaceError::BrokenBackupRelationships(_) => {
+                "备份中的数据关联已损坏。请选择其他备份。"
+            }
+            _ => "无法恢复备份。请检查源文件是否可读、目标文件夹是否可写，再重试。",
         };
         log::warn!("backup restore failed: {error}");
         return Some((false, message.to_owned()));
