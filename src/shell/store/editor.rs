@@ -9,6 +9,17 @@ use nsh_core::time::{Instant, now};
 use super::{EditOutcome, Store};
 use crate::domain::{Document, Promotion, WorkspaceError};
 
+const SAVE_IDLE: Duration = Duration::from_millis(600);
+const SAVE_LIMIT: Duration = Duration::from_secs(5);
+const CHECKPOINT_IDLE: Duration = Duration::from_secs(10);
+const CHECKPOINT_LIMIT: Duration = Duration::from_secs(60);
+const WRITE_RETRY: Duration = Duration::from_secs(5);
+
+struct Checkpoint {
+    title: String,
+    body: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EditorKey {
     pub(crate) tab_id: u64,
@@ -47,8 +58,12 @@ pub(crate) struct Draft {
     composing_title: bool,
     composing_body: bool,
     last_edit: Option<Instant>,
-    last_snapshot: Option<(Instant, i64)>,
-    timer: Option<Spawned<()>>,
+    dirty_since: Option<Instant>,
+    save_retry_at: Option<Instant>,
+    history_since: Option<Instant>,
+    history_retry_at: Option<Instant>,
+    pending_checkpoint: Option<Checkpoint>,
+    timer: Option<(Instant, Spawned<()>)>,
 }
 
 impl Draft {
@@ -63,12 +78,44 @@ impl Draft {
         self.composing_title || self.composing_body
     }
 
-    fn acknowledge(&mut self, document: Document) {
-        self.version = document.version;
-        self.title = document.title;
-        self.body = document.body;
+    fn record_edit(&mut self, at: Instant) {
+        self.last_edit = Some(at);
+        self.dirty_since.get_or_insert(at);
+        self.history_since.get_or_insert(at);
+    }
+
+    fn save_due_at(&self) -> Option<Instant> {
+        if self.composing() || !matches!(self.state, SaveState::Dirty | SaveState::Failed) {
+            return None;
+        }
+        let due = (self.last_edit? + SAVE_IDLE).min(self.dirty_since? + SAVE_LIMIT);
+        Some(self.save_retry_at.map_or(due, |retry| due.max(retry)))
+    }
+
+    fn history_due_at(&self) -> Option<Instant> {
+        if self.composing() || self.pending_checkpoint.is_none() {
+            return None;
+        }
+        self.history_retry_at.or_else(|| {
+            Some((self.last_edit? + CHECKPOINT_IDLE).min(self.history_since? + CHECKPOINT_LIMIT))
+        })
+    }
+
+    fn acknowledge(&mut self, version: i64, checkpoint: Checkpoint) {
+        self.version = version;
+        self.pending_checkpoint = Some(checkpoint);
+        self.dirty_since = None;
+        self.save_retry_at = None;
         self.state = SaveState::Saved;
     }
+}
+
+type EditorDeparture = Box<dyn FnOnce()>;
+
+struct MountedEditor {
+    key: EditorKey,
+    capture_body: Box<dyn Fn()>,
+    blur_focused_input: Box<dyn Fn() -> bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -77,6 +124,8 @@ pub(super) struct Editors {
     ownership_revision: Signal<u64>,
     revision: Signal<u64>,
     next_session: Stored<u64>,
+    mounted: Stored<Option<MountedEditor>>,
+    departure: Stored<Option<(EditorKey, EditorDeparture)>>,
     owner: Owner,
 }
 
@@ -87,6 +136,8 @@ impl Editors {
             ownership_revision: signal(0),
             revision: signal(0),
             next_session: stored(0),
+            mounted: stored(None),
+            departure: stored(None),
             owner: Owner::current(),
         }
     }
@@ -154,7 +205,11 @@ impl Store {
                 composing_title: false,
                 composing_body: false,
                 last_edit: None,
-                last_snapshot: None,
+                dirty_since: None,
+                save_retry_at: None,
+                history_since: None,
+                history_retry_at: None,
+                pending_checkpoint: None,
                 timer: None,
             })
         });
@@ -197,6 +252,69 @@ impl Store {
         self.with_draft(key, Draft::composing).unwrap_or(false)
     }
 
+    pub(crate) fn mount_editor_input(
+        &self,
+        key: EditorKey,
+        capture_body: impl Fn() + 'static,
+        blur_focused_input: impl Fn() -> bool + 'static,
+    ) {
+        self.editors.mounted.replace(Some(MountedEditor {
+            key,
+            capture_body: Box::new(capture_body),
+            blur_focused_input: Box::new(blur_focused_input),
+        }));
+        let editors = self.editors;
+        cleanup(move || {
+            editors.mounted.try_with(|mounted| {
+                if mounted.as_ref().is_some_and(|input| input.key == key) {
+                    *mounted = None;
+                }
+            });
+            editors.departure.try_with(|departure| {
+                if departure.as_ref().is_some_and(|(owner, _)| *owner == key) {
+                    *departure = None;
+                }
+            });
+        });
+    }
+
+    /// Keep a focused editor mounted until its native input has delivered
+    /// pending confirmed edits. An ongoing composition stays in place.
+    pub(crate) fn editor_input_ready(&self, resume: impl FnOnce() + 'static) -> bool {
+        if self.editors.departure.with(|departure| departure.is_some()) {
+            return false;
+        }
+        self.editors.mounted.with(|mounted| {
+            let Some(input) = mounted else {
+                return true;
+            };
+            if self.composing(input.key) {
+                return false;
+            }
+            if (input.blur_focused_input)() {
+                self.editors
+                    .departure
+                    .replace(Some((input.key, Box::new(resume))));
+                return false;
+            }
+            (input.capture_body)();
+            true
+        })
+    }
+
+    pub(crate) fn editor_input_blurred(&self, key: EditorKey) {
+        let resume = self.editors.departure.with(|departure| {
+            if departure.as_ref().is_some_and(|(owner, _)| *owner == key) {
+                departure.take().map(|(_, resume)| resume)
+            } else {
+                None
+            }
+        });
+        if let Some(resume) = resume {
+            resume();
+        }
+    }
+
     pub(crate) fn update_draft_title(&self, key: EditorKey, title: &str) {
         self.change_draft(key, |draft| {
             if draft.title == title {
@@ -223,14 +341,14 @@ impl Store {
                 return false;
             }
             draft.generation += 1;
-            draft.last_edit = Some(now());
+            draft.record_edit(now());
             if draft.state == SaveState::Saved {
                 draft.state = SaveState::Dirty;
             }
             true
         }) == Some(true)
         {
-            self.schedule_autosave(key);
+            self.schedule_editor_writes(key);
             self.editors.changed();
         }
     }
@@ -242,49 +360,79 @@ impl Store {
             } else {
                 &mut draft.composing_body
             };
-            std::mem::replace(flag, composing) != composing
+            let changed = std::mem::replace(flag, composing) != composing;
+            if changed && !draft.composing() {
+                let at = now();
+                if draft.history_due_at().is_some_and(|due| due <= at) {
+                    // Some inputs deliver the confirmed text just after composition ends.
+                    draft.history_retry_at = Some(draft.save_due_at().unwrap_or(at + SAVE_IDLE));
+                }
+            }
+            changed
         });
         if changed == Some(true) {
-            if !composing {
-                self.schedule_autosave(key);
-            }
+            self.schedule_editor_writes(key);
             self.editors.changed();
         }
     }
 
-    fn schedule_autosave(&self, key: EditorKey) {
+    fn schedule_editor_writes(&self, key: EditorKey) {
         let store = *self;
         self.editors.with(key, |draft| {
-            if let Some(timer) = draft.timer.take() {
-                timer.cancel();
-            }
-            if draft.composing() || draft.state != SaveState::Dirty {
+            let due = draft
+                .save_due_at()
+                .into_iter()
+                .chain(draft.history_due_at())
+                .min();
+            if draft.timer.as_ref().map(|(at, _)| *at) == due {
                 return;
             }
-            let token = draft.token();
-            draft.timer = Some(self.editors.owner.run(|| {
-                set_timeout(Duration::from_millis(600), move || {
-                    store.editors.with(key, |draft| {
-                        if draft.token() == token {
-                            draft.timer.take();
-                        }
-                    });
-                    store.commit_draft(token, false);
-                })
-            }));
+            if let Some((_, timer)) = draft.timer.take() {
+                timer.cancel();
+            }
+            draft.timer = due.map(|at| {
+                (
+                    at,
+                    self.editors.owner.run(|| {
+                        set_timeout(at.saturating_duration_since(now()), move || {
+                            store.write_due_editor_content(key);
+                        })
+                    }),
+                )
+            });
         });
+    }
+
+    fn write_due_editor_content(&self, key: EditorKey) {
+        let due = self.editors.with(key, |draft| {
+            draft.timer.take();
+            draft
+                .save_due_at()
+                .filter(|at| *at <= now())
+                .map(|_| draft.token())
+        });
+        // If both deadlines have arrived, give history the newly committed text.
+        if let Some(token) = due.flatten() {
+            self.commit_draft(token, false);
+        }
+        self.check_editor_history(key);
+        self.schedule_editor_writes(key);
     }
 
     /// Synchronously flush the latest confirmed input. Conflicts require an
     /// explicit decision and cannot be bypassed by retrying navigation.
     pub(crate) fn flush_editor(&self, key: EditorKey) -> bool {
-        self.edit_token(key)
-            .is_none_or(|token| self.commit_draft(token, false))
+        let saved = self
+            .edit_token(key)
+            .is_none_or(|token| self.commit_draft(token, false));
+        self.schedule_editor_writes(key);
+        saved
     }
 
     pub(crate) fn resolve_conflict(&self, token: EditToken, resolution: ConflictResolution) {
         if matches!(resolution, ConflictResolution::Overwrite) {
             self.commit_draft(token, true);
+            self.schedule_editor_writes(token.key);
         } else if self.editors.with(token.key, |draft| {
             draft.token() == token
                 && !draft.composing()
@@ -320,7 +468,14 @@ impl Store {
                 });
                 let saved = result.is_ok();
                 match result {
-                    Ok(document) => draft.acknowledge(document),
+                    Ok(Document {
+                        version,
+                        title,
+                        body,
+                        ..
+                    }) => {
+                        draft.acknowledge(version, Checkpoint { title, body });
+                    }
                     Err(error) => self.record_save_error(draft, error),
                 }
                 Some((saved, true))
@@ -361,6 +516,9 @@ impl Store {
                 }
             }
         }
+        if draft.state == SaveState::Failed {
+            draft.save_retry_at = Some(now() + WRITE_RETRY);
+        }
     }
 
     /// Close an editor only after its current draft saves. On failure focus
@@ -376,7 +534,6 @@ impl Store {
             self.activate_tab_by_id(key.tab_id);
             return false;
         }
-        self.checkpoint(key);
         self.remove_editor(key);
         true
     }
@@ -396,7 +553,6 @@ impl Store {
             }
         }
         for key in keys {
-            self.checkpoint(key);
             self.remove_editor(key);
         }
         true
@@ -423,23 +579,40 @@ impl Store {
     }
 
     fn remove_editor(&self, key: EditorKey) {
+        self.checkpoint(key);
         let removed = self.editors.drafts.with(|drafts| {
-            let Some(index) = drafts.iter().position(|draft| draft.key == key) else {
-                return false;
-            };
-            if let Some(timer) = drafts.remove(index).timer {
+            let index = drafts.iter().position(|draft| draft.key == key)?;
+            Some(drafts.remove(index))
+        });
+        if let Some(draft) = removed {
+            if let Some((_, timer)) = draft.timer {
                 timer.cancel();
             }
-            true
-        });
-        if removed {
+            if let Some(checkpoint) = draft.pending_checkpoint {
+                self.retry_closed_checkpoint(key.document_id, checkpoint);
+            }
             self.editors
                 .ownership_revision
                 .update(|revision| *revision += 1);
         }
     }
 
-    pub(crate) fn save_editors_before_quit(&self) -> bool {
+    pub(crate) fn save_editors_before_quit(&self, answer: crate::desktop::QuitAnswer) {
+        if self.editors.departure.with(|departure| departure.is_some())
+            || self.editors.mounted.with(|mounted| {
+                mounted
+                    .as_ref()
+                    .is_some_and(|input| self.composing(input.key))
+            })
+        {
+            answer(false);
+            return;
+        }
+        let resume = answer.clone();
+        let store = *self;
+        if !self.editor_input_ready(move || store.save_editors_before_quit(resume)) {
+            return;
+        }
         let keys = self
             .editors
             .drafts
@@ -447,69 +620,73 @@ impl Store {
         for key in keys {
             if !self.flush_editor(key) {
                 self.activate_tab_by_id(key.tab_id);
-                return false;
+                answer(false);
+                return;
             }
             self.checkpoint(key);
+            self.schedule_editor_writes(key);
         }
-        true
+        answer(true);
     }
 
-    pub(crate) fn has_editors(&self) -> bool {
-        self.editors.ownership_revision.get();
-        self.editors.drafts.with(|drafts| !drafts.is_empty())
-    }
-
-    pub(crate) fn check_editor_history(&self) {
-        let now = now();
-        let due = self.editors.drafts.with(|drafts| {
-            drafts
-                .iter()
-                .filter(|draft| {
-                    draft.last_edit.is_some_and(|edited| {
-                        now.saturating_duration_since(edited) >= Duration::from_secs(10)
-                            || draft.last_snapshot.is_some_and(|(previous, _)| {
-                                now.saturating_duration_since(previous) >= Duration::from_secs(60)
-                            })
-                    }) && draft.state == SaveState::Saved
-                        && !draft.composing()
-                        && draft
-                            .last_snapshot
-                            .is_none_or(|(_, version)| version != draft.version)
-                })
-                .map(|draft| draft.key)
-                .collect::<Vec<_>>()
-        });
-        for key in due {
+    fn check_editor_history(&self, key: EditorKey) {
+        if self.editors.with(key, |draft| {
+            draft.history_due_at().is_some_and(|at| at <= now())
+        }) == Some(true)
+        {
             self.checkpoint(key);
         }
     }
 
     fn checkpoint(&self, key: EditorKey) {
         let created = self.editors.with(key, |draft| {
-            if draft
-                .last_snapshot
-                .is_some_and(|(_, version)| version == draft.version)
-            {
-                return false;
+            let checkpoint = draft.pending_checkpoint.as_ref()?;
+            let created = self.write_checkpoint(key.document_id, checkpoint);
+            if created.is_some() {
+                draft.pending_checkpoint = None;
+                // Edits awaiting a body commit still need their own checkpoint.
+                draft.history_since = draft.dirty_since.map(|_| now());
+                draft.history_retry_at = None;
+            } else {
+                draft.history_retry_at = Some(now() + WRITE_RETRY);
             }
-            match self
-                .workspace
-                .with(|ws| ws.save_automatic_revision(key.document_id, draft.version))
-            {
-                Ok(true) => {
-                    draft.last_snapshot = Some((now(), draft.version));
-                    true
-                }
-                Ok(false) => false,
-                Err(error) => {
-                    log::warn!("snapshot document {} failed: {error}", key.document_id);
-                    false
-                }
-            }
+            created
         });
-        if created == Some(true) {
+        if created == Some(Some(true)) {
             self.bump();
         }
+    }
+
+    fn write_checkpoint(&self, id: i64, checkpoint: &Checkpoint) -> Option<bool> {
+        match self
+            .workspace
+            .with(|ws| ws.save_automatic_revision(id, &checkpoint.title, &checkpoint.body))
+        {
+            Ok(created) => Some(created),
+            Err(error) => {
+                log::warn!("snapshot document {id} failed: {error}");
+                None
+            }
+        }
+    }
+
+    // Closing a tab only requires a durable body. A failed history write still
+    // belongs to the workbench, even after its editing session is released.
+    fn retry_closed_checkpoint(&self, id: i64, checkpoint: Checkpoint) {
+        let store = *self;
+        self.editors.owner.run(|| {
+            spawn(async move {
+                loop {
+                    timer(WRITE_RETRY).await;
+                    if let Some(created) = store.write_checkpoint(id, &checkpoint) {
+                        if created {
+                            store.bump();
+                        }
+                        break;
+                    }
+                }
+            });
+        });
     }
 
     /// Commits the checklist promotion against the base saved by `flush_editor`.
@@ -538,11 +715,17 @@ impl Store {
                 });
                 match result {
                     Ok(promotion) => {
-                        draft.version = promotion.document.version;
-                        draft.body.clone_from(&promotion.document.body);
-                        draft.state = SaveState::Saved;
+                        let document = &promotion.document;
+                        draft.body.clone_from(&document.body);
                         draft.generation += 1;
-                        draft.last_edit = Some(now());
+                        draft.record_edit(now());
+                        draft.acknowledge(
+                            document.version,
+                            Checkpoint {
+                                title: document.title.clone(),
+                                body: document.body.clone(),
+                            },
+                        );
                         Some(promotion)
                     }
                     Err(error) => {
@@ -552,6 +735,7 @@ impl Store {
                 }
             })
             .flatten();
+        self.schedule_editor_writes(key);
         batch(|| {
             self.editors.changed();
             if result.is_some() {

@@ -66,6 +66,13 @@ impl Store {
         if !self.project_route_eligible(&route) {
             return;
         }
+        let store = *self;
+        if !self.editor_input_ready({
+            let route = route.clone();
+            move || store.open_sidebar_route(route)
+        }) {
+            return;
+        }
         let today = self.now().date;
         crate::ui::motion::tab_change();
         self.strip.update(|strip| strip.open_tab(route, today));

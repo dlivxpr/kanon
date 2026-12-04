@@ -317,9 +317,9 @@ fn project_document_conflict_survives_tab_switch_and_requires_an_explicit_choice
     app.wait_for("版本冲突 · 草稿已保留")?;
     app.press("处理冲突…")?;
     app.wait_for("已自动保存")?;
+    app.type_text("label:文档标题", "定稿")?;
     app.press("id:catalog-tree >> text:另一篇文档")?;
     app.wait_for("另一篇正文")?;
-    app.run_for(Duration::from_secs(1))?;
     drop(app);
 
     let (reopened, other) = seed(&path, now, |ws| {
@@ -328,10 +328,446 @@ fn project_document_conflict_survives_tab_switch_and_requires_an_explicit_choice
             ws.document(other_id).unwrap().unwrap(),
         )
     });
-    assert_eq!(reopened.title, "项目文档草稿");
+    assert_eq!(reopened.title, "项目文档草稿定稿");
     assert_eq!(reopened.body.trim(), "第一段原文");
     assert_eq!(other.body, "另一篇正文");
     std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
+fn editor_guard_saves_before_back_forward_same_tab_navigation_and_close() -> Result<(), String> {
+    let path = temp_db("guard-navigation");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_document(book.id, None, "导航文档").unwrap().id
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    app.wait_for("今天")?;
+    app.press("id:nav-知识库")?;
+    app.press("打开知识库 手册")?;
+    app.press("id:catalog-tree >> text:导航文档")?;
+    app.press("id:nav-待办")?;
+    app.press("后退")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "前进")?;
+    app.press("前进")?;
+    app.wait_for("暂无任务")?;
+    assert_eq!(
+        seed(&path, now, |ws| ws.document(id).unwrap().unwrap().title),
+        "导航文档前进"
+    );
+
+    app.press("后退")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "后退")?;
+    app.press("后退")?;
+    app.wait_for("label:标签页 手册")?;
+    assert_eq!(
+        seed(&path, now, |ws| ws.document(id).unwrap().unwrap().title),
+        "导航文档前进后退"
+    );
+
+    app.press("前进")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "切换")?;
+    app.press("id:nav-日历")?;
+    app.wait_for("label:标签页 日历")?;
+    assert_eq!(
+        seed(&path, now, |ws| ws.document(id).unwrap().unwrap().title),
+        "导航文档前进后退切换"
+    );
+
+    app.press("后退")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "关闭前的正文")?;
+    app.press("关闭标签页")?;
+    app.wait_for("id:start-heading")?;
+    drop(app);
+    let stored = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(stored.body.trim(), "关闭前的正文");
+    std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
+fn editor_guard_focuses_a_background_draft_on_trash_failure_and_allows_retry() -> Result<(), String> {
+    let path = temp_db("guard-background-trash");
+    let now = "2026-11-20 09:00";
+    let (book_id, id) = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        let doc = ws.create_document(book.id, None, "待回收文档").unwrap();
+        (book.id, doc.id)
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    app.wait_for("今天")?;
+    app.press("id:nav-知识库")?;
+    app.press("打开知识库 手册")?;
+    app.press("id:catalog-tree >> text:待回收文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "回收前的草稿")?;
+    app.press("新建标签页")?;
+    app.press("id:nav-知识库")?;
+
+    // Fail only the Document write. Trash must leave the background route and draft intact.
+    let writer = rusqlite::Connection::open(&path).map_err(|error| error.to_string())?;
+    writer
+        .execute_batch(
+            "CREATE TRIGGER reject_draft BEFORE UPDATE OF body ON documents
+             BEGIN SELECT RAISE(ABORT, 'fixture: cannot save body'); END;",
+        )
+        .map_err(|error| error.to_string())?;
+    app.press("更多 手册")?;
+    app.press("移入回收站")?;
+    app.wait_for("保存失败 · 草稿已保留")?;
+    app.wait_for("回收前的草稿")?;
+    assert!(seed(&path, now, |ws| ws
+        .trashed_knowledge_bases()
+        .unwrap()
+        .is_empty()));
+    writer
+        .execute_batch("DROP TRIGGER reject_draft")
+        .map_err(|error| error.to_string())?;
+    drop(writer);
+
+    app.press("重试")?;
+    app.wait_for("已自动保存")?;
+    app.type_text("label:文档标题", "定稿")?;
+    app.press("id:nav-知识库")?;
+    app.press("更多 手册")?;
+    app.press("移入回收站")?;
+    app.wait_for_gone("label:标签页 待回收文档定稿", Duration::from_secs(2))?;
+    app.press("id:nav-回收站")?;
+    app.wait_for("手册")?;
+    drop(app);
+
+    seed(&path, now, |ws| {
+        assert!(
+            ws.trashed_knowledge_bases()
+                .unwrap()
+                .iter()
+                .any(|book| book.id == book_id)
+        );
+        ws.restore_knowledge_base(book_id).unwrap();
+        let stored = ws.document(id).unwrap().unwrap();
+        assert_eq!(stored.title, "待回收文档定稿");
+        assert_eq!(stored.body.trim(), "回收前的草稿");
+    });
+    std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
+fn editor_guard_waits_for_title_and_body_composition_before_leaving() -> Result<(), String> {
+    let path = temp_db("guard-composition");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_document(book.id, None, "输入法文档").unwrap().id
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    app.wait_for("今天")?;
+    app.press("id:nav-知识库")?;
+    app.press("打开知识库 手册")?;
+    app.press("id:catalog-tree >> text:输入法文档")?;
+    app.press("编辑")?;
+    app.compose("label:文档标题", "weiqueren")?;
+    app.press("后退")?;
+    app.wait_for("请先确认输入法文字")?;
+    app.wait_for("label:文档标题")?;
+    app.compose("label:文档标题", "")?;
+    app.type_text("label:文档标题", "标题")?;
+    app.compose("label:文档正文", "weiqueren")?;
+    app.press("关闭标签页")?;
+    app.wait_for("请先确认输入法文字")?;
+    let stored = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(stored.title, "输入法文档");
+    assert!(stored.body.is_empty());
+
+    app.compose("label:文档正文", "")?;
+    app.type_text("label:文档正文", "确认正文")?;
+    app.press("关闭标签页")?;
+    app.wait_for("id:start-heading")?;
+    drop(app);
+    let stored = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(stored.title, "输入法文档标题");
+    assert_eq!(stored.body.trim(), "确认正文");
+    std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
+fn editor_guard_keeps_a_background_project_draft_reachable_during_rebind() -> Result<(), String> {
+    let path = temp_db("guard-project-rebind");
+    let now = "2026-11-20 09:00";
+    let (book_id, project_id, document_id) = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        let project = ws
+            .create_project("修订", "#547093", "", Some(book.id), None)
+            .unwrap();
+        let doc = ws.create_document(book.id, None, "项目文档").unwrap();
+        (book.id, project.id, doc.id)
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_project(&mut app)?;
+    open_linked_document(&mut app, "项目文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "待保存的项目草稿")?;
+    app.press("固定标签页")?;
+    app.press("项目菜单")?;
+    app.press("编辑与关联")?;
+    app.wait_for("编辑项目")?;
+    app.press("暂不关联")?;
+    seed(&path, now, |ws| {
+        ws.save_document(document_id, "项目文档", "另一处保存的正文")
+            .unwrap();
+    });
+
+    app.press("id:project-save")?;
+    assert_eq!(
+        seed(&path, now, |ws| ws.project(project_id).unwrap().unwrap().linked_book_id),
+        Some(book_id),
+        "rebinding would hide the background project's unresolved Document draft"
+    );
+    app.wait_for("待保存的项目草稿")?;
+    app.wait_for("版本冲突 · 草稿已保留")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("用草稿覆盖".to_owned()));
+    app.press("处理冲突…")?;
+    app.wait_for("已自动保存")?;
+    app.press("项目菜单")?;
+    app.press("编辑与关联")?;
+    app.press("暂不关联")?;
+    app.press("id:project-save")?;
+    app.wait_for("还没有关联知识库")?;
+    drop(app);
+
+    seed(&path, now, |ws| {
+        assert!(ws.project_document_target(project_id).unwrap().is_none());
+        assert_eq!(
+            ws.document(document_id).unwrap().unwrap().body.trim(),
+            "待保存的项目草稿"
+        );
+    });
+    std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
+fn continuous_document_edits_save_and_create_one_checkpoint_before_restart() -> Result<(), String> {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("continuous.sqlite3");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_project("修订", "#547093", "", Some(book.id), None)
+            .unwrap();
+        let doc = ws.create_document(book.id, None, "项目文档").unwrap();
+        ws.save_document(doc.id, "项目文档", "原文").unwrap().id
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_project(&mut app)?;
+    open_linked_document(&mut app, "项目文档")?;
+    app.press("编辑")?;
+
+    let document = || seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    let revisions = || seed(&path, now, |ws| ws.document_revisions(id).unwrap());
+    for edit in 0..=127 {
+        app.type_text("label:文档正文", "x")?;
+        if edit == 10 {
+            assert_eq!(document().body, "原文", "still pending at 4.8 s");
+            app.fast_forward(Duration::from_millis(200))?;
+            assert_eq!(document().body.trim(), format!("{}原文", "x".repeat(11)));
+            app.fast_forward(Duration::from_millis(280))?;
+        } else {
+            if edit == 124 {
+                assert!(revisions().is_empty(), "no history before 60 s");
+            }
+            app.fast_forward(Duration::from_millis(480))?;
+        }
+        if edit == 124 {
+            let committed = document();
+            let history = revisions();
+            assert_eq!(history.len(), 1, "first checkpoint is due at 60 s");
+            assert_eq!(
+                history[0].body, committed.body,
+                "checkpoint uses committed text"
+            );
+            assert_eq!(committed.body.trim(), format!("{}原文", "x".repeat(121)));
+        }
+    }
+    let checkpoint = revisions().remove(0);
+    app.press("完成")?;
+    app.wait_for("编辑")?;
+    let final_body = format!("{}原文", "x".repeat(128));
+    assert_eq!(document().body.trim(), final_body);
+    drop(app);
+
+    let mut app = start_sized(&path, now, 1440.0);
+    open_project(&mut app)?;
+    open_linked_document(&mut app, "项目文档")?;
+    app.wait_for(&final_body)?;
+    assert_eq!(
+        seed(&path, now, |ws| ws
+            .document_revision(checkpoint.id)
+            .unwrap()),
+        Some(checkpoint)
+    );
+    Ok(())
+}
+
+#[test]
+fn document_and_checkpoint_failures_retry_independently() -> Result<(), String> {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("failure.sqlite3");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_project("修订", "#547093", "", Some(book.id), None)
+            .unwrap();
+        let doc = ws.create_document(book.id, None, "故障处理").unwrap();
+        ws.save_document(doc.id, "故障处理", "原文").unwrap().id
+    });
+    // Two independent write faults on the fixture file. Read every outcome
+    // through Workspace on a separate connection.
+    let faults = rusqlite::Connection::open(&path).unwrap();
+    faults
+        .execute_batch(
+            "CREATE TRIGGER reject_document BEFORE UPDATE OF body ON documents
+               BEGIN SELECT RAISE(ABORT, 'fixture: reject document'); END;
+             CREATE TRIGGER reject_history BEFORE INSERT ON document_revisions
+               BEGIN SELECT RAISE(ABORT, 'fixture: reject history'); END;",
+        )
+        .unwrap();
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_project(&mut app)?;
+    open_linked_document(&mut app, "故障处理")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "确认稿")?;
+
+    let document = || seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    let revisions = || seed(&path, now, |ws| ws.document_revisions(id).unwrap());
+    app.fast_forward(Duration::from_millis(550))?;
+    assert!(!app.shows("保存失败 · 草稿已保留"));
+    app.fast_forward(Duration::from_millis(50))?;
+    app.wait_for("保存失败 · 草稿已保留")?;
+    app.wait_for("确认稿原文")?;
+    assert_eq!(document().body, "原文");
+    assert!(revisions().is_empty());
+
+    faults
+        .execute_batch("DROP TRIGGER reject_document")
+        .unwrap();
+    app.fast_forward(Duration::from_secs(4))?;
+    assert_eq!(document().body, "原文", "no immediate retry after failure");
+    app.fast_forward(Duration::from_secs(1))?;
+    app.wait_for("已自动保存")?;
+    let committed = document();
+    assert_eq!(committed.body.trim(), "确认稿原文");
+    app.fast_forward(Duration::from_millis(4400))?;
+    assert!(revisions().is_empty(), "the history write is still blocked");
+    assert_eq!(document(), committed);
+
+    // Restore history writes and replace the current body from a separate
+    // writer. The pending checkpoint still belongs to the confirmed commit.
+    faults.execute_batch("DROP TRIGGER reject_history").unwrap();
+    seed(&path, now, |ws| {
+        ws.save_document(id, "外部标题", "外部正文").unwrap()
+    });
+    app.type_text("label:文档正文", "未保存")?;
+    app.fast_forward(Duration::from_secs(4))?;
+    app.wait_for("版本冲突 · 草稿已保留")?;
+    assert!(
+        revisions().is_empty(),
+        "history retries are paced independently"
+    );
+    app.fast_forward(Duration::from_secs(1))?;
+    let history = revisions();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].title, committed.title);
+    assert_eq!(history[0].body, committed.body);
+    assert_eq!(document().body, "外部正文");
+    app.fast_forward(Duration::from_secs(70))?;
+    assert_eq!(
+        revisions(),
+        history,
+        "unchanged commits produce no duplicate"
+    );
+    Ok(())
+}
+
+#[test]
+fn document_checkpoint_waits_for_confirmed_composition() -> Result<(), String> {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("composition.sqlite3");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_project("修订", "#547093", "", Some(book.id), None)
+            .unwrap();
+        let doc = ws.create_document(book.id, None, "输入法").unwrap();
+        ws.save_document(doc.id, "输入法", "原文").unwrap().id
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_project(&mut app)?;
+    open_linked_document(&mut app, "输入法")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "先写")?;
+    app.fast_forward(Duration::from_millis(600))?;
+    let document = || seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    let revisions = || seed(&path, now, |ws| ws.document_revisions(id).unwrap());
+    assert_eq!(document().body.trim(), "先写原文");
+
+    app.compose("label:文档正文", "zhong")?;
+    app.fast_forward(Duration::from_secs(60))?;
+    assert_eq!(document().body.trim(), "先写原文");
+    assert!(revisions().is_empty());
+
+    app.type_text("label:文档正文", "中")?;
+    app.fast_forward(Duration::from_millis(600))?;
+    let committed = document();
+    assert_eq!(committed.body.trim(), "先写中原文");
+    app.fast_forward(Duration::from_secs(10))?;
+    let history = revisions();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].body, committed.body);
+    app.press("完成")?;
+    assert_eq!(revisions(), history);
     Ok(())
 }
 
