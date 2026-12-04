@@ -57,6 +57,27 @@ fn visible_texts(app: &Headless) -> Vec<String> {
 }
 
 #[test]
+fn workspace_open_explains_when_a_newer_kanon_is_required() -> Result<(), String> {
+    let path = temp_db("future-workspace");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("PRAGMA application_id = 0x4b414e4f; PRAGMA user_version = 42;")
+        .unwrap();
+    conn.close().unwrap();
+    let before = std::fs::read(&path).unwrap();
+
+    let mut app = start(&path, "2026-11-20 09:00");
+    app.wait_for_within(
+        "text:此工作区需要更新版本的 Kanon（文件格式 42）。请更新 Kanon 后重试。",
+        Duration::from_secs(2),
+    )?;
+    assert!(!app.shows("今天"));
+    drop(app);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
 fn creating_scheduling_completing_and_editing_a_task_survives_restart() -> Result<(), String> {
     let path = temp_db("restart");
     let mut app = start(&path, "2026-11-20 09:00");
