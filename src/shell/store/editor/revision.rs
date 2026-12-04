@@ -137,7 +137,7 @@ impl Store {
         });
         named.changed();
         if let Some(editor) = editor {
-            self.schedule_autosave(editor);
+            self.schedule_editor_writes(editor);
         }
     }
 
@@ -180,9 +180,6 @@ impl Store {
                     if draft.composing() {
                         form.notice = Some("请先完成文档中的输入，再保存版本。");
                         return false;
-                    }
-                    if let Some(timer) = draft.timer.take() {
-                        timer.cancel();
                     }
                     form.snapshot = Some(Snapshot::Editing {
                         key,
@@ -295,14 +292,19 @@ impl Store {
                     {
                         Ok(document) => {
                             if let Some(document) = document {
+                                draft.version = document.version;
                                 if draft.title == *title && draft.body == *body {
-                                    draft.acknowledge(document);
+                                    draft.state = SaveState::Saved;
+                                    draft.dirty_since = None;
                                 } else {
                                     // The retry committed the confirmed request. Retain any later edits.
-                                    draft.version = document.version;
                                     draft.state = SaveState::Dirty;
                                 }
+                                draft.save_retry_at = None;
                             }
+                            draft.pending_checkpoint = None;
+                            draft.history_since = draft.dirty_since;
+                            draft.history_retry_at = None;
                             true
                         }
                         Err(WorkspaceError::StaleDocument) => {
@@ -326,8 +328,8 @@ impl Store {
         batch(|| {
             named.changed();
             self.editors.changed();
+            self.schedule_editor_writes(key);
             if saved {
-                self.schedule_autosave(key);
                 self.bump();
             }
         });

@@ -1775,12 +1775,18 @@ impl Workspace {
         Ok(document)
     }
 
-    /// Records a checkpoint only if the expected committed version is still current.
-    pub(crate) fn save_automatic_revision(&mut self, id: i64, version: i64) -> Result<bool> {
+    /// Records content returned by a successful Document commit.
+    /// A permanently deleted Document no longer has history to write.
+    pub(crate) fn save_automatic_revision(
+        &mut self,
+        id: i64,
+        title: &str,
+        body: &str,
+    ) -> Result<bool> {
         Ok(self.conn.execute(
             "INSERT INTO document_revisions (document_id, title, body, name, created_at) \
-             SELECT id, title, body, NULL, ? FROM documents WHERE id = ? AND version = ?",
-            params![self.stamp(), id, version],
+             SELECT id, ?, ?, NULL, ? FROM documents WHERE id = ?",
+            params![title, body, self.stamp(), id],
         )? != 0)
     }
 
