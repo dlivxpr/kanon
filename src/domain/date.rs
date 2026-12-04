@@ -34,9 +34,22 @@ impl LocalDate {
         Self { year, month, day }
     }
 
-    /// Parses `YYYY-MM-DD`; rejects months outside 1..=12 and days outside
-    /// 1..=31 (calendar validation such as February 30th is the caller's).
+    /// Parses a Gregorian date in `YYYY-MM-DD` form.
     pub fn parse(text: &str) -> Option<Self> {
+        Self::decode_stored(text).filter(|date| date.is_valid())
+    }
+
+    /// Whether this value can be entered and stored as a new date.
+    pub fn is_valid(self) -> bool {
+        (0..=9999).contains(&self.year)
+            && time::Month::try_from(self.month).is_ok_and(|month| {
+                time::Date::from_calendar_date(self.year, month, self.day).is_ok()
+            })
+    }
+
+    /// Older versions accepted any month in 1..=12 and day in 1..=31.
+    /// Keep those values readable without normalizing the user's date.
+    pub(super) fn decode_stored(text: &str) -> Option<Self> {
         let bytes = text.as_bytes();
         let digits = |range: std::ops::Range<usize>| -> Option<i32> {
             let part = bytes.get(range)?;
@@ -174,6 +187,16 @@ mod tests {
         assert!(LocalDate::parse("2026-11-32").is_none());
         assert!(LocalDate::parse("20-11-2026").is_none());
         assert!(LocalDate::parse("2026/11/20").is_none());
+    }
+
+    #[test]
+    fn parses_only_real_gregorian_dates() {
+        for invalid in ["2026-04-31", "2024-02-30", "2026-02-29", "1900-02-29"] {
+            assert!(LocalDate::parse(invalid).is_none(), "{invalid}");
+        }
+        for valid in ["2026-04-30", "2024-02-29", "2000-02-29"] {
+            assert_eq!(LocalDate::parse(valid).unwrap().to_string(), valid);
+        }
     }
 
     #[test]

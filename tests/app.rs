@@ -1461,6 +1461,43 @@ fn trashed_linked_task_card_degrades_recovers_and_stays_invalid_after_delete() -
 }
 
 #[test]
+fn typed_date_mentions_only_suggest_real_days_and_survive_restart() -> Result<(), String> {
+    let path = temp_db("typed-date-mention");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_document(book.id, None, "约定").unwrap().id
+    });
+    let mut app = start(&path, now);
+    open_seeded_document(&mut app, "约定")?;
+    app.press("编辑")?;
+    let editor = "label:文档正文";
+    for (prefix, rest) in [("", "2026-04-31"), (" ", "2024-02-30"), (" ", "2026-02-29")] {
+        app.type_text(editor, &format!("{prefix}@{rest}"))?;
+        assert!(!app.shows(&format!("日期 · {rest}")), "invalid candidate {rest}");
+    }
+    app.type_text(editor, " @2024-02-")?;
+    assert!(!app.shows("日期 · 2024-02-29"));
+    app.type_text(editor, "29")?;
+    app.press("日期 · 2024-02-29")?;
+    app.press("完成")?;
+    drop(app);
+
+    let mut app = start(&path, now);
+    open_seeded_document(&mut app, "约定")?;
+    app.wait_for("2024-02-29")?;
+    let body = seed(&path, now, |ws| ws.document(id).unwrap().unwrap().body);
+    let mentions = nsh_app_kanon::domain::scan_mention_markers(&body);
+    assert_eq!(mentions.len(), 1, "saved body: {body}");
+    assert_eq!(mentions[0].kind, "date");
+    assert_eq!(mentions[0].id_part, "2024-02-29");
+    assert_eq!(mentions[0].label, "2024-02-29");
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
 fn inline_mentions_flow_and_feed_the_backlinks_panel() -> Result<(), String> {
     let path = temp_db("mention-ui");
     let (source_id, target_id) = seed(&path, "2026-11-20 09:00", |ws| {

@@ -413,3 +413,172 @@ fn tasks_view_priority_and_unassigned_project_filters_narrow_rows() -> Result<()
     let _ = std::fs::remove_file(path);
     Ok(())
 }
+
+#[test]
+fn task_dates_keep_the_last_commit_until_corrected_or_cleared() -> Result<(), String> {
+    use nsh_app_kanon::domain::NewTask;
+    let path = temp_db("task-date-correction");
+    let now = "2026-02-28 09:00";
+    let task_id = seed(&path, now, |ws| {
+        ws.create_task(&NewTask {
+            title: "校对任务".into(),
+            scheduled_date: Some(date("2026-02-28")),
+            due_date: Some(date("2026-03-01")),
+            ..Default::default()
+        })
+        .unwrap()
+        .task
+        .id
+    });
+    let mut app = start(&path, now);
+    app.wait_for("label:打开任务 校对任务")?;
+    app.press("label:打开任务 校对任务 >> nth=0")?;
+    let scheduled = "label:排期日";
+    let due = "label:截止日";
+    let correction = "日期无效，请输入实际存在的日期（YYYY-MM-DD）。";
+
+    app.clear(scheduled)?;
+    app.type_text(scheduled, "2026-04-")?;
+    assert_eq!(app.screen().input_text(scheduled)?, Some("2026-04-"));
+    assert!(!app.shows(correction));
+    assert_eq!(
+        seed(&path, now, |ws| ws.task(task_id).unwrap().unwrap().task.scheduled_date),
+        Some(date("2026-02-28")),
+        "replacing the selected date with a partial draft does not clear it"
+    );
+    app.type_text(scheduled, "31")?;
+    app.wait_for(correction)?;
+    assert_eq!(app.screen().input_text(scheduled)?, Some("2026-04-31"));
+    assert_eq!(
+        seed(&path, now, |ws| ws.task(task_id).unwrap().unwrap().task.scheduled_date),
+        Some(date("2026-02-28"))
+    );
+    app.clear(scheduled)?;
+    app.type_text(scheduled, "2024-02-29")?;
+    app.clear(due)?;
+    app.type_text(due, "2026-02-29")?;
+    app.wait_for(correction)?;
+    assert_eq!(
+        seed(&path, now, |ws| ws.task(task_id).unwrap().unwrap().task.due_date),
+        Some(date("2026-03-01"))
+    );
+    app.press("label:清除截止")?;
+    assert_eq!(app.screen().input_text(due)?, Some(""));
+    drop(app);
+
+    let mut app = start(&path, now);
+    app.wait_for("id:nav-待办")?;
+    app.press("id:nav-待办")?;
+    app.wait_for("label:打开任务 校对任务")?;
+    app.press("label:打开任务 校对任务 >> nth=0")?;
+    assert_eq!(app.screen().input_text(scheduled)?, Some("2024-02-29"));
+    assert_eq!(app.screen().input_text(due)?, Some(""));
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn legacy_dates_on_milestones_and_tasks_can_be_corrected_in_place() -> Result<(), String> {
+    use nsh_app_kanon::domain::NewTask;
+    use rusqlite::{Connection, params};
+
+    let path = temp_db("legacy-date-correction");
+    let now = "2026-04-30 09:00";
+    let (project_id, old_milestone, old_task) = seed(&path, now, |ws| {
+        let project = ws.create_project("发布计划", "#547093", "", None, None).unwrap();
+        let milestone = ws.create_milestone(project.id, "旧里程碑", None).unwrap();
+        ws.create_milestone(project.id, "正常里程碑", Some(date("2026-04-28"))).unwrap();
+        let task = ws.create_task(&NewTask {
+            title: "旧任务".into(),
+            project_id: Some(project.id),
+            ..Default::default()
+        }).unwrap();
+        ws.create_task(&NewTask {
+            title: "正常任务".into(),
+            project_id: Some(project.id),
+            scheduled_date: Some(date("2026-04-30")),
+            ..Default::default()
+        }).unwrap();
+        (project.id, milestone.id, task.task.id)
+    });
+    // Reproduce values accepted by older versions without using the current write API.
+    let legacy = Connection::open(&path).unwrap();
+    legacy.execute("UPDATE milestones SET target_date = ? WHERE id = ?", params!["2024-02-30", old_milestone]).unwrap();
+    legacy.execute("UPDATE tasks SET scheduled_date = ? WHERE id = ?", params!["2026-04-31", old_task]).unwrap();
+    drop(legacy);
+
+    let correction = "日期无效，请输入实际存在的日期（YYYY-MM-DD）。";
+    let title = "label:里程碑名称";
+    let target_date = "label:目标日期";
+    let mut app = start(&path, now);
+    app.wait_for("id:sidebar-project")?;
+    app.press("id:sidebar-project")?;
+    app.wait_for("正常里程碑")?;
+    app.wait_for("旧里程碑")?;
+    app.wait_for("2024-02-30")?;
+    app.press("label:编辑里程碑 旧里程碑")?;
+    app.clear(title)?;
+    app.type_text(title, "已校正里程碑")?;
+    app.submit(target_date)?;
+    app.wait_for(correction)?;
+    assert_eq!(app.screen().input_text(title)?, Some("已校正里程碑"));
+    assert_eq!(app.screen().input_text(target_date)?, Some("2024-02-30"));
+    let unchanged = seed(&path, now, |ws| ws.milestones(project_id).unwrap().remove(0));
+    assert_eq!(unchanged.title, "旧里程碑");
+    assert_eq!(unchanged.target_date.unwrap().to_string(), "2024-02-30");
+    app.clear(target_date)?;
+    app.type_text(target_date, "2024-02-")?;
+    assert_eq!(app.screen().input_text(target_date)?, Some("2024-02-"));
+    app.type_text(target_date, "29")?;
+    app.press("保存里程碑")?;
+    app.wait_for("已校正里程碑")?;
+
+    app.type_text("text:里程碑名称，回车添加", "新增里程碑")?;
+    app.type_text("label:新里程碑目标日期", "2026-04-31")?;
+    app.press("id:milestone-add")?;
+    app.wait_for(correction)?;
+    assert_eq!(app.screen().input_text("label:里程碑名称，回车添加")?, Some("新增里程碑"));
+    app.clear("label:新里程碑目标日期")?;
+    app.press("id:milestone-add")?;
+    app.wait_for("新增里程碑")?;
+
+    app.press("任务列表")?;
+    app.wait_for("正常任务")?;
+    app.press("id:project-view >> label:打开任务 旧任务")?;
+    let scheduled = "label:排期日";
+    assert_eq!(app.screen().input_text(scheduled)?, Some("2026-04-31"));
+    app.clear(scheduled)?;
+    app.type_text(scheduled, "2026-04-30")?;
+    drop(app);
+
+    let mut app = start(&path, now);
+    app.wait_for("id:sidebar-project")?;
+    app.press("id:sidebar-project")?;
+    app.wait_for("已校正里程碑")?;
+    app.wait_for("2024-02-29")?;
+    app.wait_for("正常里程碑")?;
+    app.wait_for("2026-04-28")?;
+    app.wait_for("新增里程碑")?;
+    assert_eq!(
+        seed(&path, now, |ws| ws.milestones(project_id).unwrap().last().unwrap().target_date),
+        None
+    );
+    app.press("任务列表")?;
+    for task in ["旧任务", "正常任务"] {
+        app.press(&format!("id:project-view >> label:打开任务 {task}"))?;
+        assert_eq!(app.screen().input_text(scheduled)?, Some("2026-04-30"));
+        app.press("关闭任务详情")?;
+    }
+    app.press("概览与里程碑")?;
+    app.press("label:编辑里程碑 已校正里程碑")?;
+    app.clear(target_date)?;
+    app.press("保存里程碑")?;
+    drop(app);
+    assert_eq!(
+        seed(&path, now, |ws| ws.milestones(project_id).unwrap()[0].target_date),
+        None
+    );
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}

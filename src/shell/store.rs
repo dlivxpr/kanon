@@ -1112,6 +1112,27 @@ impl Store {
         }
     }
 
+    pub(crate) fn update_milestone(
+        &self,
+        milestone_id: i64,
+        title: &str,
+        target_date: Option<LocalDate>,
+    ) -> bool {
+        match self
+            .workspace
+            .with(|ws| ws.update_milestone(milestone_id, title, target_date))
+        {
+            Ok(()) => {
+                self.bump();
+                true
+            }
+            Err(err) => {
+                log::warn!("update milestone {milestone_id} failed: {err}");
+                false
+            }
+        }
+    }
+
     pub fn delete_milestone(&self, milestone_id: i64) {
         if let Err(err) = self.workspace.with(|ws| ws.delete_milestone(milestone_id)) {
             log::warn!("delete milestone {milestone_id} failed: {err}");

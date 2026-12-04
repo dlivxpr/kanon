@@ -29,7 +29,7 @@ pub use status::*;
 #[derive(Debug)]
 pub enum WorkspaceError {
     Sqlite(rusqlite::Error),
-    /// A date/time string in storage or input that is not well-formed.
+    /// A date/time submitted for storage that is not valid.
     InvalidDateTime(String),
     /// The workspace file could not be prepared (its directory is not
     /// creatable, and the like).
@@ -596,6 +596,8 @@ impl Workspace {
     /// Creates a Task (its cross-object effects, tags for instance, commit
     /// atomically with the row).
     pub fn create_task(&mut self, new: &NewTask) -> Result<TaskAggregate> {
+        validate_date(new.scheduled_date)?;
+        validate_date(new.due_date)?;
         let now = self.stamp();
         let tx = self.conn.transaction()?;
         tx.execute(
@@ -655,6 +657,8 @@ impl Workspace {
     /// Applies a partial edit. `Some(Some(v))` sets a field, `Some(None)`
     /// clears it, `None` leaves it untouched.
     pub fn update_task(&mut self, id: i64, patch: &TaskPatch) -> Result<Task> {
+        validate_date(patch.scheduled_date.flatten())?;
+        validate_date(patch.due_date.flatten())?;
         let mut sets: Vec<&str> = Vec::new();
         let mut values: Vec<Option<String>> = Vec::new();
         if let Some(title) = &patch.title {
@@ -2471,6 +2475,7 @@ impl Workspace {
         title: &str,
         target_date: Option<LocalDate>,
     ) -> Result<Milestone> {
+        validate_date(target_date)?;
         let now = self.stamp();
         self.conn.execute(
             "INSERT INTO milestones (project_id, title, target_date, created_at, updated_at) \
@@ -2490,6 +2495,31 @@ impl Workspace {
             title: title.to_owned(),
             target_date,
         })
+    }
+
+    /// Edits an existing Milestone in place, preserving its Task assignments.
+    pub fn update_milestone(
+        &mut self,
+        milestone_id: i64,
+        title: &str,
+        target_date: Option<LocalDate>,
+    ) -> Result<()> {
+        validate_date(target_date)?;
+        let changed = self.conn.execute(
+            "UPDATE milestones SET title = ?, target_date = ?, updated_at = ? WHERE id = ?",
+            params![
+                title,
+                target_date.map(|date| date.to_string()),
+                self.stamp(),
+                milestone_id,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(WorkspaceError::NotFound(format!(
+                "milestone {milestone_id}"
+            )));
+        }
+        Ok(())
     }
 
     /// A Project's Milestones in display order (the Overview's list).
@@ -2687,9 +2717,18 @@ impl Workspace {
     }
 }
 
+fn validate_date(date: Option<LocalDate>) -> Result<()> {
+    if let Some(date) = date
+        && !date.is_valid()
+    {
+        return Err(WorkspaceError::InvalidDateTime(date.to_string()));
+    }
+    Ok(())
+}
+
 fn opt_date(value: Option<String>) -> std::result::Result<Option<LocalDate>, rusqlite::Error> {
     value
-        .map(|text| LocalDate::parse(&text).ok_or_else(|| rusqlite::Error::InvalidQuery))
+        .map(|text| LocalDate::decode_stored(&text).ok_or(rusqlite::Error::InvalidQuery))
         .transpose()
 }
 

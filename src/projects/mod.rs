@@ -11,14 +11,16 @@ use nsh_base::{menu, menu_item, menu_separator, theme};
 use nsh_core::prelude::*;
 use nsh_core::{TouchEvent, TouchPhase};
 
-use crate::domain::{LocalDate, Priority, ProjectBinding, ProjectPatch, TaskAggregate, TaskStatus};
+use crate::domain::{
+    LocalDate, Milestone, Priority, ProjectBinding, ProjectPatch, TaskAggregate, TaskStatus,
+};
 use crate::kb::{self, CatalogFocus, CatalogNav};
 use crate::shell::store::Store;
 use crate::shell::tabs::ProjectSection;
 use crate::shell::task_row::task_row;
 use crate::ui::controls::{
-    ButtonKind, app_button, app_button_with, empty_state, input_field, panel_icon_button,
-    section_heading, submit_field,
+    ButtonKind, DATE_CORRECTION, app_button, app_button_with, empty_state, field_error, input_field,
+    panel_icon_button, section_heading, submit_field,
 };
 use crate::ui::theme as tokens;
 
@@ -455,7 +457,7 @@ fn metrics(store: Store, project_id: i64) -> impl IntoElement {
 /// milestone clears the tasks' reference without deleting them
 /// (ADR-0001).
 fn milestones(store: Store, project_id: i64) -> impl IntoElement {
-    let list = move || store.milestones(project_id);
+    let list = computed(move || store.milestones(project_id));
     let tasks = move || store.project_tasks(project_id);
     view()
         .flex_col()
@@ -467,34 +469,31 @@ fn milestones(store: Store, project_id: i64) -> impl IntoElement {
                 .justify_between()
                 .child(section_heading("里程碑"))
                 .child(
-                    text(move || format!("{}", list().len()))
+                    text(move || list.with(Vec::len).to_string())
                         .text_size(px(11.0))
                         .text_color(tokens::fg_muted()),
                 ),
         )
         .child(when(
-            move || list().is_empty(),
+            move || list.with(Vec::is_empty),
             move || empty_state("还没有里程碑", "在下方添加第一个阶段性目标。"),
         ))
-        .child(dynamic(move || {
-            view().flex_col().gap_1().children(
-                list()
-                    .into_iter()
-                    .map(|milestone| {
-                        milestone_row(store, project_id, milestone.id, tasks).into_element()
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        }))
-        .child(milestone_add_form(store, project_id))
+        .child(each(
+            list,
+            |milestone: &Milestone| milestone.id,
+            move |milestone, _| milestone_row(store, project_id, milestone, tasks),
+        ))
+        .child(milestone_form(store, project_id, None))
 }
 
 fn milestone_row(
     store: Store,
     project_id: i64,
-    milestone_id: i64,
+    milestone: ReadSignal<Milestone>,
     tasks: impl Fn() -> Vec<TaskAggregate> + Copy + 'static,
 ) -> impl IntoElement {
+    let milestone_id = milestone.with_untracked(|milestone| milestone.id);
+    let editing = signal(false);
     let assigned = move || {
         tasks()
             .into_iter()
@@ -545,28 +544,18 @@ fn milestone_row(
                         .flex_1()
                         .min_w(px(0.0))
                         .child(
-                            text(move || {
-                                store
-                                    .milestones(project_id)
-                                    .into_iter()
-                                    .find(|m| m.id == milestone_id)
-                                    .map(|m| m.title)
-                                    .unwrap_or_default()
-                            })
-                            .text_size(px(14.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(tokens::fg_primary())
-                            .number_of_lines(1),
+                            text(move || milestone.with(|milestone| milestone.title.clone()))
+                                .text_size(px(14.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tokens::fg_primary())
+                                .number_of_lines(1),
                         ),
                 )
                 .child(
                     text(move || {
-                        store
-                            .milestones(project_id)
-                            .into_iter()
-                            .find(|m| m.id == milestone_id)
-                            .and_then(|m| m.target_date)
-                            .map(|d| d.to_string())
+                        milestone
+                            .with(|milestone| milestone.target_date)
+                            .map(|date| date.to_string())
                             .unwrap_or_default()
                     })
                     .text_size(px(11.0))
@@ -605,6 +594,12 @@ fn milestone_row(
                     .text_color(tokens::fg_muted()),
                 )
                 .child(
+                    app_button(ButtonKind::Ghost, "编辑日期", move || editing.set(true))
+                        .accessibility_label(move || {
+                            Some(milestone.with(|m| format!("编辑里程碑 {}", m.title)).into())
+                        }),
+                )
+                .child(
                     nsh_base::button()
                         .on_press(move || store.delete_milestone(milestone_id))
                         .accessibility_label("删除里程碑")
@@ -617,6 +612,9 @@ fn milestone_row(
                         .child(text("✕").text_size(px(11.0))),
                 ),
         )
+        .child(when(editing, move || {
+            milestone_form(store, project_id, Some((milestone.get_untracked(), editing)))
+        }))
         .child(when(
             move || open.get() && assigned().is_empty(),
             move || {
@@ -640,36 +638,106 @@ fn milestone_row(
         ))
 }
 
-fn milestone_add_form(store: Store, project_id: i64) -> impl IntoElement {
-    let title = signal(String::new());
-    let date = signal(String::new());
+fn milestone_form(
+    store: Store,
+    project_id: i64,
+    existing: Option<(Milestone, Signal<bool>)>,
+) -> impl IntoElement {
+    let (initial_title, initial_date, edit) = match existing {
+        Some((milestone, editing)) => (
+            milestone.title,
+            milestone
+                .target_date
+                .map(|date| date.to_string())
+                .unwrap_or_default(),
+            Some((milestone.id, editing)),
+        ),
+        None => (String::new(), String::new(), None),
+    };
+    let title = signal(initial_title);
+    let date = signal(initial_date);
+    let error = signal(None);
     let submit = move || {
-        let parsed = LocalDate::parse(&date.get());
-        if date.get().trim().is_empty() {
-            store.create_milestone(project_id, &title.get(), None);
-            title.set(String::new());
-        } else if parsed.is_some() {
-            store.create_milestone(project_id, &title.get(), parsed);
-            title.set(String::new());
-            date.set(String::new());
+        let target = date.with_untracked(|draft| {
+            let draft = draft.trim();
+            if draft.is_empty() {
+                Some(None)
+            } else {
+                LocalDate::parse(draft).map(Some)
+            }
+        });
+        let Some(target) = target else {
+            error.set(Some(DATE_CORRECTION));
+            return;
+        };
+        let saved = title.with_untracked(|draft| {
+            let draft = draft.trim();
+            if draft.is_empty() {
+                return Err("请输入里程碑名称。");
+            }
+            match edit {
+                Some((id, _)) => store.update_milestone(id, draft, target),
+                None => store.create_milestone(project_id, draft, target),
+            }
+            .then_some(())
+            .ok_or("无法保存里程碑，请重试。")
+        });
+        match (saved, edit) {
+            (Err(message), _) => error.set(Some(message)),
+            (Ok(()), Some((_, editing))) => editing.set(false),
+            (Ok(()), None) => {
+                title.set(String::new());
+                date.set(String::new());
+                error.set(None);
+            }
         }
     };
-    view()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .child(submit_field(
+    let (title_label, date_label, save_label, save_id) = if edit.is_some() {
+        ("里程碑名称", "目标日期", "保存里程碑", "milestone-save")
+    } else {
+        (
             "里程碑名称，回车添加",
-            move || title.get(),
-            move |text: &str| title.set(text.to_owned()),
-            move |_: &str| submit(),
-        ))
-        .child(input_field(
-            "目标日期（可选，YYYY-MM-DD）",
-            move || date.get(),
-            move |text: &str| date.set(text.to_owned()),
-        ))
-        .child(app_button(ButtonKind::Positive, "添加里程碑", submit).test_id("milestone-add"))
+            "新里程碑目标日期",
+            "添加里程碑",
+            "milestone-add",
+        )
+    };
+    view()
+        .gap_1()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    input_field(title_label, move || title.get(), move |value| {
+                        title.set(value.to_owned());
+                        error.set(None);
+                    })
+                    .label(title_label)
+                    .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
+                    .on_submit(move |_: &str| submit()),
+                )
+                .child(
+                    input_field(
+                        "目标日期（可选，YYYY-MM-DD）",
+                        move || date.get(),
+                        move |value| {
+                            date.set(value.to_owned());
+                            error.set(None);
+                        },
+                    )
+                    .label(date_label)
+                    .auto_focus(edit.is_some())
+                    .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
+                    .on_submit(move |_: &str| submit()),
+                )
+                .child(edit.map(|(_, editing)| {
+                    app_button(ButtonKind::Ghost, "取消", move || editing.set(false))
+                }))
+                .child(app_button(ButtonKind::Positive, save_label, submit).test_id(save_id)),
+        )
+        .child(field_error(error))
 }
 
 // ---------------------------------------------------------------------

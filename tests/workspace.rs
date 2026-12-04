@@ -44,6 +44,49 @@ fn time(text: &str) -> LocalTime {
 }
 
 #[test]
+fn workspace_rejects_impossible_dates_without_committing_other_changes() {
+    let (mut ws, path, clock) = workspace_at("date-writes", "2026-04-30 09:00");
+    let scheduled = date("2026-04-30");
+    let due = date("2024-02-29");
+    let task = ws.create_task(&NewTask {
+        title: "写计划".into(),
+        scheduled_date: Some(scheduled),
+        due_date: Some(due),
+        ..Default::default()
+    }).unwrap().task;
+    let project = ws.create_project("发布计划", "#547093", "", None, None).unwrap();
+    let milestone = ws.create_milestone(project.id, "定稿", Some(scheduled)).unwrap();
+    let april_31 = LocalDate::new(2026, 4, 31);
+    let february_30 = LocalDate::new(2024, 2, 30);
+
+    assert!(matches!(ws.create_task(&NewTask {
+        title: "不应创建".into(),
+        scheduled_date: Some(april_31),
+        ..Default::default()
+    }), Err(WorkspaceError::InvalidDateTime(_))));
+    assert!(matches!(ws.update_task(task.id, &TaskPatch {
+        title: Some("不应改名".into()),
+        scheduled_date: Some(None),
+        due_date: Some(Some(february_30)),
+        ..Default::default()
+    }), Err(WorkspaceError::InvalidDateTime(_))));
+    assert!(matches!(ws.create_milestone(project.id, "不应添加", Some(february_30)),
+        Err(WorkspaceError::InvalidDateTime(_))));
+    assert!(matches!(ws.update_milestone(milestone.id, "不应改名", Some(april_31)),
+        Err(WorkspaceError::InvalidDateTime(_))));
+    drop(ws);
+
+    let ws = Workspace::open(&path, clock).unwrap();
+    let task = ws.task(task.id).unwrap().unwrap().task;
+    assert_eq!(task.title, "写计划");
+    assert_eq!(task.scheduled_date, Some(scheduled));
+    assert_eq!(task.due_date, Some(due));
+    assert_eq!(ws.milestones(project.id).unwrap(), [milestone]);
+    drop(ws);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
 fn full_schema_survives_close_and_reopen() {
     let (mut ws, path, _clock) = workspace_at("schema", "2026-11-20 09:00");
 
