@@ -1334,9 +1334,8 @@ impl Workspace {
     }
 
     /// The flattened catalog of one book in display order (pre-order),
-    /// depths included. Trashed nodes disappear; a node whose parent is
-    /// still trashed renders at top level until its parent comes back
-    /// (its stored parent link never changes).
+    /// depths included. Trashed nodes disappear. A legacy active branch
+    /// still linked to a trashed parent renders at top level.
     pub fn catalog_outline(&self, book_id: i64) -> Result<Vec<CatalogEntry>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, book_id, parent_id, document_id, title, expanded, updated_at FROM catalog_nodes \
@@ -1422,28 +1421,59 @@ impl Workspace {
         )?)
     }
 
-    /// Permanently deletes a Catalog Node and its whole subtree — every
-    /// descendant node and their Documents (with revisions, references
-    /// and tag links) — and resets every Project bound to any node of
-    /// the subtree cleanly to unbound, never widening it to the whole
-    /// Knowledge Base (ADR-0001). One transaction; not undoable.
+    /// Permanently deletes a trashed Catalog Node and its trashed subtree.
+    /// Any legacy active branch is detached to the same Knowledge Base
+    /// root before deletion. Only Projects bound to deleted nodes are
+    /// reset to unbound (ADR-0001). One transaction; not undoable.
     pub fn delete_catalog_node_permanent(&mut self, id: i64) -> Result<()> {
         let now = self.stamp();
         let tx = self.conn.transaction()?;
-        let mut stmt = tx.prepare(
-            "WITH RECURSIVE subtree(id) AS ( \
-                SELECT id FROM catalog_nodes WHERE id = :id \
-                UNION ALL \
-                SELECT child.id FROM catalog_nodes child JOIN subtree ON child.parent_id = subtree.id \
-            ) \
-            SELECT id FROM subtree",
-        )?;
-        let ids = stmt
-            .query_map(&[(":id", &id)], |row| row.get::<_, i64>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        drop(stmt);
-        if ids.is_empty() {
-            return Err(WorkspaceError::InvalidMove(format!("no catalog node {id}")));
+        let (book_id, trashed) = tx
+            .query_row(
+                "SELECT book_id, trashed_at IS NOT NULL FROM catalog_nodes WHERE id = ?",
+                [id],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| WorkspaceError::NotFound(format!("catalog node {id}")))?;
+        if !trashed {
+            return Err(WorkspaceError::InvalidOperation(format!(
+                "catalog node {id} is not in Trash"
+            )));
+        }
+
+        // Walk only the trashed portion of the tree. Reaching an active
+        // node protects its entire branch, including any independently
+        // trashed descendants that still belong beneath it.
+        let mut ids = Vec::new();
+        let mut active_branches = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "WITH RECURSIVE subtree(id, book_id, trashed) AS ( \
+                    SELECT id, book_id, 1 FROM catalog_nodes WHERE id = ?1 \
+                    UNION \
+                    SELECT child.id, child.book_id, child.trashed_at IS NOT NULL \
+                    FROM catalog_nodes child JOIN subtree ON child.parent_id = subtree.id \
+                    WHERE subtree.trashed AND subtree.book_id = ?2 \
+                ) SELECT id, book_id, trashed FROM subtree",
+            )?;
+            let mut rows = stmt.query(params![id, book_id])?;
+            while let Some(row) = rows.next()? {
+                let node_id: i64 = row.get(0)?;
+                if row.get::<_, i64>(1)? != book_id {
+                    return Err(WorkspaceError::InvalidMove(format!(
+                        "catalog node {node_id} belongs to a different Knowledge Base"
+                    )));
+                }
+                if row.get::<_, bool>(2)? {
+                    ids.push(node_id);
+                } else {
+                    active_branches.push(node_id);
+                }
+            }
+        }
+        for node_id in active_branches {
+            detach_catalog_branch(&tx, node_id, &now)?;
         }
         let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         // The subtree's documents go with it (their ids are collected
@@ -1463,14 +1493,17 @@ impl Workspace {
                 )?;
             }
         }
-        // Projects bound to any node of the subtree reset to unbound.
-        for node_id in &ids {
-            tx.execute(
+        // Projects bound to deleted nodes reset to unbound.
+        tx.execute(
+            &format!(
                 "UPDATE projects SET linked_book_id = NULL, linked_group_node_id = NULL, updated_at = ? \
-                 WHERE linked_group_node_id = ?",
-                params![now, node_id],
-            )?;
-        }
+                 WHERE linked_group_node_id IN ({placeholders})"
+            ),
+            rusqlite::params_from_iter(
+                std::iter::once(&now as &dyn rusqlite::ToSql)
+                    .chain(ids.iter().map(|id| id as &dyn rusqlite::ToSql)),
+            ),
+        )?;
         tx.execute(
             &format!("DELETE FROM catalog_nodes WHERE id IN ({placeholders})"),
             rusqlite::params_from_iter(ids.iter()),
@@ -1597,8 +1630,9 @@ impl Workspace {
         self.set_catalog_subtree_trashed(id, true)
     }
 
-    /// Restores a Catalog Node and its whole descendant subtree from
-    /// Trash, atomically.
+    /// Restores a Catalog Node and its subtree atomically. If the parent
+    /// is in Trash, only the branch root moves to the Knowledge Base root.
+    /// The Knowledge Base itself must be active.
     pub fn restore_catalog_node(&mut self, id: i64) -> Result<()> {
         self.set_catalog_subtree_trashed(id, false)
     }
@@ -1606,6 +1640,26 @@ impl Workspace {
     fn set_catalog_subtree_trashed(&mut self, id: i64, trashed: bool) -> Result<()> {
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        if !trashed {
+            let (book_id, book_trashed, parent_trashed) = tx
+                .query_row(
+                    "SELECT book.id, book.trashed_at IS NOT NULL, parent.trashed_at IS NOT NULL \
+                     FROM catalog_nodes node JOIN knowledge_bases book ON book.id = node.book_id \
+                     LEFT JOIN catalog_nodes parent ON parent.id = node.parent_id WHERE node.id = ?",
+                    [id],
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?, row.get::<_, bool>(2)?)),
+                )
+                .optional()?
+                .ok_or_else(|| WorkspaceError::NotFound(format!("catalog node {id}")))?;
+            if book_trashed {
+                return Err(WorkspaceError::InvalidOperation(format!(
+                    "restore the Knowledge Base first (id {book_id})"
+                )));
+            }
+            if parent_trashed {
+                detach_catalog_branch(&tx, id, &now)?;
+            }
+        }
         let mut stmt = tx.prepare(
             "WITH RECURSIVE subtree(id) AS ( \
                 SELECT id FROM catalog_nodes WHERE id = :id \
@@ -2933,6 +2987,21 @@ fn catalog_node_from_row(row: &Row<'_>) -> std::result::Result<CatalogNode, rusq
         expanded: row.get::<_, i64>(5)? != 0,
         updated_at: row.get(6)?,
     })
+}
+
+fn detach_catalog_branch(tx: &rusqlite::Transaction<'_>, id: i64, now: &str) -> Result<()> {
+    // Keep the branch's position among the top-level rows and leave all
+    // descendants and their ordering untouched.
+    let changed = tx.execute(
+        "UPDATE catalog_nodes SET parent_id = NULL, updated_at = ? WHERE id = ?",
+        params![now, id],
+    )?;
+    if changed != 1 {
+        return Err(WorkspaceError::InvalidMove(format!(
+            "could not separate catalog branch {id}"
+        )));
+    }
+    Ok(())
 }
 
 /// The `sort_order` that puts a new sibling at the TOP of its level:
