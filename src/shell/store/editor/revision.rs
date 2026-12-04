@@ -214,7 +214,7 @@ impl Store {
 
     fn commit_named_reader_revision(&self, id: i64) {
         let named = self.editors.named;
-        let refresh = named.forms.with(|forms| {
+        let (saved_version, refresh) = named.forms.with(|forms| {
             let form = forms.get_mut(&id).expect("confirmed revision form");
             let Some(Snapshot::Reading { version }) = form.snapshot else {
                 unreachable!("confirmed reader snapshot");
@@ -225,21 +225,33 @@ impl Store {
             {
                 Ok(_) => {
                     forms.remove(&id);
-                    true
+                    (Some(version), true)
                 }
                 Err(WorkspaceError::StaleDocument) => {
                     form.notice = Some("文档已更新。取消本次命名后，可为当前内容保存版本。");
-                    true
+                    (None, true)
                 }
                 Err(error) => {
                     log::warn!("named revision for document {id} failed: {error}");
                     form.notice = Some("版本未保存。名称已保留，请重试。");
-                    false
+                    (None, false)
                 }
             }
         });
         batch(|| {
             named.changed();
+            if let Some(version) = saved_version
+                && let Some(key) = self.editors.document(id)
+                && self.editors.with(key, |draft| {
+                    if draft.version != version || draft.pending_checkpoint.is_none() {
+                        return false;
+                    }
+                    draft.acknowledge_named_checkpoint();
+                    true
+                }) == Some(true)
+            {
+                self.schedule_editor_writes(key);
+            }
             // Refresh history after success, and the reading view after a conflict.
             if refresh {
                 self.bump();
@@ -302,9 +314,7 @@ impl Store {
                                 }
                                 draft.save_retry_at = None;
                             }
-                            draft.pending_checkpoint = None;
-                            draft.history_since = draft.dirty_since;
-                            draft.history_retry_at = None;
+                            draft.acknowledge_named_checkpoint();
                             true
                         }
                         Err(WorkspaceError::StaleDocument) => {

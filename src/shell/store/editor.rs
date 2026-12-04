@@ -111,6 +111,12 @@ impl Draft {
         self.save_retry_at = None;
         self.state = SaveState::Saved;
     }
+
+    fn acknowledge_named_checkpoint(&mut self) {
+        self.pending_checkpoint = None;
+        self.history_since = self.dirty_since;
+        self.history_retry_at = None;
+    }
 }
 
 type EditorDeparture = Box<dyn FnOnce()>;

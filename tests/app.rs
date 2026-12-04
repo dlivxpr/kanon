@@ -1486,6 +1486,49 @@ fn named_version_reader_saves_committed_text_and_routes_dirty_text_to_its_editor
 }
 
 #[test]
+fn naming_the_committed_document_in_a_reader_satisfies_its_pending_checkpoint() -> Result<(), String> {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("workspace.sqlite3");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_document(book.id, None, "文案").unwrap().id
+    });
+    let mut app = start_sized_with_clock(
+        &path,
+        now,
+        1280.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_seeded_document(&mut app, "文案")?;
+    app.press("在新标签页打开")?;
+    app.press("label:标签页 文案 >> nth=0")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "待评审正文")?;
+    app.fast_forward(Duration::from_millis(600))?;
+    seed(&path, now, |ws| {
+        assert_eq!(ws.document(id).unwrap().unwrap().body.trim(), "待评审正文");
+        assert!(ws.document_revisions(id).unwrap().is_empty());
+    });
+
+    app.press("label:标签页 文案 >> nth=1")?;
+    app.press("本地历史版本")?;
+    app.type_text("label:版本名称", "评审稿")?;
+    app.press("保存版本")?;
+    app.wait_for("恢复 评审稿")?;
+    app.fast_forward(Duration::from_secs(10))?;
+    drop(app);
+
+    seed(&path, now, |ws| {
+        let revisions = ws.document_revisions(id).unwrap();
+        assert_eq!(revisions.len(), 1, "the named revision already records that edit");
+        assert_eq!(revisions[0].name.as_deref(), Some("评审稿"));
+        assert_eq!(revisions[0].body.trim(), "待评审正文");
+    });
+    Ok(())
+}
+
+#[test]
 fn named_version_requires_a_new_overwrite_decision_if_a_second_writer_wins()
 -> Result<(), String> {
     let fixture = tempfile::tempdir().unwrap();
