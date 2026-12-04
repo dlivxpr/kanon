@@ -78,7 +78,7 @@ pub(super) fn calendar_view(store: Store) -> impl IntoElement {
         Some("week") => Range::Week,
         _ => Range::Month,
     });
-    let anchor = signal(store.now().date);
+    let anchor = signal(store.today());
     let quick_add_day = signal(None::<LocalDate>);
     let plan = plan(store);
     let window = computed(move || {
@@ -301,7 +301,7 @@ fn day_cell(
     in_month: bool,
     quick_add_day: Signal<Option<LocalDate>>,
 ) -> impl IntoElement {
-    let is_today = date == store.now().date;
+    let is_today = move || date == store.today();
     let is_selected = move || quick_add_day.get() == Some(date);
     let scheduled = plan.scheduled.get(&date).cloned().unwrap_or_default();
     let due_only = plan.due_only.get(&date).cloned().unwrap_or_default();
@@ -350,7 +350,7 @@ fn day_cell(
 fn date_number(
     date: LocalDate,
     in_month: bool,
-    is_today: bool,
+    is_today: impl Fn() -> bool + Copy + 'static,
     quick_add_day: Signal<Option<LocalDate>>,
 ) -> impl IntoElement {
     button()
@@ -369,14 +369,14 @@ fn date_number(
         .justify_center()
         .rounded_full()
         .bg(move || {
-            if is_today {
+            if is_today() {
                 tokens::accent()
             } else {
                 theme().background.opacity(0.0)
             }
         })
         .text_color(move || {
-            if is_today {
+            if is_today() {
                 theme().primary_foreground
             } else if in_month {
                 tokens::fg_primary()
@@ -385,11 +385,13 @@ fn date_number(
             }
         })
         .hover(move |s| {
-            if is_today {
-                s
-            } else {
-                s.bg(tokens::control_bg())
-            }
+            s.bg(move || {
+                if is_today() {
+                    tokens::accent()
+                } else {
+                    tokens::control_bg()
+                }
+            })
         })
         .active(move |s| s.opacity(0.8))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
@@ -552,7 +554,7 @@ fn quick_add_row(
 /// Milestones, today highlighted. A day press jumps the workbench to
 /// 今天 with that date selected.
 pub(super) fn mini_calendar(store: Store) -> impl IntoElement {
-    let anchor = signal(store.now().date);
+    let anchor = signal(store.today());
     let plan = plan(store);
     let month = computed(move || month_window(anchor.get(), first_weekday(store)));
     view()
@@ -614,7 +616,7 @@ pub(super) fn mini_calendar(store: Store) -> impl IntoElement {
 /// One Mini Calendar day: the number (today accented), the dot under a
 /// day holding tasks or Milestones, and the jump to 今天.
 fn mini_day(store: Store, plan: &Plan, date: LocalDate, month_of: (i32, u8)) -> impl IntoElement {
-    let is_today = date == store.now().date;
+    let is_today = move || date == store.today();
     let in_month = (date.year, date.month) == month_of;
     let count = plan.scheduled.get(&date).map_or(0, Vec::len)
         + plan.due_only.get(&date).map_or(0, Vec::len);
@@ -632,7 +634,7 @@ fn mini_day(store: Store, plan: &Plan, date: LocalDate, month_of: (i32, u8)) -> 
         .justify_center()
         .rounded(px(6.0))
         .bg(move || {
-            if is_today {
+            if is_today() {
                 tokens::accent_soft()
             } else {
                 theme().background.opacity(0.0)
@@ -646,13 +648,10 @@ fn mini_day(store: Store, plan: &Plan, date: LocalDate, month_of: (i32, u8)) -> 
         .child(
             text(date.day.to_string())
                 .text_size(px(12.0))
-                .font_weight(if is_today {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
-                })
+                .font_weight(FontWeight::NORMAL)
+                .style_when(is_today, |s| s.font_weight(FontWeight::SEMIBOLD))
                 .text_color(move || {
-                    if is_today {
+                    if is_today() {
                         tokens::accent_ink()
                     } else if in_month {
                         tokens::fg_primary()

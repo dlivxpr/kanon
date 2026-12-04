@@ -51,6 +51,7 @@ pub fn workbench(store: Store) -> View {
             })
         });
     });
+    store.watch_clock();
     reminders::watch(store);
     let search_open = signal(false);
     let create_open = signal(None);
