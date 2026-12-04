@@ -7,7 +7,7 @@
 
 /// The schema version `user_version` is set to after migration.
 pub const SCHEMA_VERSION: i32 = 5;
-/// SQLite file identity for recognizing Kanon workspace backups.
+/// SQLite application marker for Kanon workspaces.
 pub const APPLICATION_ID: i32 = 0x4b41_4e4f; // KANO
 
 /// The complete workspace schema, applied inside one transaction.
