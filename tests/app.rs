@@ -1517,13 +1517,31 @@ fn naming_the_committed_document_in_a_reader_satisfies_its_pending_checkpoint() 
     app.press("保存版本")?;
     app.wait_for("恢复 评审稿")?;
     app.fast_forward(Duration::from_secs(10))?;
+
+    seed(&path, now, |ws| {
+        let revisions = ws.document_revisions(id).unwrap();
+        assert_eq!(
+            revisions.len(),
+            1,
+            "the named revision already records that edit"
+        );
+        assert_eq!(revisions[0].name.as_deref(), Some("评审稿"));
+        assert_eq!(revisions[0].body.trim(), "待评审正文");
+    });
+
+    app.press("label:标签页 文案 >> nth=0")?;
+    app.type_text("label:文档正文", "改订")?;
+    app.fast_forward(Duration::from_secs(10))?;
     drop(app);
 
     seed(&path, now, |ws| {
         let revisions = ws.document_revisions(id).unwrap();
-        assert_eq!(revisions.len(), 1, "the named revision already records that edit");
-        assert_eq!(revisions[0].name.as_deref(), Some("评审稿"));
-        assert_eq!(revisions[0].body.trim(), "待评审正文");
+        let saved = ws.document(id).unwrap().unwrap();
+        assert_eq!(revisions.len(), 2);
+        assert_eq!(revisions[0].name, None);
+        assert!(saved.body.contains("改订"));
+        assert_eq!(revisions[0].body, saved.body);
+        assert_eq!(revisions[1].body.trim(), "待评审正文");
     });
     Ok(())
 }
