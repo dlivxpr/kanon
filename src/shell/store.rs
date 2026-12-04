@@ -327,8 +327,12 @@ impl Store {
     /// One-click binding: creates the same-named Knowledge Base and binds
     /// the Project to it (ADR-0001).
     pub fn bind_project_new_book(&self, project_id: i64) -> bool {
+        if !self.finish_project_editors(project_id) {
+            return false;
+        }
         match self.workspace.with(|ws| ws.bind_new_book(project_id)) {
             Ok(_) => {
+                self.clear_project_documents(project_id);
                 self.bump();
                 true
             }
@@ -710,6 +714,10 @@ impl Store {
     /// Trashes a book's whole subtree and closes the tabs that showed it
     /// (they fall back to the shelf).
     pub fn trash_knowledge_base(&self, id: i64) {
+        let store = *self;
+        if !self.editor_input_ready(move || store.trash_knowledge_base(id)) {
+            return;
+        }
         if !self.finish_matching_editors(|draft| draft.book_id == id) {
             return;
         }
@@ -893,6 +901,10 @@ impl Store {
     }
 
     pub fn trash_catalog_node(&self, id: i64) {
+        let store = *self;
+        if !self.editor_input_ready(move || store.trash_catalog_node(id)) {
+            return;
+        }
         if !self.finish_catalog_editors(id) {
             return;
         }
@@ -1027,9 +1039,23 @@ impl Store {
     }
 
     pub fn update_project(&self, id: i64, patch: &crate::domain::ProjectPatch) -> bool {
+        let binding_changed = self.project(id).is_some_and(|project| {
+            patch
+                .linked_book_id
+                .is_some_and(|next| next != project.linked_book_id)
+                || patch
+                    .linked_group_node_id
+                    .is_some_and(|next| next != project.linked_group_node_id)
+        });
+        if binding_changed && !self.finish_project_editors(id) {
+            return false;
+        }
         let result = self.workspace.with(|ws| ws.update_project(id, patch));
         match result {
             Ok(_) => {
+                if binding_changed {
+                    self.clear_project_documents(id);
+                }
                 self.bump();
                 true
             }
@@ -1043,14 +1069,11 @@ impl Store {
     /// Moves a Project into Trash; tabs showing it fall back to 待办.
     /// The Tasks keep their `project_id` (ADR-0001).
     pub fn trash_project(&self, id: i64) {
-        if !self.finish_matching_editors(|draft| {
-            self.strip.with_untracked(|strip| {
-                strip
-                    .tabs
-                    .iter()
-                    .any(|tab| tab.id == draft.key.tab_id && tab.current == Route::Project(id))
-            })
-        }) {
+        let store = *self;
+        if !self.editor_input_ready(move || store.trash_project(id)) {
+            return;
+        }
+        if !self.finish_project_editors(id) {
             return;
         }
         if let Err(err) = self.workspace.with(|ws| ws.trash_project(id)) {
@@ -1069,6 +1092,27 @@ impl Store {
             }
         });
         self.bump();
+    }
+
+    fn finish_project_editors(&self, id: i64) -> bool {
+        self.finish_matching_editors(|draft| {
+            self.strip.with_untracked(|strip| {
+                strip
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.id == draft.key.tab_id && tab.current == Route::Project(id))
+            })
+        })
+    }
+
+    fn clear_project_documents(&self, id: i64) {
+        self.strip.update(|strip| {
+            for tab in &mut strip.tabs {
+                if tab.current == Route::Project(id) {
+                    tab.project_doc = None;
+                }
+            }
+        });
     }
 
     pub fn restore_project(&self, id: i64) {
@@ -1182,7 +1226,11 @@ impl Store {
     /// The Linked Documents view remembers which Document is open, per
     /// tab (like the Today view's selected date).
     pub fn set_project_section(&self, section: super::tabs::ProjectSection) {
-        if section != ProjectSection::Documents && !self.finish_tab_editor(self.active_tab_id()) {
+        let store = *self;
+        if section != ProjectSection::Documents
+            && (!self.editor_input_ready(move || store.set_project_section(section))
+                || !self.finish_tab_editor(self.active_tab_id()))
+        {
             return;
         }
         self.strip
@@ -1190,14 +1238,28 @@ impl Store {
     }
 
     pub fn set_project_document(&self, document: Option<i64>) {
+        self.select_project_document(document, false);
+    }
+
+    pub(crate) fn edit_new_project_document(&self, id: i64) {
+        self.select_project_document(Some(id), true);
+    }
+
+    fn select_project_document(&self, document: Option<i64>, edit: bool) {
         if document.is_some_and(|id| self.focus_existing_document_editor(id)) {
             return;
         }
-        if !self.finish_tab_editor(self.active_tab_id()) {
+        let store = *self;
+        if !self.editor_input_ready(move || store.select_project_document(document, edit))
+            || !self.finish_tab_editor(self.active_tab_id())
+        {
             return;
         }
         self.strip
             .update(|strip| strip.set_project_document(document));
+        if edit && let Some(id) = document {
+            self.request_edit(self.active_tab_id(), id);
+        }
     }
 
     /// The Project sub-view one tab currently shows.
@@ -1257,12 +1319,17 @@ impl Store {
         self.open_or_focus(Route::Document(id));
     }
 
+    pub(crate) fn edit_new_document(&self, id: i64) {
+        self.open_route(Route::Document(id), Some(id));
+    }
+
     // ------------------------------------------------------------------
     // Tab commands
     // ------------------------------------------------------------------
 
     pub fn open_new_tab(&self) {
-        if self.active_editor_composing() {
+        let store = *self;
+        if !self.editor_input_ready(move || store.open_new_tab()) {
             return;
         }
         let today = self.now().date;
@@ -1272,7 +1339,20 @@ impl Store {
     }
 
     pub fn open_or_focus(&self, route: Route) {
-        if self.active_editor_composing() {
+        self.open_route(route, None);
+    }
+
+    fn open_route(&self, route: Route, new_editor: Option<i64>) {
+        let current = self
+            .strip
+            .with_untracked(|strip| strip.tabs[strip.active].current == route);
+        let store = *self;
+        if !current
+            && !self.editor_input_ready({
+                let route = route.clone();
+                move || store.open_route(route, new_editor)
+            })
+        {
             return;
         }
         if let Route::Document(id) = route
@@ -1288,6 +1368,9 @@ impl Store {
         }
         let today = self.now().date;
         self.strip.update(|strip| strip.open_or_focus(route, today));
+        if let Some(id) = new_editor {
+            self.request_edit(self.active_tab_id(), id);
+        }
         if window().width.0 < 680.0 {
             self.sidebar_temp_expand.set(false);
         }
@@ -1300,6 +1383,10 @@ impl Store {
         {
             return;
         }
+        let store = *self;
+        if id == self.active_tab_id() && !self.editor_input_ready(move || store.close_tab(id)) {
+            return;
+        }
         if !self.finish_tab_editor(id) {
             return;
         }
@@ -1310,14 +1397,19 @@ impl Store {
     }
 
     pub fn cycle_tab(&self) {
-        if self.active_editor_composing() {
+        if self.strip.with_untracked(|strip| strip.tabs.len() == 1) {
+            return;
+        }
+        let store = *self;
+        if !self.editor_input_ready(move || store.cycle_tab()) {
             return;
         }
         self.strip.update(TabStrip::cycle);
     }
 
     pub fn reopen_tab(&self) {
-        if self.active_editor_composing() {
+        let store = *self;
+        if !self.editor_input_ready(move || store.reopen_tab()) {
             return;
         }
         self.strip.update(|strip| {
@@ -1336,15 +1428,19 @@ impl Store {
     }
 
     pub fn activate_tab(&self, index: usize) {
-        if self.active_editor_composing() {
-            return;
+        if let Some(id) = self
+            .strip
+            .with_untracked(|strip| strip.tabs.get(index).map(|tab| tab.id))
+        {
+            self.activate_tab_by_id(id);
         }
-        self.strip.update(|strip| strip.set_active(index));
     }
 
     /// Focuses the tab with `id` (a tab chip press).
     pub fn activate_tab_by_id(&self, id: u64) {
-        if self.active_editor_composing() {
+        let store = *self;
+        if id == self.active_tab_id() || !self.editor_input_ready(move || store.activate_tab_by_id(id))
+        {
             return;
         }
         self.strip.update(|strip| {
@@ -1355,9 +1451,11 @@ impl Store {
     }
 
     pub fn back(&self) {
+        let store = *self;
         if !self
             .strip
             .with_untracked(|strip| strip.tabs[strip.active].can_back())
+            || !self.editor_input_ready(move || store.back())
             || !self.finish_tab_editor(self.active_tab_id())
         {
             return;
@@ -1368,9 +1466,11 @@ impl Store {
     }
 
     pub fn forward(&self) {
+        let store = *self;
         if !self
             .strip
             .with_untracked(|strip| strip.tabs[strip.active].can_forward())
+            || !self.editor_input_ready(move || store.forward())
             || !self.finish_tab_editor(self.active_tab_id())
         {
             return;
@@ -1392,12 +1492,6 @@ impl Store {
             .with_untracked(|strip| strip.tabs[strip.active].id)
     }
 
-    fn active_editor_composing(&self) -> bool {
-        self.editors
-            .tab(self.active_tab_id())
-            .is_some_and(|key| untracked(|| self.composing(key)))
-    }
-
     fn focus_existing_document_editor(&self, document_id: i64) -> bool {
         let Some(key) = self.editors.document(document_id) else {
             return false;
@@ -1413,7 +1507,8 @@ impl Store {
     /// Opens a Document in a new tab on purpose: how one Document is read
     /// concurrently from several tabs.
     pub fn open_document_in_new_tab(&self, id: i64) {
-        if self.active_editor_composing() {
+        let store = *self;
+        if !self.editor_input_ready(move || store.open_document_in_new_tab(id)) {
             return;
         }
         if self.focus_existing_document_editor(id) {

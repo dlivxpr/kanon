@@ -1,5 +1,7 @@
 //! The standalone window stays mounted when hidden from the desktop.
 
+use std::rc::Rc;
+
 use nsh_core::desktop::{CloseReason, WindowAttributes};
 use nsh_core::element::{
     ImageSrc,
@@ -11,8 +13,11 @@ use nsh_core::element::{
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 
+pub(crate) type QuitAnswer = Rc<dyn Fn(bool)>;
+type QuitGuard = Box<dyn Fn(QuitAnswer)>;
+
 #[derive(Clone, Copy)]
-struct QuitCheck(Stored<Option<Box<dyn Fn() -> bool>>>);
+struct QuitCheck(Stored<Option<QuitGuard>>);
 
 pub(crate) fn main_window(content: impl Fn() -> View + 'static) -> Window {
     let mut attributes = WindowAttributes::default();
@@ -35,20 +40,20 @@ fn install_tray() {
     let window = current_window();
     let restore_window = window.clone();
     let restore = move || restore_window.focus();
-    let request_quit = {
-        let restore = restore.clone();
-        move || {
-            if check
-                .0
-                .with(|check| check.as_ref().is_none_or(|can_quit| can_quit()))
-            {
-                quit();
-            } else {
-                cancel_quit_request();
-                // Let the user see the retained draft and the save error.
-                restore();
-            }
+    let reopen_after_failure = restore.clone();
+    let answer: QuitAnswer = Rc::new(move |saved| {
+        if saved {
+            quit();
+        } else {
+            cancel_quit_request();
+            reopen_after_failure();
         }
+    });
+    let request_quit = move || {
+        check.0.with(|guard| match guard {
+            Some(guard) => guard(answer.clone()),
+            None => answer(true),
+        });
     };
     on_quit_request(request_quit.clone());
     on_reopen(restore.clone());
@@ -76,9 +81,9 @@ fn install_tray() {
 }
 
 /// Register the workbench's quit check for the lifetime of the window.
-pub(crate) fn check_before_quit(can_quit: impl Fn() -> bool + 'static) {
+pub(crate) fn check_before_quit(guard: impl Fn(QuitAnswer) + 'static) {
     if let Some(check) = use_context::<QuitCheck>() {
-        check.0.replace(Some(Box::new(can_quit)));
+        check.0.replace(Some(Box::new(guard)));
         cleanup(move || {
             check.0.try_with(|callback| *callback = None);
         });

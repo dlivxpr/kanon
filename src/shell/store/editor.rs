@@ -74,6 +74,14 @@ impl Draft {
     }
 }
 
+type EditorDeparture = Box<dyn FnOnce()>;
+
+struct MountedEditor {
+    key: EditorKey,
+    capture_body: Box<dyn Fn()>,
+    blur_focused_input: Box<dyn Fn() -> bool>,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Editors {
     drafts: Stored<Vec<Draft>>,
@@ -81,6 +89,8 @@ pub(super) struct Editors {
     ownership_revision: Signal<u64>,
     revision: Signal<u64>,
     next_session: Stored<u64>,
+    mounted: Stored<Option<MountedEditor>>,
+    departure: Stored<Option<(EditorKey, EditorDeparture)>>,
     owner: Owner,
 }
 
@@ -92,6 +102,8 @@ impl Editors {
             ownership_revision: signal(0),
             revision: signal(0),
             next_session: stored(0),
+            mounted: stored(None),
+            departure: stored(None),
             owner: Owner::current(),
         }
     }
@@ -200,6 +212,69 @@ impl Store {
 
     pub(crate) fn composing(&self, key: EditorKey) -> bool {
         self.with_draft(key, Draft::composing).unwrap_or(false)
+    }
+
+    pub(crate) fn mount_editor_input(
+        &self,
+        key: EditorKey,
+        capture_body: impl Fn() + 'static,
+        blur_focused_input: impl Fn() -> bool + 'static,
+    ) {
+        self.editors.mounted.replace(Some(MountedEditor {
+            key,
+            capture_body: Box::new(capture_body),
+            blur_focused_input: Box::new(blur_focused_input),
+        }));
+        let editors = self.editors;
+        cleanup(move || {
+            editors.mounted.try_with(|mounted| {
+                if mounted.as_ref().is_some_and(|input| input.key == key) {
+                    *mounted = None;
+                }
+            });
+            editors.departure.try_with(|departure| {
+                if departure.as_ref().is_some_and(|(owner, _)| *owner == key) {
+                    *departure = None;
+                }
+            });
+        });
+    }
+
+    /// Keep a focused editor mounted until its native input has delivered
+    /// pending confirmed edits. An ongoing composition stays in place.
+    pub(crate) fn editor_input_ready(&self, resume: impl FnOnce() + 'static) -> bool {
+        if self.editors.departure.with(|departure| departure.is_some()) {
+            return false;
+        }
+        self.editors.mounted.with(|mounted| {
+            let Some(input) = mounted else {
+                return true;
+            };
+            if self.composing(input.key) {
+                return false;
+            }
+            if (input.blur_focused_input)() {
+                self.editors
+                    .departure
+                    .replace(Some((input.key, Box::new(resume))));
+                return false;
+            }
+            (input.capture_body)();
+            true
+        })
+    }
+
+    pub(crate) fn editor_input_blurred(&self, key: EditorKey) {
+        let resume = self.editors.departure.with(|departure| {
+            if departure.as_ref().is_some_and(|(owner, _)| *owner == key) {
+                departure.take().map(|(_, resume)| resume)
+            } else {
+                None
+            }
+        });
+        if let Some(resume) = resume {
+            resume();
+        }
     }
 
     pub(crate) fn update_draft_title(&self, key: EditorKey, title: &str) {
@@ -455,7 +530,22 @@ impl Store {
         }
     }
 
-    pub(crate) fn save_editors_before_quit(&self) -> bool {
+    pub(crate) fn save_editors_before_quit(&self, answer: crate::desktop::QuitAnswer) {
+        if self.editors.departure.with(|departure| departure.is_some())
+            || self.editors.mounted.with(|mounted| {
+                mounted
+                    .as_ref()
+                    .is_some_and(|input| self.composing(input.key))
+            })
+        {
+            answer(false);
+            return;
+        }
+        let resume = answer.clone();
+        let store = *self;
+        if !self.editor_input_ready(move || store.save_editors_before_quit(resume)) {
+            return;
+        }
         let keys = self
             .editors
             .drafts
@@ -463,11 +553,12 @@ impl Store {
         for key in keys {
             if !self.flush_editor(key) {
                 self.activate_tab_by_id(key.tab_id);
-                return false;
+                answer(false);
+                return;
             }
             self.checkpoint(key);
         }
-        true
+        answer(true);
     }
 
     pub(crate) fn has_editors(&self) -> bool {

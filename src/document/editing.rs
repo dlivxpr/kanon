@@ -69,6 +69,8 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
     });
     let save_state = computed(move || store.save_state(key));
     let composing = computed(move || store.composing(key));
+    let title_input = element_ref();
+    let title_focused = signal(false);
     let body_focused = signal(false);
     let history_open = signal(false);
     effect(move || {
@@ -89,7 +91,11 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
     };
     let on_title = move |title: &str| store.update_draft_title(key, title);
     let finish = move || {
-        store.finish_editor(key);
+        if store.editor_input_ready(move || {
+            store.finish_editor(key);
+        }) {
+            store.finish_editor(key);
+        }
     };
     let finish_if_available = move || {
         if !composing.get_untracked()
@@ -143,14 +149,41 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
         });
     };
 
-    // Keep auto-save on document changes. UI derived from the session also
-    // follows plugin-only transactions, such as dismissing a suggestion.
-    let change_session = session.clone();
+    let emitted_body = stored(session.state().doc().clone());
+    let change_session = stored(session.clone());
+    let capture_body = move || {
+        let body = change_session.with(|session| {
+            let state = session.state();
+            emitted_body.with(|previous| {
+                if previous.ptr_eq(state.doc()) {
+                    return None;
+                }
+                *previous = state.doc().clone();
+                Some(doc_markdown(session))
+            })
+        });
+        if let Some(body) = body {
+            store.update_draft_body(key, body);
+        }
+    };
+    store.mount_editor_input(key, capture_body, move || {
+        if title_focused.get_untracked() {
+            title_input.blur();
+            true
+        } else if body_focused.get_untracked() {
+            change_session.with(|session| session.blur());
+            true
+        } else {
+            false
+        }
+    });
+    // UI projections also follow transactions that only change plugins.
     let editor_events = signal(0_u64);
-    let listener = session.subscribe(Arc::new(move |_| editor_events.update(|events| *events += 1)));
+    let listener = session.subscribe(Arc::new(move |_| {
+        editor_events.update(|events| *events += 1)
+    }));
     let subscribed = session.clone();
     cleanup(move || subscribed.unsubscribe(listener));
-    let on_change = move |_: &_| store.update_draft_body(key, doc_markdown(&change_session));
     let blank = computed(move || {
         store
             .with_draft(key, |draft| draft.body.trim().is_empty())
@@ -242,6 +275,12 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
                                         },
                                         on_title,
                                     )
+                                    .element_ref(&title_input)
+                                    .on_focus(move || title_focused.set(true))
+                                    .on_blur(move || {
+                                        title_focused.set(false);
+                                        store.editor_input_blurred(key);
+                                    })
                                     .on_composition_change(
                                         move |event: &nsh_core::element::Composition| {
                                             store.set_composing(key, true, event.composing);
@@ -259,7 +298,10 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
                                         .accessibility_label("文档正文")
                                         .placeholder("开始写作，或输入 / 插入内容")
                                         .on_focus(move || body_focused.set(true))
-                                        .on_blur(move || body_focused.set(false))
+                                        .on_blur(move || {
+                                            body_focused.set(false);
+                                            store.editor_input_blurred(key);
+                                        })
                                         .bubble_menu_placement(Placement::Bottom)
                                         .bubble_menu(super::insert::caret_menu(
                                             store,
@@ -272,7 +314,7 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
                                                 insert_card_at_suggestion(session, SLASH_KEY, id)
                                             },
                                         ))
-                                        .on_change(on_change)
+                                        .on_change(move |_: &_| capture_body())
                                         .on_composition_change(move |active: &bool| {
                                             store.set_composing(key, false, *active)
                                         }),
@@ -377,7 +419,12 @@ fn editing_header(
                         .flex_1(),
                 ),
         )
-        .child(save_indicator(save_state, retry, resolve_conflict))
+        .child(save_indicator(
+            save_state,
+            retry,
+            resolve_conflict,
+            composing,
+        ))
         .child(super::history::history_button(history_open))
         .child(
             app_button_with(ButtonKind::Positive, move || "完成".into(), finish)
@@ -390,12 +437,18 @@ fn save_indicator(
     save_state: Memo<SaveState>,
     retry: impl Fn() + Copy + 'static,
     resolve_conflict: impl Fn() + Copy + 'static,
+    composing: Memo<bool>,
 ) -> impl IntoElement {
-    let label = move || match save_state.get() {
-        SaveState::Dirty => "保存中…".to_owned(),
-        SaveState::Saved => "已自动保存".to_owned(),
-        SaveState::Failed => "保存失败 · 草稿已保留".to_owned(),
-        SaveState::Conflict(_) => "版本冲突 · 草稿已保留".to_owned(),
+    let label = move || {
+        if composing.get() {
+            return "请先确认输入法文字";
+        }
+        match save_state.get() {
+            SaveState::Dirty => "保存中…",
+            SaveState::Saved => "已自动保存",
+            SaveState::Failed => "保存失败 · 草稿已保留",
+            SaveState::Conflict(_) => "版本冲突 · 草稿已保留",
+        }
     };
     view()
         .flex_row()
@@ -413,11 +466,11 @@ fn save_indicator(
                 }),
         )
         .child(when(
-            move || save_state.get() == SaveState::Failed,
+            move || !composing.get() && save_state.get() == SaveState::Failed,
             move || app_button(ButtonKind::Soft, "重试", retry).flex_none(),
         ))
         .child(when(
-            move || matches!(save_state.get(), SaveState::Conflict(_)),
+            move || !composing.get() && matches!(save_state.get(), SaveState::Conflict(_)),
             move || app_button(ButtonKind::Soft, "处理冲突…", resolve_conflict).flex_none(),
         ))
 }
