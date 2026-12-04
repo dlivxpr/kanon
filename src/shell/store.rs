@@ -233,11 +233,11 @@ impl Store {
         self.workspace.with(|ws| ws.projects().unwrap_or_default())
     }
 
-    /// One Project regardless of its Trash state (route titles, the
-    /// Trash screen, the Linked Documents notice).
+    /// Looks up the active Project behind a display or edit route.
     pub fn project(&self, id: i64) -> Option<crate::domain::Project> {
         self.bump.get();
-        self.workspace.with(|ws| ws.project(id).unwrap_or_default())
+        self.workspace
+            .with(|ws| ws.active_project(id).unwrap_or_default())
     }
 
     /// A Project's Milestones in display order.
@@ -474,16 +474,14 @@ impl Store {
                 .map(|doc| doc.title)
                 .unwrap_or_else(|| route.title()),
             Route::Project(id) => self
-                .workspace
-                .with(|ws| ws.project(*id).ok().flatten())
+                .project(*id)
                 .map(|project| project.name)
                 .unwrap_or_else(|| route.title()),
             Route::Tag(id) => self
                 .tag_name(*id)
                 .map_or_else(|| route.title(), |name| format!("#{name}")),
             Route::ProjectEditor(Some(id)) => self
-                .workspace
-                .with(|ws| ws.project(*id).ok().flatten())
+                .project(*id)
                 .map(|project| format!("编辑 {}", project.name))
                 .unwrap_or_else(|| route.title()),
             other => other.title(),
@@ -1057,18 +1055,10 @@ impl Store {
             log::warn!("trash project {id} failed: {err}");
             return;
         }
-        self.strip.update(|strip| {
-            for tab in &mut strip.tabs {
-                let stale = matches!(tab.current, Route::Project(project) if project == id)
-                    || matches!(tab.current, Route::ProjectEditor(Some(project)) if project == id);
-                if stale {
-                    tab.navigate(Route::Tasks);
-                    tab.purge_route(&Route::Project(id));
-                    tab.purge_route(&Route::ProjectEditor(Some(id)));
-                }
-            }
+        batch(|| {
+            self.strip.update(|strip| strip.remove_project_routes(id));
+            self.bump();
         });
-        self.bump();
     }
 
     pub fn restore_project(&self, id: i64) {
@@ -1271,8 +1261,14 @@ impl Store {
             .update(|strip| strip.open_tab(Route::Start, today));
     }
 
+    pub(super) fn project_route_eligible(&self, route: &Route) -> bool {
+        route
+            .project_id()
+            .is_none_or(|id| self.project(id).is_some())
+    }
+
     pub fn open_or_focus(&self, route: Route) {
-        if self.active_editor_composing() {
+        if self.active_editor_composing() || !self.project_route_eligible(&route) {
             return;
         }
         if let Route::Document(id) = route
@@ -1325,8 +1321,7 @@ impl Store {
                 Route::Book(id) => self.knowledge_base(*id).is_some(),
                 Route::Document(id) => self.document(*id).is_some(),
                 Route::QuickNote(id) => self.live_quick_note(*id).is_some(),
-                Route::Project(id) | Route::ProjectEditor(Some(id)) => self.project(*id).is_some(),
-                _ => true,
+                _ => self.project_route_eligible(route),
             })
         });
     }
@@ -1355,28 +1350,34 @@ impl Store {
     }
 
     pub fn back(&self) {
-        if !self
-            .strip
-            .with_untracked(|strip| strip.tabs[strip.active].can_back())
-            || !self.finish_tab_editor(self.active_tab_id())
-        {
-            return;
-        }
-        self.strip.update(|strip| {
-            strip.back();
-        });
+        self.step_history(false);
     }
 
     pub fn forward(&self) {
-        if !self
-            .strip
-            .with_untracked(|strip| strip.tabs[strip.active].can_forward())
-            || !self.finish_tab_editor(self.active_tab_id())
-        {
+        self.step_history(true);
+    }
+
+    fn step_history(&self, forward: bool) {
+        let (len, destination) = self.strip.with_untracked(|strip| {
+            let tab = &strip.tabs[strip.active];
+            let history = if forward { &tab.future } else { &tab.past };
+            let destination = history
+                .iter()
+                .rposition(|route| self.project_route_eligible(route));
+            (history.len(), destination)
+        });
+        if len == 0 || (destination.is_some() && !self.finish_tab_editor(self.active_tab_id())) {
             return;
         }
         self.strip.update(|strip| {
-            strip.forward();
+            let tab = &mut strip.tabs[strip.active];
+            if forward {
+                tab.future.truncate(destination.map_or(0, |index| index + 1));
+                strip.forward();
+            } else {
+                tab.past.truncate(destination.map_or(0, |index| index + 1));
+                strip.back();
+            }
         });
     }
 

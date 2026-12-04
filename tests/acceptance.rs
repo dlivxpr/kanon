@@ -435,3 +435,112 @@ fn restored_catalog_branch_survives_ancestor_purge_and_restart() -> Result<(), S
     drop(app);
     std::fs::remove_file(path).map_err(|err| err.to_string())
 }
+
+#[test]
+fn trashing_a_project_updates_all_tabs_and_keeps_its_tasks() -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|err| err.to_string())?;
+    let path = dir.path().join("workspace.sqlite3");
+    let now = "2026-11-20 09:00";
+    let (project_id, task_id) = seed(&path, now, |ws| {
+        let project = ws
+            .create_project("发布计划", "#547093", "📌", None, None)
+            .unwrap();
+        let task = ws
+            .create_task(&nsh_app_kanon::domain::NewTask {
+                title: "联系供应商".to_owned(),
+                project_id: Some(project.id),
+                ..Default::default()
+            })
+            .unwrap();
+        (project.id, task.task.id)
+    });
+    let mut app = start_sized(&path, now, 1440.0);
+    let edit_project = |app: &mut Headless| -> Result<(), String> {
+        app.press("项目菜单")?;
+        app.press("编辑与关联")?;
+        app.wait_for("编辑项目")?;
+        Ok(())
+    };
+
+    // Leave both Project routes in the first tab's forward history and the
+    // second tab's back history, between unrelated destinations.
+    open_project(&mut app)?;
+    edit_project(&mut app)?;
+    app.press("id:nav-知识库")?;
+    for _ in 0..3 {
+        app.press("后退")?;
+    }
+    app.wait_for("id:date-strip")?;
+    app.press("新建标签页")?;
+    open_project(&mut app)?;
+    edit_project(&mut app)?;
+    app.press("id:nav-即将到来")?;
+
+    // Close an unrelated tab, then a Project tab. Leave an editor open in
+    // the background and Trash the Project from its display tab.
+    app.press("新建标签页")?;
+    app.press("id:nav-日历")?;
+    app.press("label:关闭标签页 >> nth=2")?;
+    app.press("新建标签页")?;
+    open_project(&mut app)?;
+    app.press("label:关闭标签页 >> nth=2")?;
+    app.press("新建标签页")?;
+    open_project(&mut app)?;
+    edit_project(&mut app)?;
+    app.press("新建标签页")?;
+    open_project(&mut app)?;
+    app.press("id:nav-小记")?;
+    app.press("后退")?;
+    app.press("项目菜单")?;
+    app.press("移入回收站")?;
+
+    app.wait_for("id:tasks-group-未排期 >> text:联系供应商")?;
+    assert_eq!(app.screen().count("label:标签页 待办")?, 2);
+    assert!(!app.screen().matches("id:project-view")?);
+    assert!(!app.screen().matches("id:project-quick-add")?);
+    assert!(!app.screen().matches("id:sidebar-project")?);
+    seed(&path, now, |ws| {
+        assert_eq!(
+            ws.task(task_id).unwrap().unwrap().task.project_id,
+            Some(project_id)
+        );
+    });
+
+    // The display tab keeps its unrelated forward entry and both fallback
+    // tabs keep their positions relative to Today and Upcoming.
+    let active_tab = |app: &Headless, index| {
+        app.screen()
+            .selected(&format!("id:tab-strip >> label:/^标签页 / >> nth={index}"))
+    };
+    assert!(active_tab(&app, 3)?);
+    app.press("前进")?;
+    app.wait_for("label:标签页 小记")?;
+    app.press("label:标签页 待办")?;
+    assert!(active_tab(&app, 2)?);
+    app.wait_for("id:tasks-group-未排期 >> text:联系供应商")?;
+
+    app.press("label:标签页 今天")?;
+    assert!(active_tab(&app, 0)?);
+    app.press("前进")?;
+    app.wait_for("全部知识库")?;
+    app.press("后退")?;
+    app.wait_for("id:date-strip")?;
+    app.press("label:标签页 即将到来")?;
+    assert!(active_tab(&app, 1)?);
+    app.press("后退")?;
+    app.wait_for("label:标签页 开始")?;
+    app.press("前进")?;
+    app.wait_for("label:标签页 即将到来")?;
+
+    app.press("全局搜索")?;
+    app.type_text("label:搜索工作区", ">> 恢复关闭的标签页")?;
+    app.press("恢复关闭的标签页")?;
+    app.wait_for("label:标签页 日历")?;
+
+    app.press("id:nav-回收站")?;
+    app.press(&format!("id:project-restore-{project_id}"))?;
+    open_project(&mut app)?;
+    app.press("任务列表")?;
+    app.wait_for("打开任务 联系供应商")?;
+    Ok(())
+}
