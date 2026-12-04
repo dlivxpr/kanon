@@ -608,6 +608,9 @@ impl Workspace {
         validate_date(new.due_date)?;
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        if let Some(project_id) = new.project_id {
+            require_active_project(&tx, project_id)?;
+        }
         tx.execute(
             "INSERT INTO tasks (title, status, priority, project_id, milestone_id, \
                                 scheduled_date, scheduled_time, due_date, due_time, \
@@ -731,7 +734,15 @@ impl Workspace {
         let id_param: &dyn rusqlite::ToSql = &id;
         refs.push(id_param);
         let sql = format!("UPDATE tasks SET {} WHERE id = ?", sets.join(", "));
-        let changed = self.conn.execute(&sql, &refs[..])?;
+        let changed = if let Some(project_id) = patch.project_id.flatten() {
+            let tx = self.conn.transaction()?;
+            require_active_project(&tx, project_id)?;
+            let changed = tx.execute(&sql, &refs[..])?;
+            tx.commit()?;
+            changed
+        } else {
+            self.conn.execute(&sql, &refs[..])?
+        };
         if changed == 0 {
             return Err(WorkspaceError::NotFound(format!("task {id}")));
         }
@@ -2010,6 +2021,9 @@ impl Workspace {
         }
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        if let Some(project_id) = project_id {
+            require_active_project(&tx, project_id)?;
+        }
         tx.execute(
             "INSERT INTO tasks (title, status, priority, project_id, milestone_id, \
                                 scheduled_date, scheduled_time, due_date, due_time, \
@@ -2319,8 +2333,7 @@ impl Workspace {
         Ok(projects)
     }
 
-    /// Loads one Project regardless of its Trash state (route titles and
-    /// the Trash screen need the trashed rows too).
+    /// Loads one Project regardless of its Trash state for its retained associations.
     pub fn project(&self, id: i64) -> Result<Option<Project>> {
         Ok(self
             .conn
@@ -2330,6 +2343,10 @@ impl Workspace {
                 project_from_row,
             )
             .optional()?)
+    }
+
+    pub(crate) fn active_project(&self, id: i64) -> Result<Option<Project>> {
+        active_project(&self.conn, id)
     }
 
     /// Applies a partial edit to a Project. Setting a binding to `None`
@@ -2372,13 +2389,15 @@ impl Workspace {
             let id_param: &dyn rusqlite::ToSql = &id;
             refs.push(id_param);
             let sql = format!("UPDATE projects SET {} WHERE id = ?", sets.join(", "));
-            let changed = self.conn.execute(&sql, &refs[..])?;
+            let tx = self.conn.transaction()?;
+            require_active_project(&tx, id)?;
+            let changed = tx.execute(&sql, &refs[..])?;
+            tx.commit()?;
             if changed == 0 {
                 return Err(WorkspaceError::NotFound(format!("project {id}")));
             }
         }
-        self.project(id)?
-            .ok_or_else(|| WorkspaceError::NotFound(format!("project {id}")))
+        require_active_project(&self.conn, id)
     }
 
     /// Every non-trashed Task assigned to the Project, in status order
@@ -2442,11 +2461,9 @@ impl Workspace {
     /// Binds an existing Project to a brand-new same-named Knowledge
     /// Base, atomically (ADR-0001's one-click binding).
     pub fn bind_new_book(&mut self, project_id: i64) -> Result<Project> {
-        let project = self
-            .project(project_id)?
-            .ok_or_else(|| WorkspaceError::NotFound(format!("project {project_id}")))?;
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        let project = require_active_project(&tx, project_id)?;
         tx.execute(
             "INSERT INTO knowledge_bases (name, created_at, updated_at, sort_order) \
              VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM knowledge_bases))",
@@ -2525,6 +2542,7 @@ impl Workspace {
         project_id: i64,
         title: &str,
     ) -> Result<Document> {
+        require_active_project(&self.conn, project_id)?;
         let Some(target) = self.project_document_target(project_id)? else {
             return Err(WorkspaceError::InvalidOperation(format!(
                 "project {project_id} has no Knowledge Base binding"
@@ -2551,7 +2569,9 @@ impl Workspace {
     ) -> Result<Milestone> {
         validate_date(target_date)?;
         let now = self.stamp();
-        self.conn.execute(
+        let tx = self.conn.transaction()?;
+        require_active_project(&tx, project_id)?;
+        tx.execute(
             "INSERT INTO milestones (project_id, title, target_date, created_at, updated_at) \
              VALUES (?, ?, ?, ?, ?)",
             params![
@@ -2562,7 +2582,8 @@ impl Workspace {
                 now
             ],
         )?;
-        let id = self.conn.last_insert_rowid();
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
         Ok(Milestone {
             id,
             project_id,
@@ -2789,6 +2810,20 @@ impl Workspace {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?)
     }
+}
+
+fn active_project(conn: &Connection, id: i64) -> Result<Option<Project>> {
+    Ok(conn
+        .query_row(
+            "SELECT * FROM projects WHERE id = ? AND trashed_at IS NULL",
+            params![id],
+            project_from_row,
+        )
+        .optional()?)
+}
+
+fn require_active_project(conn: &Connection, id: i64) -> Result<Project> {
+    active_project(conn, id)?.ok_or_else(|| WorkspaceError::NotFound(format!("active project {id}")))
 }
 
 fn validate_date(date: Option<LocalDate>) -> Result<()> {
