@@ -64,6 +64,13 @@ jobs:
       - name: nsh test
         run: nsh test
 
+      - name: macOS Document composition test
+        shell: bash
+        run: |
+          fixture=$(mktemp -d "$RUNNER_TEMP/kanon-composition.XXXXXX")
+          export KANON_WORKSPACE_PATH="$fixture/workspace.sqlite3"
+          nsh test EditorComposition.test.tsx --target macos
+
   windows:
     name: Windows - check, clippy, nsh check, cargo test, nsh test
     runs-on: windows-latest

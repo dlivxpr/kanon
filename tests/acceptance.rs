@@ -317,9 +317,9 @@ fn project_document_conflict_survives_tab_switch_and_requires_an_explicit_choice
     app.wait_for("版本冲突 · 草稿已保留")?;
     app.press("处理冲突…")?;
     app.wait_for("已自动保存")?;
+    app.type_text("label:文档标题", "定稿")?;
     app.press("id:catalog-tree >> text:另一篇文档")?;
     app.wait_for("另一篇正文")?;
-    app.run_for(Duration::from_secs(1))?;
     drop(app);
 
     let (reopened, other) = seed(&path, now, |ws| {
@@ -328,9 +328,247 @@ fn project_document_conflict_survives_tab_switch_and_requires_an_explicit_choice
             ws.document(other_id).unwrap().unwrap(),
         )
     });
-    assert_eq!(reopened.title, "项目文档草稿");
+    assert_eq!(reopened.title, "项目文档草稿定稿");
     assert_eq!(reopened.body.trim(), "第一段原文");
     assert_eq!(other.body, "另一篇正文");
+    std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
+fn editor_guard_saves_before_back_forward_same_tab_navigation_and_close() -> Result<(), String> {
+    let path = temp_db("guard-navigation");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_document(book.id, None, "导航文档").unwrap().id
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    app.wait_for("今天")?;
+    app.press("id:nav-知识库")?;
+    app.press("打开知识库 手册")?;
+    app.press("id:catalog-tree >> text:导航文档")?;
+    app.press("id:nav-待办")?;
+    app.press("后退")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "前进")?;
+    app.press("前进")?;
+    app.wait_for("暂无任务")?;
+    assert_eq!(
+        seed(&path, now, |ws| ws.document(id).unwrap().unwrap().title),
+        "导航文档前进"
+    );
+
+    app.press("后退")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "后退")?;
+    app.press("后退")?;
+    app.wait_for("label:标签页 手册")?;
+    assert_eq!(
+        seed(&path, now, |ws| ws.document(id).unwrap().unwrap().title),
+        "导航文档前进后退"
+    );
+
+    app.press("前进")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "切换")?;
+    app.press("id:nav-日历")?;
+    app.wait_for("label:标签页 日历")?;
+    assert_eq!(
+        seed(&path, now, |ws| ws.document(id).unwrap().unwrap().title),
+        "导航文档前进后退切换"
+    );
+
+    app.press("后退")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "关闭前的正文")?;
+    app.press("关闭标签页")?;
+    app.wait_for("id:start-heading")?;
+    drop(app);
+    let stored = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(stored.body.trim(), "关闭前的正文");
+    std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
+fn editor_guard_focuses_a_background_draft_on_trash_failure_and_allows_retry() -> Result<(), String> {
+    let path = temp_db("guard-background-trash");
+    let now = "2026-11-20 09:00";
+    let (book_id, id) = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        let doc = ws.create_document(book.id, None, "待回收文档").unwrap();
+        (book.id, doc.id)
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    app.wait_for("今天")?;
+    app.press("id:nav-知识库")?;
+    app.press("打开知识库 手册")?;
+    app.press("id:catalog-tree >> text:待回收文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "回收前的草稿")?;
+    app.press("新建标签页")?;
+    app.press("id:nav-知识库")?;
+
+    // Fail only the Document write. Trash must leave the background route and draft intact.
+    let writer = rusqlite::Connection::open(&path).map_err(|error| error.to_string())?;
+    writer
+        .execute_batch(
+            "CREATE TRIGGER reject_draft BEFORE UPDATE OF body ON documents
+             BEGIN SELECT RAISE(ABORT, 'fixture: cannot save body'); END;",
+        )
+        .map_err(|error| error.to_string())?;
+    app.press("更多 手册")?;
+    app.press("移入回收站")?;
+    app.wait_for("保存失败 · 草稿已保留")?;
+    app.wait_for("回收前的草稿")?;
+    assert!(seed(&path, now, |ws| ws
+        .trashed_knowledge_bases()
+        .unwrap()
+        .is_empty()));
+    writer
+        .execute_batch("DROP TRIGGER reject_draft")
+        .map_err(|error| error.to_string())?;
+    drop(writer);
+
+    app.press("重试")?;
+    app.wait_for("已自动保存")?;
+    app.type_text("label:文档标题", "定稿")?;
+    app.press("id:nav-知识库")?;
+    app.press("更多 手册")?;
+    app.press("移入回收站")?;
+    app.wait_for_gone("label:标签页 待回收文档定稿", Duration::from_secs(2))?;
+    app.press("id:nav-回收站")?;
+    app.wait_for("手册")?;
+    drop(app);
+
+    seed(&path, now, |ws| {
+        assert!(
+            ws.trashed_knowledge_bases()
+                .unwrap()
+                .iter()
+                .any(|book| book.id == book_id)
+        );
+        ws.restore_knowledge_base(book_id).unwrap();
+        let stored = ws.document(id).unwrap().unwrap();
+        assert_eq!(stored.title, "待回收文档定稿");
+        assert_eq!(stored.body.trim(), "回收前的草稿");
+    });
+    std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
+fn editor_guard_waits_for_title_and_body_composition_before_leaving() -> Result<(), String> {
+    let path = temp_db("guard-composition");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_document(book.id, None, "输入法文档").unwrap().id
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    app.wait_for("今天")?;
+    app.press("id:nav-知识库")?;
+    app.press("打开知识库 手册")?;
+    app.press("id:catalog-tree >> text:输入法文档")?;
+    app.press("编辑")?;
+    app.compose("label:文档标题", "weiqueren")?;
+    app.press("后退")?;
+    app.wait_for("请先确认输入法文字")?;
+    app.wait_for("label:文档标题")?;
+    app.compose("label:文档标题", "")?;
+    app.type_text("label:文档标题", "标题")?;
+    app.compose("label:文档正文", "weiqueren")?;
+    app.press("关闭标签页")?;
+    app.wait_for("请先确认输入法文字")?;
+    let stored = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(stored.title, "输入法文档");
+    assert!(stored.body.is_empty());
+
+    app.compose("label:文档正文", "")?;
+    app.type_text("label:文档正文", "确认正文")?;
+    app.press("关闭标签页")?;
+    app.wait_for("id:start-heading")?;
+    drop(app);
+    let stored = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!(stored.title, "输入法文档标题");
+    assert_eq!(stored.body.trim(), "确认正文");
+    std::fs::remove_file(path).unwrap();
+    Ok(())
+}
+
+#[test]
+fn editor_guard_keeps_a_background_project_draft_reachable_during_rebind() -> Result<(), String> {
+    let path = temp_db("guard-project-rebind");
+    let now = "2026-11-20 09:00";
+    let (book_id, project_id, document_id) = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        let project = ws
+            .create_project("修订", "#547093", "", Some(book.id), None)
+            .unwrap();
+        let doc = ws.create_document(book.id, None, "项目文档").unwrap();
+        (book.id, project.id, doc.id)
+    });
+    let mut app = start_with_clock(
+        &path,
+        now,
+        1440.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_project(&mut app)?;
+    open_linked_document(&mut app, "项目文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "待保存的项目草稿")?;
+    app.press("固定标签页")?;
+    app.press("项目菜单")?;
+    app.press("编辑与关联")?;
+    app.wait_for("编辑项目")?;
+    app.press("暂不关联")?;
+    seed(&path, now, |ws| {
+        ws.save_document(document_id, "项目文档", "另一处保存的正文")
+            .unwrap();
+    });
+
+    app.press("id:project-save")?;
+    assert_eq!(
+        seed(&path, now, |ws| ws.project(project_id).unwrap().unwrap().linked_book_id),
+        Some(book_id),
+        "rebinding would hide the background project's unresolved Document draft"
+    );
+    app.wait_for("待保存的项目草稿")?;
+    app.wait_for("版本冲突 · 草稿已保留")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("用草稿覆盖".to_owned()));
+    app.press("处理冲突…")?;
+    app.wait_for("已自动保存")?;
+    app.press("项目菜单")?;
+    app.press("编辑与关联")?;
+    app.press("暂不关联")?;
+    app.press("id:project-save")?;
+    app.wait_for("还没有关联知识库")?;
+    drop(app);
+
+    seed(&path, now, |ws| {
+        assert!(ws.project_document_target(project_id).unwrap().is_none());
+        assert_eq!(
+            ws.document(document_id).unwrap().unwrap().body.trim(),
+            "待保存的项目草稿"
+        );
+    });
     std::fs::remove_file(path).unwrap();
     Ok(())
 }
