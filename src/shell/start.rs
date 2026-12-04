@@ -12,9 +12,10 @@ use crate::ui::{
 };
 
 pub(super) fn start_view(store: Store, create: Signal<Option<Create>>) -> impl IntoElement {
+    let projects = computed(move || store.projects().len());
     let digest = computed(move || {
         let groups = store.task_groups();
-        let date = store.now().date;
+        let date = store.today();
         // Overdue tasks are grouped separately even when scheduled for today.
         let today = groups.today.len()
             + groups
@@ -22,7 +23,7 @@ pub(super) fn start_view(store: Store, create: Signal<Option<Create>>) -> impl I
                 .iter()
                 .filter(|task| task.task.scheduled_date == Some(date))
                 .count();
-        (today, store.projects().len(), groups.overdue.len())
+        (today, projects.get(), groups.overdue.len())
     });
     scroll().flex_1().child(
         view()

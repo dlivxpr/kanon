@@ -12,7 +12,8 @@ use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, LocalTime, Priority, TaskAggregate, TaskPatch, TaskStatus};
 use crate::ui::controls::{
-    ButtonKind, app_button, panel_icon_button, section_heading, task_circle,
+    ButtonKind, DATE_CORRECTION, app_button, field_error, input_field, panel_icon_button,
+    section_heading, task_circle,
 };
 use crate::ui::theme as tokens;
 
@@ -240,12 +241,9 @@ fn scheduling_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElem
             "清除排期",
             |task| task.scheduled_date,
             |task| task.scheduled_time,
-            |date| TaskPatch {
-                scheduled_date: Some(date),
-                ..Default::default()
-            },
-            |time| TaskPatch {
-                scheduled_time: Some(time),
+            |date, time| TaskPatch {
+                scheduled_date: date,
+                scheduled_time: time,
                 ..Default::default()
             },
         ))
@@ -258,12 +256,9 @@ fn scheduling_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElem
             "清除截止",
             |task| task.due_date,
             |task| task.due_time,
-            |date| TaskPatch {
-                due_date: Some(date),
-                ..Default::default()
-            },
-            |time| TaskPatch {
-                due_time: Some(time),
+            |date, time| TaskPatch {
+                due_date: date,
+                due_time: time,
                 ..Default::default()
             },
         ))
@@ -279,20 +274,15 @@ fn date_time_editor(
     clear_label: &'static str,
     date_of: fn(&crate::domain::Task) -> Option<LocalDate>,
     time_of: fn(&crate::domain::Task) -> Option<LocalTime>,
-    date_patch: fn(Option<LocalDate>) -> TaskPatch,
-    time_patch: fn(Option<LocalTime>) -> TaskPatch,
+    patch: fn(Option<Option<LocalDate>>, Option<Option<LocalTime>>) -> TaskPatch,
 ) -> impl IntoElement {
-    // Drafts keep partial typing ("2026-11-") editable; a valid value
-    // commits, an invalid one waits for more input. The clear button
-    // rewrites both drafts alongside the store.
-    let initial = aggregate.get();
-    let date_draft = signal(
-        initial
-            .as_ref()
-            .map(|a| date_of(&a.task))
-            .unwrap_or_default()
-            .map(|d| d.to_string())
-            .unwrap_or_default(),
+    let initial = aggregate.get_untracked();
+    let initial_date = initial.as_ref().and_then(|a| date_of(&a.task));
+    let date_draft = signal(initial_date.map(|d| d.to_string()).unwrap_or_default());
+    let date_error = signal(
+        initial_date
+            .is_some_and(|date| !date.is_valid())
+            .then_some(DATE_CORRECTION),
     );
     let time_draft = signal(
         initial
@@ -305,12 +295,7 @@ fn date_time_editor(
     // External writes refresh the drafts while they still agree with the
     // previously committed value; a draft the user diverged from (a
     // partial edit) is left alone.
-    let date_seen = signal(
-        initial
-            .as_ref()
-            .map(|a| date_of(&a.task))
-            .unwrap_or_default(),
-    );
+    let date_seen = signal(initial_date);
     let time_seen = signal(
         initial
             .as_ref()
@@ -318,16 +303,18 @@ fn date_time_editor(
             .unwrap_or_default(),
     );
     effect(move || {
-        let committed = store.task(id).map(|a| date_of(&a.task)).unwrap_or_default();
-        if committed == date_seen.get() {
+        let committed = aggregate.with(|task| task.as_ref().and_then(|a| date_of(&a.task)));
+        let previous = date_seen.get_untracked();
+        if committed == previous {
             return;
         }
-        let draft = date_draft.get_untracked();
-        let matches_seen = LocalDate::parse(draft.trim()) == date_seen.get()
-            || (draft.trim().is_empty() && date_seen.get().is_none());
+        let matches_previous = date_draft.with_untracked(|draft| {
+            previous.map_or_else(|| draft.is_empty(), |date| *draft == date.to_string())
+        });
         date_seen.set(committed);
-        if matches_seen {
+        if matches_previous {
             date_draft.set(committed.map(|d| d.to_string()).unwrap_or_default());
+            date_error.set(None);
         }
     });
     effect(move || {
@@ -355,28 +342,35 @@ fn date_time_editor(
                 .items_center()
                 .gap_2()
                 .child(
-                    input()
-                        .value(move || date_draft.get())
-                        .on_change(move |text: &str| {
+                    input_field(
+                        date_placeholder,
+                        move || date_draft.get(),
+                        move |text: &str| {
+                            let date = LocalDate::parse(text);
                             date_draft.set(text.to_owned());
-                            if let Some(date) = LocalDate::parse(text) {
-                                store.update_task(id, &date_patch(Some(date)));
-                            } else if text.trim().is_empty() {
-                                store.update_task(id, &date_patch(None));
+                            date_error.set(
+                                (date.is_none() && text.len() >= 10).then_some(DATE_CORRECTION),
+                            );
+                            if let Some(date) = date
+                                && Some(date) != date_seen.get_untracked()
+                            {
+                                store.update_task(id, &patch(Some(Some(date)), None));
                             }
-                        })
-                        .placeholder(date_placeholder)
-                        .placeholder_color(|| color(theme().muted_foreground))
-                        .text_size(px(13.0))
-                        .h(px(30.0))
-                        .px_2()
-                        .rounded(tokens::radius_row())
-                        .bg(tokens::control_bg())
-                        .border_1()
-                        .border_color(move || theme().background.opacity(0.0))
-                        .focus(|s| s.border_color(tokens::accent()))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
-                        .label(date_label),
+                        },
+                    )
+                    .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
+                    .on_submit(move |text: &str| {
+                        if text.trim().is_empty() {
+                            date_draft.set(String::new());
+                            date_error.set(None);
+                            if date_seen.get_untracked().is_some() {
+                                store.update_task(id, &patch(Some(None), None));
+                            }
+                        } else if LocalDate::parse(text).is_none() {
+                            date_error.set(Some(DATE_CORRECTION));
+                        }
+                    })
+                    .label(date_label),
                 )
                 .child(
                     input()
@@ -384,9 +378,9 @@ fn date_time_editor(
                         .on_change(move |text: &str| {
                             time_draft.set(text.to_owned());
                             if let Some(time) = LocalTime::parse(text) {
-                                store.update_task(id, &time_patch(Some(time)));
+                                store.update_task(id, &patch(None, Some(Some(time))));
                             } else if text.trim().is_empty() {
-                                store.update_task(id, &time_patch(None));
+                                store.update_task(id, &patch(None, Some(None)));
                             }
                         })
                         .placeholder("时分 (HH:MM)")
@@ -405,18 +399,21 @@ fn date_time_editor(
                 )
                 .child(when(
                     move || {
-                        !date_draft.get().trim().is_empty() || !time_draft.get().trim().is_empty()
+                        date_seen.get().is_some()
+                            || !date_draft.get().trim().is_empty()
+                            || !time_draft.get().trim().is_empty()
                     },
                     move || {
                         panel_icon_button("✕", clear_label, move || {
                             date_draft.set(String::new());
+                            date_error.set(None);
                             time_draft.set(String::new());
-                            store.update_task(id, &date_patch(None));
-                            store.update_task(id, &time_patch(None));
+                            store.update_task(id, &patch(Some(None), Some(None)));
                         })
                     },
                 )),
         )
+        .child(field_error(move || date_error.get()))
 }
 
 /// The Project selector: assigning a Project moves the Task out of the

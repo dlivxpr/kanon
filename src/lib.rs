@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use nsh_core::prelude::*;
 
-use domain::{Clock, FixedClock, LocalDateTime, SystemClock, Workspace};
+use domain::{Clock, FixedClock, LocalDateTime, Workspace, WorkspaceError};
 
 /// How the root learns where its workspace lives and what time it is.
 ///
@@ -32,7 +32,7 @@ pub struct AppProps {
     /// The workspace SQLite file, or `None` for in-memory.
     pub workspace_path: Prop<Option<String>>,
     /// A fixed local datetime `YYYY-MM-DD HH:MM` (deterministic tests),
-    /// or `None` for the system clock.
+    /// or `None` for the host's manual clock or the system clock.
     pub fixed_now: Prop<Option<String>>,
 }
 
@@ -84,7 +84,7 @@ fn workbench(props: &AppProps) -> View {
                 ));
             }
         },
-        None => Arc::new(SystemClock),
+        None => desktop::workspace_clock(),
     };
     let path = props
         .workspace_path
@@ -102,6 +102,15 @@ fn workbench(props: &AppProps) -> View {
             provide_context(store);
             shell::workbench(store)
         }
+        Err(WorkspaceError::ForeignDatabase) => {
+            error_panel("此数据库属于其他应用。请选择 Kanon 工作区文件。")
+        }
+        Err(WorkspaceError::UnknownWorkspace) => {
+            error_panel("无法识别此文件的工作区格式。请选择 Kanon 工作区文件。")
+        }
+        Err(WorkspaceError::NewerWorkspace(version)) => error_panel(&format!(
+            "此工作区需要更新版本的 Kanon（文件格式 {version}）。请更新 Kanon 后重试。"
+        )),
         Err(err) => error_panel(&format!("Kanon: cannot open the workspace: {err}")),
     }
 }

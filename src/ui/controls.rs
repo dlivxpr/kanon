@@ -216,6 +216,22 @@ pub fn input_field(
         .min_w(px(0.0))
 }
 
+pub(crate) const DATE_CORRECTION: &str = "日期无效，请输入实际存在的日期（YYYY-MM-DD）。";
+
+/// Keeps correction and save feedback next to its input without remounting it.
+pub(crate) fn field_error(
+    message: impl Fn() -> Option<&'static str> + Copy + 'static,
+) -> impl IntoElement {
+    when(
+        move || message().is_some(),
+        move || {
+            text(move || message().unwrap_or_default())
+                .text_size(tokens::text_px(12.0))
+                .text_color(tokens::danger)
+        },
+    )
+}
+
 /// The same field plus an Enter-to-commit handler (quick capture boxes
 /// and the Knowledge Base creation rows, where Enter commits).
 pub fn submit_field(

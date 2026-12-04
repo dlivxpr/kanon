@@ -9,27 +9,34 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::clock::{Clock, SystemClock};
 use super::date::{LocalDate, LocalDateTime, LocalTime};
 use super::schema::{APPLICATION_ID, SCHEMA, SCHEMA_VERSION};
 use super::task::{
-    NewTask, Priority, ProjectRef, Subtask, Tag, Task, TaskAggregate, TaskPatch, TaskStatus,
+    NewTask, Priority, ProjectRef, Subtask, Tag, Task, TaskAggregate, TaskGroup, TaskPatch, TaskStatus,
 };
 
+mod backup;
 mod collections;
 pub use collections::*;
+mod palette_search;
 mod quick_notes;
 pub use quick_notes::*;
+mod identity;
+use identity::{WorkspaceFormat, classify_workspace};
 mod status;
 pub use status::*;
+
+#[cfg(test)]
+mod palette_search_counts;
 
 /// What can go wrong inside the domain.
 #[derive(Debug)]
 pub enum WorkspaceError {
     Sqlite(rusqlite::Error),
-    /// A date/time string in storage or input that is not well-formed.
+    /// A date/time submitted for storage that is not valid.
     InvalidDateTime(String),
     /// The workspace file could not be prepared (its directory is not
     /// creatable, and the like).
@@ -50,6 +57,16 @@ pub enum WorkspaceError {
     /// (creating a Document for an unbound Project, or into a trashed
     /// grouping node).
     InvalidOperation(String),
+    /// The file carries another application's SQLite marker.
+    ForeignDatabase,
+    /// The file's metadata and schema do not identify a supported workspace.
+    UnknownWorkspace,
+    /// Recognized Kanon workspace written by a newer version.
+    NewerWorkspace(i32),
+    /// The backup snapshot failed SQLite's consistency check.
+    DamagedBackup(String),
+    /// A required relationship in the backup snapshot is broken.
+    BrokenBackupRelationships(String),
 }
 
 impl fmt::Display for WorkspaceError {
@@ -63,6 +80,15 @@ impl fmt::Display for WorkspaceError {
             Self::InvalidMove(value) => write!(f, "invalid catalog move: {value}"),
             Self::InvalidPromotion(value) => write!(f, "invalid checklist promotion: {value}"),
             Self::InvalidOperation(value) => write!(f, "invalid operation: {value}"),
+            Self::ForeignDatabase => write!(f, "the database belongs to another application"),
+            Self::UnknownWorkspace => write!(f, "unrecognized Kanon workspace format"),
+            Self::NewerWorkspace(version) => {
+                write!(f, "workspace format {version} requires a newer Kanon")
+            }
+            Self::DamagedBackup(details) => write!(f, "damaged SQLite backup: {details}"),
+            Self::BrokenBackupRelationships(details) => {
+                write!(f, "broken workspace relationships: {details}")
+            }
         }
     }
 }
@@ -433,7 +459,7 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// Opens (creating if needed) the workspace at `path` and migrates it.
+    /// Opens a Kanon workspace, initializing or migrating it after identification.
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> Result<Self> {
         if let Some(parent) = path
             .parent()
@@ -441,9 +467,7 @@ impl Workspace {
         {
             std::fs::create_dir_all(parent).map_err(WorkspaceError::Io)?;
         }
-        let mut workspace = Self::connect(Connection::open(path)?, clock)?;
-        workspace.migrate()?;
-        Ok(workspace)
+        Self::connect(Connection::open(path)?, clock)
     }
 
     /// An in-memory workspace (tests and the ephemeral default).
@@ -453,28 +477,37 @@ impl Workspace {
 
     /// An in-memory workspace with an explicit clock.
     pub fn open_in_memory_with_clock(clock: Arc<dyn Clock>) -> Result<Self> {
-        let mut workspace = Self::connect(Connection::open_in_memory()?, clock)?;
-        workspace.migrate()?;
-        Ok(workspace)
+        Self::connect(Connection::open_in_memory()?, clock)
     }
 
     /// A workspace over an open connection, with the enforcement
     /// pragmas applied (ADR-0001: Documents belong strictly to one
     /// Knowledge Base — the schema's foreign keys actually reject
     /// orphans).
-    fn connect(conn: Connection, clock: Arc<dyn Clock>) -> Result<Self> {
+    fn connect(mut conn: Connection, clock: Arc<dyn Clock>) -> Result<Self> {
+        conn.pragma_update(None, "trusted_schema", false)?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        Self::migrate(&mut conn)?;
+        palette_search::register_functions(&conn)?;
         Ok(Self { conn, clock })
     }
 
-    /// Initializes the full schema in one transaction; safe to re-run.
-    pub fn migrate(&mut self) -> Result<()> {
-        let tx = self.conn.transaction()?;
-        tx.execute_batch(SCHEMA)?;
-        let version: i32 =
-            tx.query_row("SELECT user_version FROM pragma_user_version", [], |row| {
-                row.get(0)
-            })?;
+    /// Identifies and, if necessary, upgrades the same database atomically.
+    fn migrate(conn: &mut Connection) -> Result<()> {
+        let tx = conn.transaction()?;
+        // The metadata reads establish a snapshot. If another writer changes
+        // it, SQLite refuses the upgrade instead of letting us migrate it.
+        let (version, marked) = match classify_workspace(&tx)? {
+            WorkspaceFormat::Empty => (0, false),
+            WorkspaceFormat::Kanon { version, marked } => (version, marked),
+        };
+        if version == SCHEMA_VERSION && marked {
+            tx.commit()?;
+            return Ok(());
+        }
+        if version < SCHEMA_VERSION {
+            tx.execute_batch(SCHEMA)?;
+        }
         if version < 2 && !table_has_column(&tx, "documents", "version")? {
             // Version 2 adds the optimistic-locking counter of the
             // single-editor auto-save.
@@ -496,7 +529,9 @@ impl Workspace {
         if version < SCHEMA_VERSION {
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
-        tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+        if !marked {
+            tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -505,33 +540,6 @@ impl Workspace {
     /// relationships. The destination must be a new file.
     pub fn export_backup(&self, destination: &Path) -> Result<()> {
         Self::copy_snapshot(&self.conn, destination)
-    }
-
-    /// Recover a backup to a new workspace. Neither the input file nor
-    /// any existing destination is opened for writing.
-    pub fn restore_backup_copy(backup: &Path, destination: &Path) -> Result<()> {
-        let conn = Connection::open_with_flags(
-            backup,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        conn.pragma_update(None, "trusted_schema", false)?;
-        let identity =
-            conn.pragma_query_value(None, "application_id", |row| row.get::<_, i32>(0))?;
-        let version = conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))?;
-        if identity != APPLICATION_ID || !(1..=SCHEMA_VERSION).contains(&version) {
-            return Err(WorkspaceError::InvalidOperation(
-                "not a compatible Kanon backup".to_owned(),
-            ));
-        }
-        let clean = conn.query_row("PRAGMA quick_check(1)", [], |row| {
-            Ok(row.get_ref(0)?.as_str()? == "ok")
-        })?;
-        if !clean {
-            return Err(WorkspaceError::InvalidOperation(
-                "invalid SQLite backup".to_owned(),
-            ));
-        }
-        Self::copy_snapshot(&conn, destination)
     }
 
     fn copy_snapshot(conn: &Connection, destination: &Path) -> Result<()> {
@@ -596,8 +604,13 @@ impl Workspace {
     /// Creates a Task (its cross-object effects, tags for instance, commit
     /// atomically with the row).
     pub fn create_task(&mut self, new: &NewTask) -> Result<TaskAggregate> {
+        validate_date(new.scheduled_date)?;
+        validate_date(new.due_date)?;
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        if let Some(project_id) = new.project_id {
+            require_active_project(&tx, project_id)?;
+        }
         tx.execute(
             "INSERT INTO tasks (title, status, priority, project_id, milestone_id, \
                                 scheduled_date, scheduled_time, due_date, due_time, \
@@ -655,6 +668,8 @@ impl Workspace {
     /// Applies a partial edit. `Some(Some(v))` sets a field, `Some(None)`
     /// clears it, `None` leaves it untouched.
     pub fn update_task(&mut self, id: i64, patch: &TaskPatch) -> Result<Task> {
+        validate_date(patch.scheduled_date.flatten())?;
+        validate_date(patch.due_date.flatten())?;
         let mut sets: Vec<&str> = Vec::new();
         let mut values: Vec<Option<String>> = Vec::new();
         if let Some(title) = &patch.title {
@@ -719,7 +734,15 @@ impl Workspace {
         let id_param: &dyn rusqlite::ToSql = &id;
         refs.push(id_param);
         let sql = format!("UPDATE tasks SET {} WHERE id = ?", sets.join(", "));
-        let changed = self.conn.execute(&sql, &refs[..])?;
+        let changed = if let Some(project_id) = patch.project_id.flatten() {
+            let tx = self.conn.transaction()?;
+            require_active_project(&tx, project_id)?;
+            let changed = tx.execute(&sql, &refs[..])?;
+            tx.commit()?;
+            changed
+        } else {
+            self.conn.execute(&sql, &refs[..])?
+        };
         if changed == 0 {
             return Err(WorkspaceError::NotFound(format!("task {id}")));
         }
@@ -745,24 +768,27 @@ impl Workspace {
     /// How many tasks Carryover would move today (the badge on its
     /// button).
     pub fn carryover_count(&self) -> Result<usize> {
-        let today = self.today().to_string();
+        self.carryover_count_before(self.today())
+    }
+
+    pub(crate) fn carryover_count_before(&self, date: LocalDate) -> Result<usize> {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM tasks WHERE trashed_at IS NULL AND status IN ('todo', 'doing') \
              AND scheduled_date IS NOT NULL AND scheduled_date < ?",
-            params![today],
+            params![date.to_string()],
             |row| row.get::<_, i64>(0),
         )? as usize)
     }
 
     /// IDs the Carryover action would move, oldest scheduled day first.
-    pub(crate) fn carryover_task_ids(&self) -> Result<Vec<i64>> {
+    pub(crate) fn carryover_task_ids_before(&self, date: LocalDate) -> Result<Vec<i64>> {
         let mut stmt = self.conn.prepare(
             "SELECT id FROM tasks WHERE trashed_at IS NULL AND status IN ('todo', 'doing') \
              AND scheduled_date < ? ORDER BY scheduled_date, scheduled_time IS NULL, \
              scheduled_time, sort_order, id",
         )?;
         Ok(stmt
-            .query_map(params![self.today().to_string()], |row| row.get(0))?
+            .query_map(params![date.to_string()], |row| row.get(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
@@ -816,14 +842,17 @@ impl Workspace {
     /// Every non-trashed, non-cancelled Task scheduled strictly after
     /// today, in upcoming order (the Upcoming view's list and board).
     pub fn upcoming_tasks(&self) -> Result<Vec<TaskAggregate>> {
-        let today = self.today().to_string();
+        self.upcoming_tasks_after(self.today())
+    }
+
+    pub(crate) fn upcoming_tasks_after(&self, date: LocalDate) -> Result<Vec<TaskAggregate>> {
         let mut stmt = self.conn.prepare(
             "SELECT * FROM tasks WHERE trashed_at IS NULL AND status != 'cancel' \
              AND scheduled_date IS NOT NULL AND scheduled_date > ? \
              ORDER BY scheduled_date, scheduled_time IS NULL, scheduled_time, sort_order, id",
         )?;
         let tasks = stmt
-            .query_map(params![today], task_from_row)?
+            .query_map(params![date.to_string()], task_from_row)?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         tasks
             .into_iter()
@@ -835,35 +864,28 @@ impl Workspace {
     /// (`Overdue > Today > Upcoming > Inbox > Unscheduled`, plus `Done`
     /// and `Cancelled`).
     pub fn task_groups(&self) -> Result<TaskGroups> {
+        self.task_groups_at(self.now())
+    }
+
+    pub(crate) fn task_groups_at(&self, now: LocalDateTime) -> Result<TaskGroups> {
         let mut stmt = self
             .conn
             .prepare("SELECT * FROM tasks WHERE trashed_at IS NULL ORDER BY sort_order, id")?;
         let tasks = stmt
             .query_map([], task_from_row)?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let now = self.now();
-        let today = now.date;
         let mut groups = TaskGroups::default();
         for task in tasks {
-            let overdue = task.is_overdue_at(now);
+            let group = task.placement().group_at(now);
             let aggregate = self.with_details(task)?;
-            let task = &aggregate.task;
-            if !task.status.is_active() {
-                if task.status == TaskStatus::Done {
-                    groups.done.push(aggregate);
-                } else {
-                    groups.cancelled.push(aggregate);
-                }
-            } else if overdue {
-                groups.overdue.push(aggregate);
-            } else if task.scheduled_date == Some(today) {
-                groups.today.push(aggregate);
-            } else if task.scheduled_date.is_some_and(|date| date > today) {
-                groups.upcoming.push(aggregate);
-            } else if task.is_inbox_shape() {
-                groups.inbox.push(aggregate);
-            } else {
-                groups.unscheduled.push(aggregate);
+            match group {
+                TaskGroup::Overdue => groups.overdue.push(aggregate),
+                TaskGroup::Today => groups.today.push(aggregate),
+                TaskGroup::Upcoming => groups.upcoming.push(aggregate),
+                TaskGroup::Inbox => groups.inbox.push(aggregate),
+                TaskGroup::Unscheduled => groups.unscheduled.push(aggregate),
+                TaskGroup::Done => groups.done.push(aggregate),
+                TaskGroup::Cancelled => groups.cancelled.push(aggregate),
             }
         }
         Ok(groups)
@@ -1313,9 +1335,8 @@ impl Workspace {
     }
 
     /// The flattened catalog of one book in display order (pre-order),
-    /// depths included. Trashed nodes disappear; a node whose parent is
-    /// still trashed renders at top level until its parent comes back
-    /// (its stored parent link never changes).
+    /// depths included. Trashed nodes disappear. A legacy active branch
+    /// still linked to a trashed parent renders at top level.
     pub fn catalog_outline(&self, book_id: i64) -> Result<Vec<CatalogEntry>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, book_id, parent_id, document_id, title, expanded, updated_at FROM catalog_nodes \
@@ -1401,28 +1422,59 @@ impl Workspace {
         )?)
     }
 
-    /// Permanently deletes a Catalog Node and its whole subtree — every
-    /// descendant node and their Documents (with revisions, references
-    /// and tag links) — and resets every Project bound to any node of
-    /// the subtree cleanly to unbound, never widening it to the whole
-    /// Knowledge Base (ADR-0001). One transaction; not undoable.
+    /// Permanently deletes a trashed Catalog Node and its trashed subtree.
+    /// Any legacy active branch is detached to the same Knowledge Base
+    /// root before deletion. Only Projects bound to deleted nodes are
+    /// reset to unbound (ADR-0001). One transaction; not undoable.
     pub fn delete_catalog_node_permanent(&mut self, id: i64) -> Result<()> {
         let now = self.stamp();
         let tx = self.conn.transaction()?;
-        let mut stmt = tx.prepare(
-            "WITH RECURSIVE subtree(id) AS ( \
-                SELECT id FROM catalog_nodes WHERE id = :id \
-                UNION ALL \
-                SELECT child.id FROM catalog_nodes child JOIN subtree ON child.parent_id = subtree.id \
-            ) \
-            SELECT id FROM subtree",
-        )?;
-        let ids = stmt
-            .query_map(&[(":id", &id)], |row| row.get::<_, i64>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        drop(stmt);
-        if ids.is_empty() {
-            return Err(WorkspaceError::InvalidMove(format!("no catalog node {id}")));
+        let (book_id, trashed) = tx
+            .query_row(
+                "SELECT book_id, trashed_at IS NOT NULL FROM catalog_nodes WHERE id = ?",
+                [id],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| WorkspaceError::NotFound(format!("catalog node {id}")))?;
+        if !trashed {
+            return Err(WorkspaceError::InvalidOperation(format!(
+                "catalog node {id} is not in Trash"
+            )));
+        }
+
+        // Walk only the trashed portion of the tree. Reaching an active
+        // node protects its entire branch, including any independently
+        // trashed descendants that still belong beneath it.
+        let mut ids = Vec::new();
+        let mut active_branches = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "WITH RECURSIVE subtree(id, book_id, trashed) AS ( \
+                    SELECT id, book_id, 1 FROM catalog_nodes WHERE id = ?1 \
+                    UNION \
+                    SELECT child.id, child.book_id, child.trashed_at IS NOT NULL \
+                    FROM catalog_nodes child JOIN subtree ON child.parent_id = subtree.id \
+                    WHERE subtree.trashed AND subtree.book_id = ?2 \
+                ) SELECT id, book_id, trashed FROM subtree",
+            )?;
+            let mut rows = stmt.query(params![id, book_id])?;
+            while let Some(row) = rows.next()? {
+                let node_id: i64 = row.get(0)?;
+                if row.get::<_, i64>(1)? != book_id {
+                    return Err(WorkspaceError::InvalidMove(format!(
+                        "catalog node {node_id} belongs to a different Knowledge Base"
+                    )));
+                }
+                if row.get::<_, bool>(2)? {
+                    ids.push(node_id);
+                } else {
+                    active_branches.push(node_id);
+                }
+            }
+        }
+        for node_id in active_branches {
+            detach_catalog_branch(&tx, node_id, &now)?;
         }
         let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         // The subtree's documents go with it (their ids are collected
@@ -1442,14 +1494,17 @@ impl Workspace {
                 )?;
             }
         }
-        // Projects bound to any node of the subtree reset to unbound.
-        for node_id in &ids {
-            tx.execute(
+        // Projects bound to deleted nodes reset to unbound.
+        tx.execute(
+            &format!(
                 "UPDATE projects SET linked_book_id = NULL, linked_group_node_id = NULL, updated_at = ? \
-                 WHERE linked_group_node_id = ?",
-                params![now, node_id],
-            )?;
-        }
+                 WHERE linked_group_node_id IN ({placeholders})"
+            ),
+            rusqlite::params_from_iter(
+                std::iter::once(&now as &dyn rusqlite::ToSql)
+                    .chain(ids.iter().map(|id| id as &dyn rusqlite::ToSql)),
+            ),
+        )?;
         tx.execute(
             &format!("DELETE FROM catalog_nodes WHERE id IN ({placeholders})"),
             rusqlite::params_from_iter(ids.iter()),
@@ -1576,8 +1631,9 @@ impl Workspace {
         self.set_catalog_subtree_trashed(id, true)
     }
 
-    /// Restores a Catalog Node and its whole descendant subtree from
-    /// Trash, atomically.
+    /// Restores a Catalog Node and its subtree atomically. If the parent
+    /// is in Trash, only the branch root moves to the Knowledge Base root.
+    /// The Knowledge Base itself must be active.
     pub fn restore_catalog_node(&mut self, id: i64) -> Result<()> {
         self.set_catalog_subtree_trashed(id, false)
     }
@@ -1585,6 +1641,26 @@ impl Workspace {
     fn set_catalog_subtree_trashed(&mut self, id: i64, trashed: bool) -> Result<()> {
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        if !trashed {
+            let (book_id, book_trashed, parent_trashed) = tx
+                .query_row(
+                    "SELECT book.id, book.trashed_at IS NOT NULL, parent.trashed_at IS NOT NULL \
+                     FROM catalog_nodes node JOIN knowledge_bases book ON book.id = node.book_id \
+                     LEFT JOIN catalog_nodes parent ON parent.id = node.parent_id WHERE node.id = ?",
+                    [id],
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?, row.get::<_, bool>(2)?)),
+                )
+                .optional()?
+                .ok_or_else(|| WorkspaceError::NotFound(format!("catalog node {id}")))?;
+            if book_trashed {
+                return Err(WorkspaceError::InvalidOperation(format!(
+                    "restore the Knowledge Base first (id {book_id})"
+                )));
+            }
+            if parent_trashed {
+                detach_catalog_branch(&tx, id, &now)?;
+            }
+        }
         let mut stmt = tx.prepare(
             "WITH RECURSIVE subtree(id) AS ( \
                 SELECT id FROM catalog_nodes WHERE id = :id \
@@ -1682,6 +1758,49 @@ impl Workspace {
         })
     }
 
+    /// Names exactly the expected committed version, or commits an editor's
+    /// confirmed content and names it in the same transaction. The returned
+    /// Document, if any, is the commit the editor can acknowledge.
+    pub fn save_named_revision(
+        &mut self,
+        id: i64,
+        name: &str,
+        base_version: i64,
+        edit: Option<(&str, &str)>,
+    ) -> Result<Option<Document>> {
+        let now = self.stamp();
+        let tx = self.conn.transaction()?;
+        let document = edit
+            .map(|(title, body)| write_document_body(&tx, id, title, body, Some(base_version), &now))
+            .transpose()?;
+        let version = document.as_ref().map_or(base_version, |doc| doc.version);
+        let changed = tx.execute(
+            "INSERT INTO document_revisions (document_id, title, body, name, created_at) \
+             SELECT id, title, body, ?, ? FROM documents WHERE id = ? AND version = ?",
+            params![name, now, id, version],
+        )?;
+        if changed == 0 {
+            return Err(document_write_error(&tx, id, Some(version))?);
+        }
+        tx.commit()?;
+        Ok(document)
+    }
+
+    /// Records content returned by a successful Document commit.
+    /// A permanently deleted Document no longer has history to write.
+    pub(crate) fn save_automatic_revision(
+        &mut self,
+        id: i64,
+        title: &str,
+        body: &str,
+    ) -> Result<bool> {
+        Ok(self.conn.execute(
+            "INSERT INTO document_revisions (document_id, title, body, name, created_at) \
+             SELECT id, ?, ?, NULL, ? FROM documents WHERE id = ?",
+            params![title, body, self.stamp(), id],
+        )? != 0)
+    }
+
     /// Indexes a Linked Task Card or `@` mention inside a Document.
     #[allow(clippy::too_many_arguments)]
     pub fn add_document_reference(
@@ -1721,23 +1840,16 @@ impl Workspace {
 
     /// Loads a Document.
     pub fn document(&self, id: i64) -> Result<Option<Document>> {
+        load_document(&self.conn, id)
+    }
+
+    pub(crate) fn document_version(&self, id: i64) -> Result<Option<i64>> {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, book_id, title, body, updated_at, word_count, version \
-                 FROM documents WHERE id = ?",
+                "SELECT version FROM documents WHERE id = ?",
                 params![id],
-                |row| {
-                    Ok(Document {
-                        id: row.get(0)?,
-                        book_id: row.get(1)?,
-                        title: row.get(2)?,
-                        body: row.get(3)?,
-                        updated_at: row.get(4)?,
-                        word_count: row.get::<_, i64>(5)? as u64,
-                        version: row.get(6)?,
-                    })
-                },
+                |row| row.get(0),
             )
             .optional()?)
     }
@@ -1909,6 +2021,9 @@ impl Workspace {
         }
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        if let Some(project_id) = project_id {
+            require_active_project(&tx, project_id)?;
+        }
         tx.execute(
             "INSERT INTO tasks (title, status, priority, project_id, milestone_id, \
                                 scheduled_date, scheduled_time, due_date, due_time, \
@@ -1944,13 +2059,8 @@ impl Workspace {
             return Err(WorkspaceError::NotFound(format!("document {document_id}")));
         }
         reconcile_references(&tx, document_id, &final_body, &now)?;
-        tx.commit()?;
-
-        let document = self
-            .document(document_id)?
-            .expect("document exists after promotion");
-        let reference = self
-            .conn
+        let document = load_document(&tx, document_id)?.expect("document exists after promotion");
+        let reference = tx
             .query_row(
                 "SELECT id, document_id, ref_type, target_kind, target_id, target_label, position \
                  FROM document_references \
@@ -1962,6 +2072,7 @@ impl Workspace {
             .ok_or_else(|| {
                 WorkspaceError::InvalidPromotion(format!("reference for task {task_id} missing"))
             })?;
+        tx.commit()?;
         Ok(Promotion {
             task_id,
             document,
@@ -1983,29 +2094,10 @@ impl Workspace {
         base_version: Option<i64>,
     ) -> Result<Document> {
         let now = self.stamp();
-        let words = super::document::count_words(body) as i64;
         let tx = self.conn.transaction()?;
-        let changed = match base_version {
-            Some(base) => tx.execute(
-                "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
-                 version = version + 1 WHERE id = ? AND version = ?",
-                params![title, body, words, now, id, base],
-            )?,
-            None => tx.execute(
-                "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
-                 version = version + 1 WHERE id = ?",
-                params![title, body, words, now, id],
-            )?,
-        };
-        if changed == 0 {
-            if base_version.is_some() && document_exists(&tx, id)? {
-                return Err(WorkspaceError::StaleDocument);
-            }
-            return Err(WorkspaceError::NotFound(format!("document {id}")));
-        }
-        reconcile_references(&tx, id, body, &now)?;
+        let document = write_document_body(&tx, id, title, body, base_version, &now)?;
         tx.commit()?;
-        Ok(self.document(id)?.expect("document exists after update"))
+        Ok(document)
     }
 
     /// Every reference across the workspace pointing at
@@ -2241,8 +2333,7 @@ impl Workspace {
         Ok(projects)
     }
 
-    /// Loads one Project regardless of its Trash state (route titles and
-    /// the Trash screen need the trashed rows too).
+    /// Loads one Project regardless of its Trash state for its retained associations.
     pub fn project(&self, id: i64) -> Result<Option<Project>> {
         Ok(self
             .conn
@@ -2252,6 +2343,10 @@ impl Workspace {
                 project_from_row,
             )
             .optional()?)
+    }
+
+    pub(crate) fn active_project(&self, id: i64) -> Result<Option<Project>> {
+        active_project(&self.conn, id)
     }
 
     /// Applies a partial edit to a Project. Setting a binding to `None`
@@ -2294,13 +2389,15 @@ impl Workspace {
             let id_param: &dyn rusqlite::ToSql = &id;
             refs.push(id_param);
             let sql = format!("UPDATE projects SET {} WHERE id = ?", sets.join(", "));
-            let changed = self.conn.execute(&sql, &refs[..])?;
+            let tx = self.conn.transaction()?;
+            require_active_project(&tx, id)?;
+            let changed = tx.execute(&sql, &refs[..])?;
+            tx.commit()?;
             if changed == 0 {
                 return Err(WorkspaceError::NotFound(format!("project {id}")));
             }
         }
-        self.project(id)?
-            .ok_or_else(|| WorkspaceError::NotFound(format!("project {id}")))
+        require_active_project(&self.conn, id)
     }
 
     /// Every non-trashed Task assigned to the Project, in status order
@@ -2364,11 +2461,9 @@ impl Workspace {
     /// Binds an existing Project to a brand-new same-named Knowledge
     /// Base, atomically (ADR-0001's one-click binding).
     pub fn bind_new_book(&mut self, project_id: i64) -> Result<Project> {
-        let project = self
-            .project(project_id)?
-            .ok_or_else(|| WorkspaceError::NotFound(format!("project {project_id}")))?;
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        let project = require_active_project(&tx, project_id)?;
         tx.execute(
             "INSERT INTO knowledge_bases (name, created_at, updated_at, sort_order) \
              VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM knowledge_bases))",
@@ -2447,6 +2542,7 @@ impl Workspace {
         project_id: i64,
         title: &str,
     ) -> Result<Document> {
+        require_active_project(&self.conn, project_id)?;
         let Some(target) = self.project_document_target(project_id)? else {
             return Err(WorkspaceError::InvalidOperation(format!(
                 "project {project_id} has no Knowledge Base binding"
@@ -2471,8 +2567,11 @@ impl Workspace {
         title: &str,
         target_date: Option<LocalDate>,
     ) -> Result<Milestone> {
+        validate_date(target_date)?;
         let now = self.stamp();
-        self.conn.execute(
+        let tx = self.conn.transaction()?;
+        require_active_project(&tx, project_id)?;
+        tx.execute(
             "INSERT INTO milestones (project_id, title, target_date, created_at, updated_at) \
              VALUES (?, ?, ?, ?, ?)",
             params![
@@ -2483,13 +2582,39 @@ impl Workspace {
                 now
             ],
         )?;
-        let id = self.conn.last_insert_rowid();
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
         Ok(Milestone {
             id,
             project_id,
             title: title.to_owned(),
             target_date,
         })
+    }
+
+    /// Edits an existing Milestone in place, preserving its Task assignments.
+    pub fn update_milestone(
+        &mut self,
+        milestone_id: i64,
+        title: &str,
+        target_date: Option<LocalDate>,
+    ) -> Result<()> {
+        validate_date(target_date)?;
+        let changed = self.conn.execute(
+            "UPDATE milestones SET title = ?, target_date = ?, updated_at = ? WHERE id = ?",
+            params![
+                title,
+                target_date.map(|date| date.to_string()),
+                self.stamp(),
+                milestone_id,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(WorkspaceError::NotFound(format!(
+                "milestone {milestone_id}"
+            )));
+        }
+        Ok(())
     }
 
     /// A Project's Milestones in display order (the Overview's list).
@@ -2687,9 +2812,32 @@ impl Workspace {
     }
 }
 
+fn active_project(conn: &Connection, id: i64) -> Result<Option<Project>> {
+    Ok(conn
+        .query_row(
+            "SELECT * FROM projects WHERE id = ? AND trashed_at IS NULL",
+            params![id],
+            project_from_row,
+        )
+        .optional()?)
+}
+
+fn require_active_project(conn: &Connection, id: i64) -> Result<Project> {
+    active_project(conn, id)?.ok_or_else(|| WorkspaceError::NotFound(format!("active project {id}")))
+}
+
+fn validate_date(date: Option<LocalDate>) -> Result<()> {
+    if let Some(date) = date
+        && !date.is_valid()
+    {
+        return Err(WorkspaceError::InvalidDateTime(date.to_string()));
+    }
+    Ok(())
+}
+
 fn opt_date(value: Option<String>) -> std::result::Result<Option<LocalDate>, rusqlite::Error> {
     value
-        .map(|text| LocalDate::parse(&text).ok_or_else(|| rusqlite::Error::InvalidQuery))
+        .map(|text| LocalDate::decode_stored(&text).ok_or(rusqlite::Error::InvalidQuery))
         .transpose()
 }
 
@@ -2709,6 +2857,46 @@ fn table_has_column(conn: &Connection, table: &str, column: &str) -> Result<bool
     Ok(columns.iter().any(|name| name == column))
 }
 
+fn write_document_body(
+    conn: &Connection,
+    id: i64,
+    title: &str,
+    body: &str,
+    base_version: Option<i64>,
+    now: &str,
+) -> Result<Document> {
+    let words = super::document::count_words(body) as i64;
+    let changed = match base_version {
+        Some(base) => conn.execute(
+            "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
+             version = version + 1 WHERE id = ? AND version = ?",
+            params![title, body, words, now, id, base],
+        )?,
+        None => conn.execute(
+            "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
+             version = version + 1 WHERE id = ?",
+            params![title, body, words, now, id],
+        )?,
+    };
+    if changed == 0 {
+        return Err(document_write_error(conn, id, base_version)?);
+    }
+    reconcile_references(conn, id, body, now)?;
+    Ok(load_document(conn, id)?.expect("document exists after update"))
+}
+
+fn document_write_error(
+    conn: &Connection,
+    id: i64,
+    base_version: Option<i64>,
+) -> Result<WorkspaceError> {
+    if base_version.is_some() && document_exists(conn, id)? {
+        Ok(WorkspaceError::StaleDocument)
+    } else {
+        Ok(WorkspaceError::NotFound(format!("document {id}")))
+    }
+}
+
 /// Whether a Document row exists (any Trash state).
 fn document_exists(conn: &Connection, document_id: i64) -> Result<bool> {
     Ok(conn
@@ -2719,6 +2907,27 @@ fn document_exists(conn: &Connection, document_id: i64) -> Result<bool> {
         )
         .optional()?
         .is_some())
+}
+
+fn load_document(conn: &Connection, id: i64) -> Result<Option<Document>> {
+    Ok(conn
+        .query_row(
+            "SELECT id, book_id, title, body, updated_at, word_count, version \
+             FROM documents WHERE id = ?",
+            params![id],
+            |row| {
+                Ok(Document {
+                    id: row.get(0)?,
+                    book_id: row.get(1)?,
+                    title: row.get(2)?,
+                    body: row.get(3)?,
+                    updated_at: row.get(4)?,
+                    word_count: row.get::<_, i64>(5)? as u64,
+                    version: row.get(6)?,
+                })
+            },
+        )
+        .optional()?)
 }
 
 fn reference_from_row(row: &Row<'_>) -> std::result::Result<DocumentReference, rusqlite::Error> {
@@ -2912,6 +3121,21 @@ fn catalog_node_from_row(row: &Row<'_>) -> std::result::Result<CatalogNode, rusq
         expanded: row.get::<_, i64>(5)? != 0,
         updated_at: row.get(6)?,
     })
+}
+
+fn detach_catalog_branch(tx: &rusqlite::Transaction<'_>, id: i64, now: &str) -> Result<()> {
+    // Keep the branch's position among the top-level rows and leave all
+    // descendants and their ordering untouched.
+    let changed = tx.execute(
+        "UPDATE catalog_nodes SET parent_id = NULL, updated_at = ? WHERE id = ?",
+        params![now, id],
+    )?;
+    if changed != 1 {
+        return Err(WorkspaceError::InvalidMove(format!(
+            "could not separate catalog branch {id}"
+        )));
+    }
+    Ok(())
 }
 
 /// The `sort_order` that puts a new sibling at the TOP of its level:

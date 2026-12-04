@@ -2028,13 +2028,9 @@ fn home_catalog(
     let create_document = move || {
         if let Some(id) = store.create_document_in(book_id, scope, "未命名文档") {
             match nav {
-                CatalogNav::Book => store.open_document(id),
-                CatalogNav::Project { .. } => store.set_project_document(Some(id)),
+                CatalogNav::Book => store.edit_new_document(id),
+                CatalogNav::Project { .. } => store.edit_new_project_document(id),
             }
-            let tab_id = store
-                .strip
-                .with_untracked(|strip| strip.tabs[strip.active].id);
-            store.request_edit(tab_id, id);
         }
     };
     view()
@@ -2219,7 +2215,10 @@ impl TrashPurge {
                 "任务无法恢复；文档中的关联任务卡片将失效。",
             ),
             Self::Note(_) => ("彻底删除小记？", "删除后无法恢复。"),
-            Self::Node(_) => ("彻底删除目录？", "该目录、下级目录及其文档将无法恢复。"),
+            Self::Node(_) => (
+                "彻底删除目录？",
+                "该目录及其仍在回收站中的下级目录和文档将无法恢复。",
+            ),
         }
     }
 
@@ -2229,7 +2228,7 @@ impl TrashPurge {
             Self::Project(id) => store.delete_project_permanent(id),
             Self::Task(id) => store.delete_task_permanent(id),
             Self::Note(id) => return store.delete_quick_note_permanent(id),
-            Self::Node(id) => store.delete_catalog_node_permanent(id),
+            Self::Node(id) => return store.delete_catalog_node_permanent(id),
         }
         true
     }
@@ -2247,6 +2246,11 @@ pub fn trash_view(store: Store) -> impl IntoElement {
     let task_rows = move || store.trashed_tasks();
     let notes = computed(move || store.trashed_quick_notes());
     let purge = signal(None::<TrashPurge>);
+    let purge_failed = signal(false);
+    let close_purge = move || {
+        purge_failed.set(false);
+        purge.set(None);
+    };
     let empty = move || {
         books().is_empty()
             && projects().is_empty()
@@ -2523,12 +2527,14 @@ pub fn trash_view(store: Store) -> impl IntoElement {
                             .child(section_heading("目录"))
                             .child(
                                 text(
-                                    "彻底删除目录会同时删除其子树与文档；绑定它的项目将解除绑定。",
+                                    "彻底删除目录只会移除仍在回收站中的子树与文档；绑定到被删除目录的项目将解除绑定。",
                                 )
                                 .text_size(px(11.0))
                                 .text_color(tokens::fg_muted()),
                             )
                             .child(dynamic(move || {
+                                let trashed_books: std::collections::HashSet<_> =
+                                    books().into_iter().map(|book| book.id).collect();
                                 view().flex_col().gap_2().children(
                                     nodes()
                                         .into_iter()
@@ -2558,16 +2564,18 @@ pub fn trash_view(store: Store) -> impl IntoElement {
                                                         .flex_1()
                                                         .number_of_lines(1),
                                                 )
-                                                .child(
-                                                    app_button(
-                                                        ButtonKind::Soft,
-                                                        "恢复",
-                                                        move || {
-                                                            store.restore_catalog_node(id);
-                                                        },
-                                                    )
-                                                    .test_id(&format!("node-restore-{id}")),
-                                                )
+                                                .child(if trashed_books.contains(&node.book_id) {
+                                                    text("请先恢复知识库")
+                                                        .text_sm()
+                                                        .text_color(tokens::fg_muted)
+                                                        .into_element()
+                                                } else {
+                                                    app_button(ButtonKind::Soft, "恢复", move || {
+                                                        store.restore_catalog_node(id);
+                                                    })
+                                                    .test_id(&format!("node-restore-{id}"))
+                                                    .into_element()
+                                                })
                                                 .child(
                                                     app_button(
                                                         ButtonKind::Danger,
@@ -2590,7 +2598,7 @@ pub fn trash_view(store: Store) -> impl IntoElement {
                         let (title, warning) = target.warning();
                         nsh_base::dialog()
                             .label(title)
-                            .on_cancel(move || purge.set(None))
+                            .on_cancel(close_purge)
                             .flex_1()
                             .p_4()
                             .items_center()
@@ -2606,6 +2614,11 @@ pub fn trash_view(store: Store) -> impl IntoElement {
                                     .bg(tokens::panel_raised)
                                     .child(section_heading(title))
                                     .child(text(warning).text_sm().text_color(tokens::fg_muted))
+                                    .child(when(purge_failed, || {
+                                        text("删除未完成。内容仍在回收站中。")
+                                            .text_sm()
+                                            .text_color(tokens::danger)
+                                    }))
                                     .child(
                                         view()
                                             .flex_row()
@@ -2614,14 +2627,16 @@ pub fn trash_view(store: Store) -> impl IntoElement {
                                             .child(app_button(
                                                 ButtonKind::Ghost,
                                                 "取消",
-                                                move || purge.set(None),
+                                                close_purge,
                                             ))
                                             .child(app_button(
                                                 ButtonKind::Danger,
                                                 "确认删除",
                                                 move || {
                                                     if target.confirm(store) {
-                                                        purge.set(None);
+                                                        close_purge();
+                                                    } else {
+                                                        purge_failed.set(true);
                                                     }
                                                 },
                                             )),

@@ -64,7 +64,7 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                 .child(
                     text(move || {
                         let date = day.get();
-                        if date == store.now().date {
+                        if date == store.today() {
                             "今天".to_owned()
                         } else {
                             // docs/kanon.html `dt(d)`: month-long + day.
@@ -84,7 +84,7 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                 .child(date_nav(store, day, "‹", "前一天", -1))
                 .child(
                     app_button(ButtonKind::Soft, "今天", move || {
-                        store.set_selected_date(store.now().date);
+                        store.set_selected_date(store.today());
                     })
                     .test_id("goto-today"),
                 )
@@ -131,7 +131,7 @@ fn date_strip(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
 fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElement {
     let cell_date = move || day.get().add_days(offset);
     let is_selected = move || cell_date() == day.get();
-    let is_today = move || cell_date() == store.now().date;
+    let is_today = move || cell_date() == store.today();
     let label = move || {
         if is_today() {
             "今天".to_owned()
@@ -212,10 +212,11 @@ fn greeting_card(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
         (list.len(), active, high, doing)
     });
     let greeting = move || {
-        if day.get() != store.now().date {
+        let now = store.now();
+        if day.get() != now.date {
             return "当日安排".to_owned();
         }
-        match store.now().time.hour {
+        match now.time.hour {
             0..=5 => "夜深了",
             6..=10 => "早上好",
             11..=13 => "中午好",
@@ -288,7 +289,7 @@ fn carryover_strip(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
     let expanded = signal(false);
     when(
         move || {
-            day.get() == store.now().date
+            day.get() == store.today()
                 && count.get() > 0
                 && store.preference_enabled(PREF_CARRYOVER)
         },

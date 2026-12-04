@@ -22,13 +22,13 @@ Windows 安装后可在新的终端运行 `nsh --version`，确认版本为 `0.8
 
 ```sh
 nsh run                      # 在当前平台运行桌面应用
-nsh check                    # 检查 Rust crate，并对 App.test.tsx 做类型检查
-nsh test                     # 运行 Rust 测试和无头 App.test.tsx 测试
+nsh check                    # 检查 Rust crate 和 *.test.tsx 的类型
+nsh test                     # 运行 Rust 测试和无头 NSH 交互测试
 nsh test nsh.json --trace    # 查看无头运行的挂载内容与每次提交的耗时
 nsh package --target windows # 在 macOS 上改用 --target macos
 ```
 
-`nsh run` 和 `nsh package` 使用 Rust 根组件，应用无需打包 QuickJS。修改 Rust 代码后，`nsh run` 会重新构建并启动应用。要在真实平台运行 `App.test.tsx`，使用 `nsh test --target windows` 或 `nsh test --target macos`。
+`nsh run` 和 `nsh package` 使用 Rust 根组件，应用无需打包 QuickJS。修改 Rust 代码后，`nsh run` 会重新构建并启动应用。
 
 ```sh
 cargo run
@@ -56,3 +56,21 @@ Cargo 默认使用 `target/`，也支持已有的 `CARGO_TARGET_DIR` 设置。
 ```sh
 curl -fsSL https://huacnlee.github.io/cargo/install.sh | sh     # Windows：irm https://huacnlee.github.io/cargo/install.ps1 | iex
 ```
+
+## 按改动选择测试
+
+| 改动 | 从哪里开始 |
+| --- | --- |
+| 工作区规则、SQLite 读写、迁移或备份恢复 | [tests/workspace.rs](tests/workspace.rs) 通过公开的 `Workspace` 接口操作隔离的 SQLite 文件。 |
+| 工作台上的操作和反馈 | [tests/app.rs](tests/app.rs) 使用 `nsh_testing::Headless` 驱动真实的 Rust `App`，通过控件名称、角色或测试 ID 检查可见内容、导航和保留的输入。按功能也可查 [计划](tests/planning_controls.rs)、[知识库](tests/knowledge_controls.rs)、[收藏与小记](tests/collections_controls.rs)、[搜索](tests/palette_search.rs)和[时钟刷新](tests/live_clock.rs)的测试。 |
+| 跨模块状态与重启后的持久化 | [tests/acceptance.rs](tests/acceptance.rs) 的项目 → 文档 → 任务旅程将清单项转为任务，在「今天」完成后，用同一临时 SQLite 文件重启 `App`，核对「今天」、文档的关联任务卡片和项目任务列表。 |
+| NSH 交互与原生桌面 | [App.test.tsx](App.test.tsx) 通过 `nsh/test` 驱动 Rust 根组件，覆盖任务、标签页和工作台等交互。[EditorComposition.test.tsx](EditorComposition.test.tsx) 覆盖文档输入法确认和返回编辑器后的焦点，[CI 的 macOS 步骤](.github/workflows/ci.yml)在原生窗口中运行它。 |
+
+从仓库根目录运行以下示例。第一条检查非法日期是否被拒绝、原有值是否保留，第二条运行完整的重启旅程。每条应显示 `running 1 test`，并列出对应的测试名及结果。`rustup run stable cargo` 直接使用稳定版工具链的 Cargo，`--target-dir` 把产物放在当前 worktree 内。
+
+```sh
+rustup run stable cargo test --target-dir target/contributor-map --test workspace workspace_rejects_impossible_dates_without_committing_other_changes -- --exact
+rustup run stable cargo test --target-dir target/contributor-map --test acceptance project_to_document_to_task_journey_survives_restart -- --exact
+```
+
+无头测试可以确认操作后的可见文本、导航、输入和重开工作区后读到的内容。涉及原生输入法组合、系统退出或真实键盘焦点时，在 Windows 和 macOS 的窗口中分别验证。检查窗口外观时，实看浅色和深色。使用 `nsh test --target windows` 或 `nsh test --target macos` 运行对应平台的 TSX 交互测试，可在 `--target` 前指定测试文件。手动观察用 `nsh run`。每次桌面测试前先将 `KANON_WORKSPACE_PATH` 指向临时目录中的新 SQLite 文件，避免写入日常工作区。

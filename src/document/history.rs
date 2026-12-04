@@ -6,7 +6,9 @@
 use nsh_core::prelude::*;
 
 use crate::shell::Store;
-use crate::ui::controls::{ButtonKind, app_button, app_button_with, panel_icon_button};
+use crate::ui::controls::{
+    ButtonKind, app_button, app_button_with, field_error, input_field, panel_icon_button,
+};
 use crate::ui::theme as tokens;
 
 /// The header toggle of the docked history panel.
@@ -19,15 +21,16 @@ pub fn history_button(open: Signal<bool>) -> impl IntoElement {
 /// The panel itself, docked at the document column's right edge.
 pub fn history_panel(
     store: Store,
+    tab_id: u64,
     document_id: i64,
     can_restore: bool,
     open: Signal<bool>,
+    shown_version: impl Fn() -> Option<i64> + Copy + 'static,
 ) -> impl IntoElement {
     let revisions = computed(move || {
         store.bump.get();
         store.document_revisions(document_id)
     });
-    let name = signal(String::new());
     when(
         move || open.get(),
         move || {
@@ -40,7 +43,7 @@ pub fn history_panel(
                 .border_1()
                 .border_color(tokens::border_subtle())
                 .child(panel_header(open))
-                .child(save_named_row(store, document_id, name))
+                .child(save_named_row(store, tab_id, document_id, shown_version))
                 .child(revision_list(store, can_restore, revisions))
         },
     )
@@ -66,37 +69,51 @@ fn panel_header(open: Signal<bool>) -> impl IntoElement {
         }))
 }
 
-fn save_named_row(store: Store, document_id: i64, name: Signal<String>) -> impl IntoElement {
+fn save_named_row(
+    store: Store,
+    tab_id: u64,
+    document_id: i64,
+    shown_version: impl Fn() -> Option<i64> + Copy + 'static,
+) -> impl IntoElement {
+    let form = computed(move || store.named_revision_form(tab_id, document_id));
     view()
-        .flex_row()
-        .items_center()
+        .flex_col()
         .gap_2()
         .p_3()
         .border_b_1()
         .border_color(tokens::border_subtle())
         .child(
-            nsh_base::input()
-                .placeholder("命名当前版本，如「评审版」")
-                .value(move || name.get())
-                .on_change(move |text: &str| name.set(text.to_owned()))
-                .placeholder_color(move || color(nsh_base::theme().muted_foreground))
-                .h(px(30.0))
-                .px_3()
-                .text_size(px(12.0))
-                .rounded(move || nsh_base::theme().radius)
-                .bg(tokens::control_bg())
-                .flex_1()
-                .min_w(px(0.0)),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    input_field(
+                        "命名当前版本，如「评审版」",
+                        move || form.with(|form| form.name.clone()),
+                        move |name| store.set_named_revision_name(document_id, name),
+                    )
+                    .label("版本名称")
+                    .disabled(move || form.with(|form| form.pending)),
+                )
+                .child(
+                    app_button(ButtonKind::Positive, "保存版本", move || {
+                        store.save_named_version(tab_id, document_id, shown_version());
+                    })
+                    .disabled(move || form.with(|form| form.name.trim().is_empty()))
+                    .flex_none(),
+                ),
         )
-        .child(
-            app_button(ButtonKind::Positive, "保存版本", move || {
-                let trimmed = name.get_untracked();
-                if store.save_named_version(document_id, &trimmed) {
-                    name.set(String::new());
-                }
-            })
-            .flex_none(),
-        )
+        .child(field_error(move || form.with(|form| form.notice)))
+        .child(when(
+            move || form.with(|form| form.cancellable),
+            move || {
+                app_button(ButtonKind::Ghost, "取消本次命名", move || {
+                    store.cancel_named_revision(tab_id, document_id);
+                })
+                .self_start()
+            },
+        ))
 }
 
 fn revision_list(

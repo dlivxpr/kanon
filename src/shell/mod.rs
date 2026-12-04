@@ -27,6 +27,7 @@ use tabs::Route;
 
 /// Builds the workbench. The root component provides the store.
 pub fn workbench(store: Store) -> View {
+    crate::desktop::check_before_quit(move |answer| store.save_editors_before_quit(answer));
     let accent = computed(move || store.preference(appearance::PREF_ACCENT));
     effect(move || {
         accent.with(|key| {
@@ -51,6 +52,7 @@ pub fn workbench(store: Store) -> View {
             })
         });
     });
+    store.watch_clock();
     reminders::watch(store);
     let search_open = signal(false);
     let create_open = signal(None);
@@ -234,7 +236,12 @@ fn main_panel(store: Store, create_open: Signal<Option<create::Create>>) -> impl
     let current = computed(move || {
         let strip = store.strip.get();
         let tab = &strip.tabs[strip.active];
-        (tab.id, tab.current.clone())
+        let route = if store.project_route_eligible(&tab.current) {
+            tab.current.clone()
+        } else {
+            Route::Tasks
+        };
+        (tab.id, route)
     });
     crate::ui::controls::panel().child(dynamic(move || {
         let (tab_id, route) = current.get();
