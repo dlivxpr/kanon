@@ -11,7 +11,7 @@ use nsh_core::EllipsizeMode;
 use nsh_core::prelude::*;
 
 use crate::domain::{
-    NoteLine, NoteSegment, NotesLayout, QuickNoteRow, parse_note_content, parse_tag_names,
+    NoteLine, NoteSegment, NotesLayout, QuickNoteRow, note_preview, parse_note_content, parse_tag_names,
 };
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
@@ -702,20 +702,6 @@ pub(super) fn quick_capture_box(store: Store) -> impl IntoElement {
                     .test_id("quick-capture-note"),
                 ),
         )
-}
-
-pub(super) fn note_preview(content: &str, limit: usize) -> String {
-    let first = content
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or("");
-    let mut chars = first.chars();
-    let mut preview: String = chars.by_ref().take(limit).collect();
-    if chars.next().is_some() {
-        preview.push('…');
-    }
-    preview
 }
 
 /// The right context panel's 最近小记 rows: the latest fragments, each

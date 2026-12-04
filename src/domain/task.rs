@@ -183,29 +183,79 @@ pub struct TaskAggregate {
     pub project: Option<ProjectRef>,
 }
 
+/// Fields needed to classify a Task without loading its content or relationships.
+pub(super) struct TaskPlacement {
+    pub status: TaskStatus,
+    pub project_id: Option<i64>,
+    pub scheduled_date: Option<LocalDate>,
+    pub due_date: Option<LocalDate>,
+    pub due_time: Option<LocalTime>,
+}
+
+/// Declaration order is the workbench's group order.
+pub(super) enum TaskGroup {
+    Overdue,
+    Today,
+    Upcoming,
+    Inbox,
+    Unscheduled,
+    Done,
+    Cancelled,
+}
+
+impl TaskPlacement {
+    pub fn group_at(&self, now: LocalDateTime) -> TaskGroup {
+        match self.status {
+            TaskStatus::Done => TaskGroup::Done,
+            TaskStatus::Cancelled => TaskGroup::Cancelled,
+            _ if self.is_overdue_at(now) => TaskGroup::Overdue,
+            _ if self.scheduled_date == Some(now.date) => TaskGroup::Today,
+            _ if self.scheduled_date.is_some_and(|date| date > now.date) => TaskGroup::Upcoming,
+            _ if self.is_inbox_shape() => TaskGroup::Inbox,
+            _ => TaskGroup::Unscheduled,
+        }
+    }
+
+    fn is_overdue_at(&self, now: LocalDateTime) -> bool {
+        self.status.is_active()
+            && match (self.due_date, self.due_time) {
+                (Some(date), Some(time)) => now > LocalDateTime::new(date, time),
+                (Some(date), None) => now.date > date,
+                _ => false,
+            }
+    }
+
+    fn is_inbox_shape(&self) -> bool {
+        self.status.is_active()
+            && self.project_id.is_none()
+            && self.scheduled_date.is_none()
+            && self.due_date.is_none()
+    }
+}
+
 impl Task {
+    pub(super) fn placement(&self) -> TaskPlacement {
+        TaskPlacement {
+            status: self.status,
+            project_id: self.project_id,
+            scheduled_date: self.scheduled_date,
+            due_date: self.due_date,
+            due_time: self.due_time,
+        }
+    }
+
     /// The overdue predicate (spec): an active task is overdue when its Due
     /// Date has passed in floating local time — a date-only Due Date is
     /// overdue from the next local midnight, a timed one from that local
     /// time.
     pub fn is_overdue_at(&self, now: LocalDateTime) -> bool {
-        if !self.status.is_active() {
-            return false;
-        }
-        match (self.due_date, self.due_time) {
-            (Some(date), Some(time)) => now > LocalDateTime::new(date, time),
-            (Some(date), None) => now.date > date,
-            _ => false,
-        }
+        self.placement().is_overdue_at(now)
     }
 
     /// The Inbox predicate (spec): an active, non-deleted task with no
     /// Project, no Scheduled Date and no Due Date.
     pub fn is_inbox_shape(&self) -> bool {
-        self.status.is_active()
-            && self.project_id.is_none()
-            && self.scheduled_date.is_none()
-            && self.due_date.is_none()
+        self.placement().is_inbox_shape()
     }
 
     /// Whether Carryover moves this task: still active and scheduled

@@ -15,18 +15,22 @@ use super::clock::{Clock, SystemClock};
 use super::date::{LocalDate, LocalDateTime, LocalTime};
 use super::schema::{APPLICATION_ID, SCHEMA, SCHEMA_VERSION};
 use super::task::{
-    NewTask, Priority, ProjectRef, Subtask, Tag, Task, TaskAggregate, TaskPatch, TaskStatus,
+    NewTask, Priority, ProjectRef, Subtask, Tag, Task, TaskAggregate, TaskGroup, TaskPatch, TaskStatus,
 };
 
 mod backup;
 mod collections;
 pub use collections::*;
+mod palette_search;
 mod quick_notes;
 pub use quick_notes::*;
 mod identity;
 use identity::{WorkspaceFormat, classify_workspace};
 mod status;
 pub use status::*;
+
+#[cfg(test)]
+mod palette_search_counts;
 
 /// What can go wrong inside the domain.
 #[derive(Debug)]
@@ -484,6 +488,7 @@ impl Workspace {
         conn.pragma_update(None, "trusted_schema", false)?;
         conn.pragma_update(None, "foreign_keys", true)?;
         Self::migrate(&mut conn)?;
+        palette_search::register_functions(&conn)?;
         Ok(Self { conn, clock })
     }
 
@@ -858,28 +863,18 @@ impl Workspace {
         let tasks = stmt
             .query_map([], task_from_row)?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let today = now.date;
         let mut groups = TaskGroups::default();
         for task in tasks {
-            let overdue = task.is_overdue_at(now);
+            let group = task.placement().group_at(now);
             let aggregate = self.with_details(task)?;
-            let task = &aggregate.task;
-            if !task.status.is_active() {
-                if task.status == TaskStatus::Done {
-                    groups.done.push(aggregate);
-                } else {
-                    groups.cancelled.push(aggregate);
-                }
-            } else if overdue {
-                groups.overdue.push(aggregate);
-            } else if task.scheduled_date == Some(today) {
-                groups.today.push(aggregate);
-            } else if task.scheduled_date.is_some_and(|date| date > today) {
-                groups.upcoming.push(aggregate);
-            } else if task.is_inbox_shape() {
-                groups.inbox.push(aggregate);
-            } else {
-                groups.unscheduled.push(aggregate);
+            match group {
+                TaskGroup::Overdue => groups.overdue.push(aggregate),
+                TaskGroup::Today => groups.today.push(aggregate),
+                TaskGroup::Upcoming => groups.upcoming.push(aggregate),
+                TaskGroup::Inbox => groups.inbox.push(aggregate),
+                TaskGroup::Unscheduled => groups.unscheduled.push(aggregate),
+                TaskGroup::Done => groups.done.push(aggregate),
+                TaskGroup::Cancelled => groups.cancelled.push(aggregate),
             }
         }
         Ok(groups)
