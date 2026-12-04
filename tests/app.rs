@@ -716,6 +716,7 @@ fn trash_and_restore_a_knowledge_base() -> Result<(), String> {
     let path = temp_db("kb-trash-ui");
     let mut app = start_sized(&path, "2026-11-20 09:00", 1440.0);
     create_book(&mut app, "临时库")?;
+    create_top_document(&mut app, "库内文档")?;
 
     // Trash it from the shelf.
     app.press("id:nav-知识库")?;
@@ -731,8 +732,11 @@ fn trash_and_restore_a_knowledge_base() -> Result<(), String> {
     // Restore it from the Trash screen.
     app.press("id:nav-回收站")?;
     app.wait_for("临时库")?;
+    app.wait_for("库内文档")?;
+    app.wait_for("请先恢复知识库")?;
     app.press("恢复 >> nth=0")?;
     app.wait_for_gone("恢复", Duration::from_secs(2))?;
+    app.wait_for_gone("请先恢复知识库", Duration::from_secs(2))?;
     app.press("id:nav-知识库")?;
     app.wait_for("打开知识库 临时库")?;
 

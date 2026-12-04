@@ -193,3 +193,104 @@ fn project_to_document_to_task_journey_survives_restart() -> Result<(), String> 
     let _ = std::fs::remove_file(path);
     Ok(())
 }
+
+#[test]
+fn restored_catalog_branch_survives_ancestor_purge_and_restart() -> Result<(), String> {
+    let path = temp_db("catalog-branch");
+    let (book_id, ancestor_id, branch_id, project_id, first_id, second_id, revision, discarded_id) =
+        seed(&path, "2026-11-20 09:00", |ws| {
+            let book = ws.create_knowledge_base("设计手册").unwrap();
+            let ancestor = ws.create_catalog_node(book.id, None, "旧版目录").unwrap();
+            let branch = ws
+                .create_catalog_node(book.id, Some(ancestor.id), "保留分组")
+                .unwrap();
+            let discarded = ws
+                .create_document(book.id, Some(ancestor.id), "废弃附录")
+                .unwrap();
+            let second = ws
+                .create_document(book.id, Some(branch.id), "实施步骤")
+                .unwrap();
+            ws.save_document(second.id, "实施步骤", "先确认现场条件")
+                .unwrap();
+            let first = ws
+                .create_document(book.id, Some(branch.id), "设计说明")
+                .unwrap();
+            ws.save_document(first.id, "设计说明", "初稿的设计要求")
+                .unwrap();
+            let revision = ws.save_document_revision(first.id, Some("评审稿")).unwrap();
+            ws.save_document(first.id, "设计说明", "定稿的设计要求")
+                .unwrap();
+            let project = ws
+                .create_project("改建设计", "#547093", "📌", Some(book.id), Some(branch.id))
+                .unwrap();
+            ws.trash_catalog_node(ancestor.id).unwrap();
+            (
+                book.id,
+                ancestor.id,
+                branch.id,
+                project.id,
+                first.id,
+                second.id,
+                revision,
+                discarded.id,
+            )
+        });
+
+    let mut app = start_sized(&path, "2026-11-20 09:15", 1440.0);
+    open_project(&mut app)?;
+    app.press("关联文档")?;
+    app.wait_for("关联目录「保留分组」在回收站中")?;
+    app.press("id:project-restore-node")?;
+    app.wait_for("id:catalog-tree >> text:设计说明")?;
+    seed(&path, "2026-11-20 09:15", |ws| {
+        assert_eq!(ws.catalog_node(branch_id).unwrap().unwrap().parent_id, None);
+        assert!(ws.catalog_node_is_trashed(ancestor_id).unwrap());
+    });
+    app.press("id:nav-回收站")?;
+    app.wait_for("旧版目录")?;
+    app.press(&format!("id:node-delete-{ancestor_id}"))?;
+    app.wait_for("彻底删除目录？")?;
+    app.press("确认删除")?;
+    app.wait_for("回收站是空的")?;
+    drop(app);
+
+    let mut app = start_sized(&path, "2026-11-20 09:30", 1440.0);
+    open_project(&mut app)?;
+    app.wait_for("📚 设计手册 / 保留分组")?;
+    open_linked_document(&mut app, "设计说明")?;
+    app.wait_for("定稿的设计要求")?;
+    app.press("id:catalog-tree >> text:实施步骤")?;
+    app.wait_for("先确认现场条件")?;
+
+    seed(&path, "2026-11-20 09:30", |ws| {
+        let target = ws.project_document_target(project_id).unwrap().unwrap();
+        assert_eq!(
+            (target.book_id, target.group_node_id),
+            (book_id, Some(branch_id))
+        );
+        let outline = ws.catalog_outline(book_id).unwrap();
+        assert_eq!(
+            outline
+                .iter()
+                .map(|entry| (entry.node.document_id, entry.depth))
+                .collect::<Vec<_>>(),
+            [(None, 0), (Some(first_id), 1), (Some(second_id), 1)]
+        );
+        assert_eq!(
+            (outline[0].node.id, outline[0].node.parent_id),
+            (branch_id, None)
+        );
+        assert_eq!(ws.document_revision(revision.id).unwrap(), Some(revision));
+        assert!(ws.catalog_node(ancestor_id).unwrap().is_none());
+        assert!(ws.document(discarded_id).unwrap().is_none());
+    });
+
+    app.press("id:catalog-tree >> text:设计说明")?;
+    app.wait_for("定稿的设计要求")?;
+    app.press("本地历史版本")?;
+    app.wait_for("评审稿")?;
+    app.press("恢复 评审稿")?;
+    app.wait_for("初稿的设计要求")?;
+    drop(app);
+    std::fs::remove_file(path).map_err(|err| err.to_string())
+}

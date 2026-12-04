@@ -913,10 +913,9 @@ impl Store {
     }
 
     /// Permanently deletes a trashed Catalog Node subtree (not undoable).
-    /// Projects bound to any node of the subtree reset to unbound
-    /// (ADR-0001); document tabs showing the removed documents fall back
-    /// to their book home.
-    pub fn delete_catalog_node_permanent(&self, id: i64) {
+    /// Projects bound to deleted nodes reset to unbound (ADR-0001);
+    /// document tabs showing the removed documents fall back to their book home.
+    pub fn delete_catalog_node_permanent(&self, id: i64) -> bool {
         // Document tabs showing a removed document fall back to the
         // subtree's book home; the book id must be read before the delete.
         let book_id = self
@@ -938,7 +937,7 @@ impl Store {
             .with(|ws| ws.delete_catalog_node_permanent(id))
         {
             log::warn!("delete catalog node {id} failed: {err}");
-            return;
+            return false;
         }
         let fallback = |doc_id: i64| {
             self.workspace
@@ -959,6 +958,7 @@ impl Store {
             }
         });
         self.bump();
+        true
     }
 
     // ------------------------------------------------------------------

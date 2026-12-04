@@ -1643,6 +1643,163 @@ fn catalog_trash_and_restore_moves_the_whole_subtree() {
 }
 
 #[test]
+fn catalog_restore_requires_an_active_book_and_keeps_an_active_parent() {
+    let (mut ws, path, _clock) = workspace_at("catalog-restore-book", "2026-11-20 09:00");
+    let book = ws.create_knowledge_base("手册").unwrap();
+    let parent = ws.create_catalog_node(book.id, None, "第一章").unwrap();
+    let child = ws
+        .create_document(book.id, Some(parent.id), "章节文档")
+        .unwrap();
+    let node = ws.catalog_node_of_document(child.id).unwrap().unwrap();
+    ws.trash_knowledge_base(book.id).unwrap();
+
+    assert!(matches!(
+        ws.restore_catalog_node(node.id),
+        Err(WorkspaceError::InvalidOperation(message)) if message.contains("restore the Knowledge Base first")
+    ));
+    assert!(ws.catalog_node_is_trashed(node.id).unwrap());
+    assert!(ws.catalog_outline(book.id).unwrap().is_empty());
+    assert_eq!(ws.book_stats(book.id).unwrap().documents, 0);
+
+    ws.restore_knowledge_base(book.id).unwrap();
+    ws.trash_catalog_node(node.id).unwrap();
+    ws.restore_catalog_node(node.id).unwrap();
+    let outline = ws.catalog_outline(book.id).unwrap();
+    assert_eq!(
+        (outline[1].node.parent_id, outline[1].depth),
+        (Some(parent.id), 1)
+    );
+    assert_eq!(outline[1].node.document_id, Some(child.id));
+    drop(ws);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn catalog_purge_separates_legacy_active_branches_or_rolls_back() {
+    let (mut ws, path, clock) = workspace_at("legacy-catalog-purge", "2026-11-20 09:00");
+    let book = ws.create_knowledge_base("旧工作区").unwrap();
+    let ancestor = ws.create_catalog_node(book.id, None, "旧版").unwrap();
+    let middle = ws
+        .create_catalog_node(book.id, Some(ancestor.id), "待删除")
+        .unwrap();
+    let branch = ws
+        .create_catalog_node(book.id, Some(middle.id), "恢复分组")
+        .unwrap();
+    let sibling = ws
+        .create_catalog_node(book.id, Some(ancestor.id), "另一恢复分组")
+        .unwrap();
+    let doc = ws
+        .create_document(book.id, Some(branch.id), "保留文档")
+        .unwrap();
+    let doc_node = ws.catalog_node_of_document(doc.id).unwrap().unwrap();
+    let hidden = ws
+        .create_document(book.id, Some(branch.id), "暂不恢复")
+        .unwrap();
+    let hidden_node = ws.catalog_node_of_document(hidden.id).unwrap().unwrap();
+    ws.save_document(doc.id, "保留文档", "重要正文").unwrap();
+    let revision = ws.save_document_revision(doc.id, Some("审阅存档")).unwrap();
+    let kept_project = ws
+        .create_project("保留项目", "#547093", "📌", Some(book.id), Some(branch.id))
+        .unwrap();
+    let former_project = ws
+        .create_project("原项目", "#547093", "📌", Some(book.id), Some(middle.id))
+        .unwrap();
+    ws.trash_catalog_node(ancestor.id).unwrap();
+    drop(ws);
+
+    // Older releases cleared the branch's Trash flags without updating its parent link.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute(
+        "UPDATE catalog_nodes SET trashed_at = NULL WHERE id IN (?1, ?2, ?3)",
+        [branch.id, sibling.id, doc_node.id],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE documents SET trashed_at = NULL WHERE id = ?",
+        [doc.id],
+    )
+    .unwrap();
+    // Let one branch detach, then prevent the second detach in either order.
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER refuse_separation BEFORE UPDATE OF parent_id ON catalog_nodes \
+         WHEN OLD.id IN ({branch}, {sibling}) AND EXISTS ( \
+             SELECT 1 FROM catalog_nodes WHERE id IN ({branch}, {sibling}) AND parent_id IS NULL \
+         ) BEGIN SELECT RAISE(IGNORE); END;",
+        branch = branch.id,
+        sibling = sibling.id,
+    ))
+    .unwrap();
+    drop(conn);
+
+    let mut ws = Workspace::open(&path, clock.clone()).unwrap();
+    assert!(ws.delete_catalog_node_permanent(ancestor.id).is_err());
+    assert!(ws.catalog_node_is_trashed(ancestor.id).unwrap());
+    assert_eq!(
+        ws.catalog_node(branch.id).unwrap().unwrap().parent_id,
+        Some(middle.id)
+    );
+    assert_eq!(
+        ws.catalog_node(sibling.id).unwrap().unwrap().parent_id,
+        Some(ancestor.id)
+    );
+    assert_eq!(
+        ws.project_document_target(former_project.id)
+            .unwrap()
+            .unwrap()
+            .group_node_id,
+        Some(middle.id)
+    );
+    assert_eq!(
+        ws.document_revision(revision.id).unwrap().as_ref(),
+        Some(&revision)
+    );
+    drop(ws);
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("DROP TRIGGER refuse_separation")
+        .unwrap();
+    drop(conn);
+    let mut ws = Workspace::open(&path, clock.clone()).unwrap();
+    ws.delete_catalog_node_permanent(ancestor.id).unwrap();
+    drop(ws);
+
+    let ws = Workspace::open(&path, clock).unwrap();
+    assert!(ws.catalog_node(ancestor.id).unwrap().is_none());
+    assert!(ws.catalog_node(middle.id).unwrap().is_none());
+    assert!(
+        ws.project_document_target(former_project.id)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(ws.catalog_node(branch.id).unwrap().unwrap().parent_id, None);
+    assert_eq!(
+        ws.catalog_node(sibling.id).unwrap().unwrap().parent_id,
+        None
+    );
+    assert_eq!(
+        ws.catalog_node(doc_node.id).unwrap().unwrap().parent_id,
+        Some(branch.id)
+    );
+    assert_eq!(ws.document(doc.id).unwrap().unwrap().body, "重要正文");
+    assert_eq!(ws.document_revision(revision.id).unwrap(), Some(revision));
+    assert_eq!(
+        ws.project_document_target(kept_project.id)
+            .unwrap()
+            .unwrap()
+            .group_node_id,
+        Some(branch.id)
+    );
+    assert_eq!(ws.project_document_count(kept_project.id).unwrap(), 1);
+    assert!(ws.catalog_node_is_trashed(hidden_node.id).unwrap());
+    assert_eq!(
+        ws.catalog_node(hidden_node.id).unwrap().unwrap().parent_id,
+        Some(branch.id)
+    );
+    drop(ws);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn knowledge_base_trash_restore_and_permanent_delete_unbinds_projects() {
     let (mut ws, path, _clock) = workspace_at("kb-book-trash", "2026-11-20 09:00");
     let book = ws.create_knowledge_base("整本回收").expect("book");
