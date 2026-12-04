@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use nsh_core::prelude::*;
 
-use domain::{Clock, FixedClock, LocalDateTime, SystemClock, Workspace, WorkspaceError};
+use domain::{Clock, FixedClock, LocalDateTime, Workspace, WorkspaceError};
 
 /// How the root learns where its workspace lives and what time it is.
 ///
@@ -84,14 +84,7 @@ fn workbench(props: &AppProps) -> View {
                 ));
             }
         },
-        None => {
-            let clock = nsh_core::time::current();
-            if clock.is_manual() {
-                Arc::new(HostClock(clock))
-            } else {
-                Arc::new(SystemClock)
-            }
-        }
+        None => desktop::workspace_clock(),
     };
     let path = props
         .workspace_path
@@ -119,20 +112,6 @@ fn workbench(props: &AppProps) -> View {
             "此工作区需要更新版本的 Kanon（文件格式 {version}）。请更新 Kanon 后重试。"
         )),
         Err(err) => error_panel(&format!("Kanon: cannot open the workspace: {err}")),
-    }
-}
-
-/// A manual host's wall time represents floating local time, independent of the test machine's zone.
-struct HostClock(nsh_core::time::Clock);
-
-impl Clock for HostClock {
-    fn now(&self) -> LocalDateTime {
-        let seconds = self.0.unix_ms().div_euclid(1_000.0) as i64;
-        let now = time::OffsetDateTime::from_unix_timestamp(seconds).expect("valid host wall time");
-        LocalDateTime::new(
-            domain::LocalDate::new(now.year(), now.month() as u8, now.day()),
-            domain::LocalTime::new(now.hour(), now.minute()),
-        )
     }
 }
 

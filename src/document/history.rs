@@ -6,7 +6,9 @@
 use nsh_core::prelude::*;
 
 use crate::shell::Store;
-use crate::ui::controls::{ButtonKind, app_button, app_button_with, input_field, panel_icon_button};
+use crate::ui::controls::{
+    ButtonKind, app_button, app_button_with, field_error, input_field, panel_icon_button,
+};
 use crate::ui::theme as tokens;
 
 /// The header toggle of the docked history panel.
@@ -102,14 +104,7 @@ fn save_named_row(
                     .flex_none(),
                 ),
         )
-        .child(when(
-            move || form.with(|form| form.notice.is_some()),
-            move || {
-                text(move || form.with(|form| form.notice.unwrap_or_default()))
-                    .text_size(tokens::text_px(12.0))
-                    .text_color(tokens::danger)
-            },
-        ))
+        .child(field_error(move || form.with(|form| form.notice)))
         .child(when(
             move || form.with(|form| form.cancellable),
             move || {

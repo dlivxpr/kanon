@@ -110,8 +110,9 @@ fn matches_columns(
     Ok(matched + usize::from(optional.is_some()) == expected.len())
 }
 
-// Identity uses the known stored columns, independent of how SQLite spells the
-// DDL. Old builds can lack later tables and the two columns added by ALTER TABLE.
+// Persisted fingerprint for v5 and earlier, with legacy exceptions above.
+// Keep it stable when adding a schema version. The unmarked-current reopen
+// test checks that production DDL has a matching fingerprint.
 const TABLE_SIGNATURES: &[(&str, &[&str])] = &[
     (
         "knowledge_bases",

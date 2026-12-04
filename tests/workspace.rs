@@ -191,6 +191,25 @@ fn workspace_open_initializes_an_unclaimed_database_and_reopens_it() {
 }
 
 #[test]
+fn workspace_open_recognizes_the_current_schema_without_its_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("unmarked-current.sqlite3");
+    let clock = at("2026-11-20 09:00");
+    let mut ws = Workspace::open(&path, clock.clone()).unwrap();
+    let book = ws.create_knowledge_base("笔记").unwrap();
+    drop(ws);
+
+    // Use the real schema with no application marker so the structural
+    // fingerprint must independently recognize every production table.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.pragma_update(None, "application_id", 0).unwrap();
+    conn.close().unwrap();
+
+    let ws = Workspace::open(&path, clock).expect("current DDL must match its fingerprint");
+    assert_eq!(ws.knowledge_base(book.id).unwrap().unwrap().name, "笔记");
+}
+
+#[test]
 fn workspace_open_rejects_an_unrelated_database_with_a_matching_version() {
     let path = temp_db("unrelated-matching-version");
     let conn = rusqlite::Connection::open(&path).unwrap();

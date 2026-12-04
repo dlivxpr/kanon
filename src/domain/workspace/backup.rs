@@ -110,22 +110,27 @@ fn verify_ownership(snapshot: &Transaction<'_>) -> Result<()> {
         |name| -> Result<bool> { Ok(table_exists.query_row([name], |row| row.get(0))?) };
     // Older tables can omit FK declarations or be absent altogether.
     // Mention targets can go away; only the referencing Document must exist.
-    for &(child, foreign_key, parent, required) in WORKSPACE_LINKS {
+    for &WorkspaceLink {
+        child,
+        foreign_key,
+        parent,
+        presence,
+    } in WORKSPACE_LINKS
+    {
         if !has_table(child)? {
             continue;
         }
-        let predicate = if has_table(parent)? {
-            let missing_parent =
-                format!("NOT EXISTS (SELECT 1 FROM {parent} WHERE id = child.{foreign_key})");
-            if required {
-                missing_parent
-            } else {
-                format!("child.{foreign_key} IS NOT NULL AND {missing_parent}")
+        let parent_exists = has_table(parent)?;
+        let predicate = match (presence, parent_exists) {
+            (LinkPresence::Required, true) => {
+                format!("NOT EXISTS (SELECT 1 FROM {parent} WHERE id = child.{foreign_key})")
             }
-        } else if required {
-            "1".to_owned()
-        } else {
-            format!("child.{foreign_key} IS NOT NULL")
+            (LinkPresence::Optional, true) => format!(
+                "child.{foreign_key} IS NOT NULL AND
+                 NOT EXISTS (SELECT 1 FROM {parent} WHERE id = child.{foreign_key})"
+            ),
+            (LinkPresence::Required, false) => "1".to_owned(),
+            (LinkPresence::Optional, false) => format!("child.{foreign_key} IS NOT NULL"),
         };
         let sql = format!("SELECT EXISTS (SELECT 1 FROM {child} AS child WHERE {predicate})");
         if snapshot.query_row(&sql, [], |row| row.get(0))? {
@@ -182,24 +187,55 @@ fn verify_link(snapshot: &Transaction<'_>, name: &str, sql: &str) -> Result<()> 
     Ok(())
 }
 
-const WORKSPACE_LINKS: &[(&str, &str, &str, bool)] = &[
-    ("documents", "book_id", "knowledge_bases", true),
-    ("catalog_nodes", "book_id", "knowledge_bases", true),
-    ("catalog_nodes", "parent_id", "catalog_nodes", false),
-    ("catalog_nodes", "document_id", "documents", false),
-    ("document_visits", "document_id", "documents", true),
-    ("document_revisions", "document_id", "documents", true),
-    ("document_references", "document_id", "documents", true),
-    ("projects", "linked_book_id", "knowledge_bases", false),
-    ("projects", "linked_group_node_id", "catalog_nodes", false),
-    ("milestones", "project_id", "projects", true),
-    ("tasks", "project_id", "projects", false),
-    ("tasks", "milestone_id", "milestones", false),
-    ("task_subtasks", "task_id", "tasks", true),
-    ("task_tags", "task_id", "tasks", true),
-    ("task_tags", "tag_id", "tags", true),
-    ("document_tags", "document_id", "documents", true),
-    ("document_tags", "tag_id", "tags", true),
-    ("quick_note_tags", "quick_note_id", "quick_notes", true),
-    ("quick_note_tags", "tag_id", "tags", true),
+#[derive(Clone, Copy)]
+enum LinkPresence {
+    Required,
+    Optional,
+}
+
+struct WorkspaceLink {
+    child: &'static str,
+    foreign_key: &'static str,
+    parent: &'static str,
+    presence: LinkPresence,
+}
+
+impl WorkspaceLink {
+    const fn new(
+        child: &'static str,
+        foreign_key: &'static str,
+        parent: &'static str,
+        presence: LinkPresence,
+    ) -> Self {
+        Self {
+            child,
+            foreign_key,
+            parent,
+            presence,
+        }
+    }
+}
+
+use LinkPresence::{Optional, Required};
+
+const WORKSPACE_LINKS: &[WorkspaceLink] = &[
+    WorkspaceLink::new("documents", "book_id", "knowledge_bases", Required),
+    WorkspaceLink::new("catalog_nodes", "book_id", "knowledge_bases", Required),
+    WorkspaceLink::new("catalog_nodes", "parent_id", "catalog_nodes", Optional),
+    WorkspaceLink::new("catalog_nodes", "document_id", "documents", Optional),
+    WorkspaceLink::new("document_visits", "document_id", "documents", Required),
+    WorkspaceLink::new("document_revisions", "document_id", "documents", Required),
+    WorkspaceLink::new("document_references", "document_id", "documents", Required),
+    WorkspaceLink::new("projects", "linked_book_id", "knowledge_bases", Optional),
+    WorkspaceLink::new("projects", "linked_group_node_id", "catalog_nodes", Optional),
+    WorkspaceLink::new("milestones", "project_id", "projects", Required),
+    WorkspaceLink::new("tasks", "project_id", "projects", Optional),
+    WorkspaceLink::new("tasks", "milestone_id", "milestones", Optional),
+    WorkspaceLink::new("task_subtasks", "task_id", "tasks", Required),
+    WorkspaceLink::new("task_tags", "task_id", "tasks", Required),
+    WorkspaceLink::new("task_tags", "tag_id", "tags", Required),
+    WorkspaceLink::new("document_tags", "document_id", "documents", Required),
+    WorkspaceLink::new("document_tags", "tag_id", "tags", Required),
+    WorkspaceLink::new("quick_note_tags", "quick_note_id", "quick_notes", Required),
+    WorkspaceLink::new("quick_note_tags", "tag_id", "tags", Required),
 ];

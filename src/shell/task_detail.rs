@@ -413,7 +413,7 @@ fn date_time_editor(
                     },
                 )),
         )
-        .child(field_error(date_error))
+        .child(field_error(move || date_error.get()))
 }
 
 /// The Project selector: assigning a Project moves the Task out of the

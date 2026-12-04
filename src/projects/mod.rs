@@ -737,7 +737,7 @@ fn milestone_form(
                 }))
                 .child(app_button(ButtonKind::Positive, save_label, submit).test_id(save_id)),
         )
-        .child(field_error(error))
+        .child(field_error(move || error.get()))
 }
 
 // ---------------------------------------------------------------------
