@@ -9,6 +9,9 @@ use nsh_core::time::{Instant, now};
 use super::{EditOutcome, Store};
 use crate::domain::{Document, Promotion, WorkspaceError};
 
+mod revision;
+use revision::NamedRevisions;
+
 const SAVE_IDLE: Duration = Duration::from_millis(600);
 const SAVE_LIMIT: Duration = Duration::from_secs(5);
 const CHECKPOINT_IDLE: Duration = Duration::from_secs(10);
@@ -121,6 +124,7 @@ struct MountedEditor {
 #[derive(Clone, Copy)]
 pub(super) struct Editors {
     drafts: Stored<Vec<Draft>>,
+    named: NamedRevisions,
     ownership_revision: Signal<u64>,
     revision: Signal<u64>,
     next_session: Stored<u64>,
@@ -133,6 +137,7 @@ impl Editors {
     pub(super) fn new() -> Self {
         Self {
             drafts: stored(Vec::new()),
+            named: NamedRevisions::new(),
             ownership_revision: signal(0),
             revision: signal(0),
             next_session: stored(0),
@@ -377,13 +382,13 @@ impl Store {
     }
 
     fn schedule_editor_writes(&self, key: EditorKey) {
+        let pending_revision = self.editors.named.pending(key);
         let store = *self;
         self.editors.with(key, |draft| {
-            let due = draft
-                .save_due_at()
-                .into_iter()
-                .chain(draft.history_due_at())
-                .min();
+            // A confirmed request must retry against its original base. The last
+            // committed body's automatic history can still write independently.
+            let save_due = (!pending_revision).then(|| draft.save_due_at()).flatten();
+            let due = save_due.into_iter().chain(draft.history_due_at()).min();
             if draft.timer.as_ref().map(|(at, _)| *at) == due {
                 return;
             }
@@ -404,8 +409,12 @@ impl Store {
     }
 
     fn write_due_editor_content(&self, key: EditorKey) {
+        let pending_revision = self.editors.named.pending(key);
         let due = self.editors.with(key, |draft| {
             draft.timer.take();
+            if pending_revision {
+                return None;
+            }
             draft
                 .save_due_at()
                 .filter(|at| *at <= now())
@@ -422,16 +431,22 @@ impl Store {
     /// Synchronously flush the latest confirmed input. Conflicts require an
     /// explicit decision and cannot be bypassed by retrying navigation.
     pub(crate) fn flush_editor(&self, key: EditorKey) -> bool {
-        let saved = self
-            .edit_token(key)
-            .is_none_or(|token| self.commit_draft(token, false));
+        let saved = self.edit_token(key).is_none_or(|token| {
+            if self.commit_named_editor_revision(token, false) == Some(false) {
+                self.focus_named_history(key);
+                return false;
+            }
+            self.commit_draft(token, false)
+        });
         self.schedule_editor_writes(key);
         saved
     }
 
     pub(crate) fn resolve_conflict(&self, token: EditToken, resolution: ConflictResolution) {
         if matches!(resolution, ConflictResolution::Overwrite) {
-            self.commit_draft(token, true);
+            if self.commit_named_editor_revision(token, true).is_none() {
+                self.commit_draft(token, true);
+            }
             self.schedule_editor_writes(token.key);
         } else if self.editors.with(token.key, |draft| {
             draft.token() == token
@@ -440,6 +455,7 @@ impl Store {
         }) == Some(true)
         {
             self.remove_editor(token.key);
+            self.cancel_named_revision(token.key.tab_id, token.key.document_id);
             self.bump();
         }
     }
@@ -685,6 +701,9 @@ impl Store {
         task_title: &str,
         project_id: Option<i64>,
     ) -> Option<Promotion> {
+        if self.editors.named.pending(key) && !self.flush_editor(key) {
+            return None;
+        }
         let result = self
             .editors
             .with(key, |draft| {

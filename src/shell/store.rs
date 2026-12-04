@@ -1526,27 +1526,6 @@ impl Store {
             .with(|ws| ws.document_revisions(id).unwrap_or_default())
     }
 
-    /// Saves the committed state as a user-named version.
-    pub fn save_named_version(&self, document_id: i64, name: &str) -> bool {
-        let name = name.trim();
-        if name.is_empty() {
-            return false;
-        }
-        match self
-            .workspace
-            .with(|ws| ws.save_document_revision(document_id, Some(name)))
-        {
-            Ok(_) => {
-                self.bump();
-                true
-            }
-            Err(err) => {
-                log::warn!("named version failed: {err}");
-                false
-            }
-        }
-    }
-
     /// A reading tab's Checklist toggle when no edit session is active:
     /// a body-only rewrite that never creates Tasks (ADR-0002).
     pub fn toggle_reading_checklist(&self, document_id: i64, new_body: &str) -> bool {
