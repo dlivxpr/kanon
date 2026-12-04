@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
-use nsh_app_kanon::AppProps;
 use nsh_app_kanon::domain::{
     FixedClock, LocalDate, LocalDateTime, LocalTime, NewTask, TaskPatch, TaskStatus, Workspace,
 };
+use nsh_app_kanon::AppProps;
 use nsh_engine::{EngineConfig, Points, Root, Size};
 use nsh_testing::Headless;
 
@@ -13,27 +13,27 @@ const NOW: &str = "2026-11-20 09:00";
 const SEARCH: &str = "label:搜索工作区";
 const RESULTS: &str = "label:搜索结果";
 
-struct Fixture(PathBuf);
+struct Fixture {
+    path: PathBuf,
+    _dir: tempfile::TempDir,
+}
 
 impl Fixture {
     fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        Self(std::env::temp_dir().join(format!(
-            "kanon-palette-{}-{nonce}.sqlite3",
-            std::process::id()
-        )))
+        let dir = tempfile::tempdir().expect("create an isolated palette test directory");
+        Self {
+            path: dir.path().join("workspace.sqlite3"),
+            _dir: dir,
+        }
     }
 
     fn workspace(&self) -> (Workspace, Arc<FixedClock>) {
         let clock = FixedClock::at(LocalDateTime::parse(NOW).unwrap());
-        (Workspace::open(&self.0, clock.clone()).unwrap(), clock)
+        (Workspace::open(&self.path, clock.clone()).unwrap(), clock)
     }
 
     fn start(&self) -> Headless {
-        let path = self.0.to_string_lossy().into_owned();
+        let path = self.path.to_string_lossy().into_owned();
         let mut app = Headless::start(EngineConfig {
             viewport: Size::new(Points(1280.0), Points(800.0)),
             ..EngineConfig::new(Root::new::<nsh_app_kanon::App>(move || AppProps {
@@ -44,12 +44,6 @@ impl Fixture {
         .unwrap();
         app.wait_for("label:全局搜索").unwrap();
         app
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
     }
 }
 
