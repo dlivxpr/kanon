@@ -1105,7 +1105,8 @@ fn board_card(
     let id = aggregate.task.id;
     let title = aggregate.task.title.clone();
     let due = aggregate.task.due_date;
-    let overdue = aggregate.task.is_overdue_at(store.now());
+    let priority = aggregate.task.priority;
+    let overdue = computed(move || aggregate.task.is_overdue_at(store.now()));
     let (done_subs, total_subs) = crate::domain::Task::subtask_progress(&aggregate.subtasks);
     // The drag: native pan values move the card with the finger (the spec's
     // 1:1 follow), the touch-down position plus the pan's translation gives
@@ -1183,7 +1184,7 @@ fn board_card(
                         text(move || due.map(|d| d.to_string()).unwrap_or_default())
                             .text_size(px(11.0))
                             .text_color(move || {
-                                if overdue {
+                                if overdue.get() {
                                     tokens::danger()
                                 } else {
                                     tokens::fg_muted()
@@ -1192,7 +1193,7 @@ fn board_card(
                     },
                 ))
                 .child(when(
-                    move || aggregate.task.priority == Priority::High,
+                    move || priority == Priority::High,
                     || {
                         text("高优先级")
                             .text_size(px(11.0))
