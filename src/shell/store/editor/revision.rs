@@ -146,6 +146,20 @@ impl Store {
     pub(crate) fn save_named_version(&self, tab_id: u64, id: i64, shown_version: Option<i64>) {
         let named = self.editors.named;
         let editor = self.editors.document(id);
+        if let Some(key) = editor
+            && key.tab_id == tab_id
+            && !named.pending(key)
+            && !self.composing(key)
+        {
+            let store = *self;
+            if !self.editor_input_ready(move || {
+                if store.editors.document(id) == Some(key) {
+                    store.save_named_version(tab_id, id, shown_version);
+                }
+            }) {
+                return;
+            }
+        }
         let submission = named.forms.with(|forms| {
             let form = forms.get_mut(&id)?;
             if form.name.trim().is_empty() {
