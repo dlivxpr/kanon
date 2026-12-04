@@ -124,7 +124,7 @@ pub(crate) fn format_item(
 pub(crate) fn insert_popover(
     field: ElementRef,
     open: Signal<bool>,
-    composing: Signal<bool>,
+    composing: Memo<bool>,
 ) -> nsh_base::PopoverElement {
     nsh_base::popover()
         .open(move || open.get())

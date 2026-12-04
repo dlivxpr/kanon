@@ -2,9 +2,7 @@
 //! reading, single-owner editing with continuous auto-save, local history,
 //! and the single-editor lock across workbench tabs.
 //!
-//! A tab is either reading a Document or editing it; the app-wide
-//! [`Store::editor_lock`] decides which chrome renders, so requesting Edit
-//! from a second tab focuses the tab that already holds the lock.
+//! The workbench owns the draft and decides which tab renders the editor.
 
 mod editing;
 mod export;
@@ -49,21 +47,16 @@ fn wide_paper(store: Store) -> bool {
 
 /// One Document tab: reading chrome or editing chrome, by lock ownership.
 pub fn document_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement {
-    let is_editor = move || {
+    let editor = computed(move || {
         store
-            .editor_lock
-            .get()
-            .iter()
-            .any(|lock| lock.tab_id == tab_id && lock.document_id == document_id)
-    };
+            .editor_for(document_id)
+            .filter(|key| key.tab_id == tab_id)
+    });
     dynamic(move || {
-        // Only the lock selects the chrome; building the content reads
-        // workspace signals (through store.document's bump) and must not
-        // re-run this region.
-        let editing = is_editor();
+        let key = editor.get();
         untracked(move || {
-            if editing {
-                editing::editing_view(store, tab_id, document_id).into_element()
+            if let Some(key) = key {
+                editing::editing_view(store, key).into_element()
             } else {
                 reading::reading_view(store, tab_id, document_id).into_element()
             }

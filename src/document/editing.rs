@@ -1,11 +1,9 @@
 //! Editing mode (docs/ui-design.md §4.4, `editing = true`): the sticky
 //! format toolbar, Markdown shortcuts, the `/` block-insertion menu, and
-//! continuous auto-save. The tab owns the single editor lock for this
-//! Document; finishing (or closing the tab) records the finish-to-read
-//! transition as a history snapshot and frees the lock.
+//! continuous auto-save. The workbench keeps the draft across mounts.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use nsh_base::rich_editor::{
     commands::{BoxCommand, chain, command, tiptap, toggle_mark},
@@ -26,9 +24,10 @@ use nsh_core::{
 };
 use serde_json::{Value, json};
 
-use crate::domain::{LocalDate, WorkspaceError, should_snapshot};
+use crate::domain::LocalDate;
 use crate::shell::Store;
-use crate::ui::controls::{ButtonKind, app_button, app_button_with, empty_state};
+use crate::shell::store::editor::{ConflictResolution, EditorKey, SaveState};
+use crate::ui::controls::{ButtonKind, app_button, app_button_with};
 use crate::ui::theme as tokens;
 use crate::ui::{
     chrome::{Icon, hint, icon},
@@ -39,36 +38,27 @@ use super::task_card::TaskCardView;
 use super::templates::TEMPLATES;
 use super::{CARD_NODE, MARKDOWN, MENTION_KEY, SLASH_KEY, build_session, doc_markdown};
 
-/// The auto-save indicator states. `Saved` shows only after a commit
-/// acknowledgement from SQLite; `Failed` keeps the draft and offers a
-/// retry (another writer committed first).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SaveState {
-    Dirty,
-    Saved,
-    Failed,
-}
-
-/// The editing chrome of one Document tab (its holder owns the lock).
-pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement {
-    let Some(document) = store.document(document_id) else {
-        return empty_state("文档不存在", "它可能已被删除；关闭此标签页即可").into_element();
-    };
-    // Leaving the view — 完成 or the tab navigating away — ends the edit
-    // session: the finish-to-read transition snapshots, then frees the
-    // single-editor lock. Switching to another tab unmounts too, but the
-    // lock belongs to the tab and must survive (route-aware release).
-    cleanup(move || store.release_editor_if_route_left(tab_id, true));
-
-    let session = build_session(
-        &document.body,
-        NodeViews::new()
-            .with(CARD_NODE, Arc::new(TaskCardView { store }))
-            .with(
-                super::kanon::MENTION_NODE,
-                Arc::new(super::mention::KanonMentionView { store }),
-            ),
-    );
+/// Mounts one editor onto its workbench-owned draft without acquiring or
+/// releasing edit ownership as a side effect of mounting or unmounting.
+pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
+    let tab_id = key.tab_id;
+    let document_id = key.document_id;
+    let (book_id, session) = store
+        .with_draft(key, |draft| {
+            (
+                draft.book_id,
+                build_session(
+                    &draft.body,
+                    NodeViews::new()
+                        .with(CARD_NODE, Arc::new(TaskCardView { store }))
+                        .with(
+                            super::kanon::MENTION_NODE,
+                            Arc::new(super::mention::KanonMentionView { store }),
+                        ),
+                ),
+            )
+        })
+        .expect("the workbench supplied a live editor key");
     let outline_session = session.clone();
     effect(move || {
         if let Some(request) = store.outline_request.get()
@@ -77,11 +67,8 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
             super::reveal_heading(&outline_session, request.ordinal);
         }
     });
-    let draft_title = signal(document.title.clone());
-    let draft_body = signal(document.body.clone());
-    let base_version = signal(document.version);
-    let save_state = signal(SaveState::Saved);
-    let composing = signal(false);
+    let save_state = computed(move || store.save_state(key));
+    let composing = computed(move || store.composing(key));
     let body_focused = signal(false);
     let history_open = signal(false);
     // The promote chooser (转为任务) and the task card picker.
@@ -95,91 +82,9 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
         promote_open.set(false);
         card_picker_open.set(true);
     };
-    // Debounce bookkeeping: the newest scheduled save wins.
-    let save_epoch = signal(0_u64);
-    // History policy bookkeeping (milliseconds since this view started).
-    let started = Instant::now();
-    let now_ms = move || started.elapsed().as_millis() as u64;
-    let last_edit_at = signal(now_ms());
-    let last_snapshot_at = signal(None::<u64>);
-    let maybe_snapshot = move || {
-        if should_snapshot(
-            last_edit_at.get_untracked(),
-            last_snapshot_at.get_untracked(),
-            now_ms(),
-            10_000,
-            60_000,
-        ) {
-            store.take_snapshot(document_id);
-            last_snapshot_at.set(Some(now_ms()));
-        }
-    };
-    let _interval = set_interval(Duration::from_secs(5), maybe_snapshot);
-
-    let try_save = move || {
-        let result = store.save_document_body(
-            document_id,
-            &draft_title.get_untracked(),
-            &draft_body.get_untracked(),
-            base_version.get_untracked(),
-        );
-        match result {
-            Ok(committed) => {
-                base_version.set(committed.version);
-                save_state.set(SaveState::Saved);
-                maybe_snapshot();
-            }
-            Err(WorkspaceError::StaleDocument) => save_state.set(SaveState::Failed),
-            Err(err) => {
-                log::warn!("auto-save failed: {err}");
-                save_state.set(SaveState::Failed);
-            }
-        }
-    };
-    let flush = move || {
-        if save_state.get_untracked() == SaveState::Dirty {
-            try_save();
-        }
-        save_state.get_untracked() == SaveState::Saved
-    };
-    crate::desktop::check_before_quit(move || !composing.get_untracked() && flush());
-    nsh_core::element::desktop::on_app_quit(move || {
-        flush();
-        std::future::ready(())
-    });
-    let schedule_save = {
-        move || {
-            save_state.set(SaveState::Dirty);
-            save_epoch.update(|epoch| *epoch += 1);
-            let epoch = save_epoch.get_untracked();
-            set_timeout(Duration::from_millis(600), move || {
-                if save_epoch.get_untracked() != epoch {
-                    return;
-                }
-                try_save();
-            });
-        }
-    };
-    let mark_edited = {
-        move || {
-            last_edit_at.set(now_ms());
-            schedule_save();
-        }
-    };
-    let on_title = {
-        move |text: &str| {
-            draft_title.set(text.to_owned());
-            mark_edited();
-        }
-    };
-
-    // 完成: flush the pending draft, then hand the lock back. A failed
-    // flush keeps the editor open so the draft survives.
+    let on_title = move |title: &str| store.update_draft_title(key, title);
     let finish = move || {
-        if !flush() {
-            return;
-        }
-        store.release_editor(tab_id, true);
+        store.finish_editor(key);
     };
     let finish_if_available = move || {
         if !composing.get_untracked()
@@ -199,16 +104,33 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
         },
         move |_| finish_if_available(),
     );
-    // Retry speaks for the retained draft: take the freshest base and
-    // commit it (an explicit user decision to overwrite the concurrent
-    // change).
-    let retry = {
-        move || {
-            if let Some(document) = store.document(document_id) {
-                base_version.set(document.version);
+    let retry = move || {
+        store.flush_editor(key);
+    };
+    let resolve_conflict = move || {
+        let Some(token) = store.edit_token(key) else {
+            return;
+        };
+        spawn(async move {
+            let answer = nsh_base::alert_dialog()
+                .title("文档已被其他来源修改")
+                .description("可以用草稿覆盖已保存的内容，或放弃草稿并打开已保存的版本。")
+                .cancel("cancel", "取消")
+                .destructive("discard", "放弃草稿")
+                .destructive("overwrite", "用草稿覆盖")
+                .close_on_escape(true)
+                .show()
+                .await;
+            if let Ok(answer) = answer {
+                match answer.action.as_deref() {
+                    Some("overwrite") => {
+                        store.resolve_conflict(token, ConflictResolution::Overwrite)
+                    }
+                    Some("discard") => store.resolve_conflict(token, ConflictResolution::Discard),
+                    _ => {}
+                }
             }
-            try_save();
-        }
+        });
     };
 
     // Keep auto-save on document changes. UI derived from the session also
@@ -218,15 +140,12 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
     let listener = session.subscribe(Arc::new(move |_| editor_events.update(|events| *events += 1)));
     let subscribed = session.clone();
     cleanup(move || subscribed.unsubscribe(listener));
-    let on_change = move |_: &_| {
-        draft_body.set(doc_markdown(&change_session));
-        mark_edited();
-    };
-    let on_composition = move |composing_now: &bool| {
-        composing.set(*composing_now);
-    };
-    let blank = computed(move || draft_body.with(|body| body.trim().is_empty()));
-    let book_id = document.book_id;
+    let on_change = move |_: &_| store.update_draft_body(key, doc_markdown(&change_session));
+    let blank = computed(move || {
+        store
+            .with_draft(key, |draft| draft.body.trim().is_empty())
+            .unwrap_or_default()
+    });
     let book_name = computed(move || {
         store
             .knowledge_base(book_id)
@@ -243,6 +162,8 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
             history_open,
             finish,
             retry,
+            resolve_conflict,
+            composing,
         ))
         .child(toolbar(
             session.clone(),
@@ -255,9 +176,7 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
         .child(promote_panel(
             store,
             session.clone(),
-            document_id,
-            base_version,
-            save_state,
+            key,
             editor_events,
             composing,
             promote_open,
@@ -304,7 +223,21 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
                                 .px_10()
                                 .style_when(|| window().width.0 < 960.0, |s| s.px_4().pt_4())
                                 .gap_4()
-                                .child(editor_ui::paper_title(move || draft_title.get(), on_title))
+                                .child(
+                                    editor_ui::paper_title(
+                                        move || {
+                                            store
+                                                .with_draft(key, |draft| draft.title.clone())
+                                                .unwrap_or_default()
+                                        },
+                                        on_title,
+                                    )
+                                    .on_composition_change(
+                                        move |event: &nsh_core::element::Composition| {
+                                            store.set_composing(key, true, event.composing);
+                                        },
+                                    ),
+                                )
                                 .child(
                                     editor_ui::paper_body()
                                         .key(format!("editing-{document_id}"))
@@ -330,7 +263,9 @@ pub(super) fn editing_view(store: Store, tab_id: u64, document_id: i64) -> impl 
                                             },
                                         ))
                                         .on_change(on_change)
-                                        .on_composition_change(on_composition),
+                                        .on_composition_change(move |active: &bool| {
+                                            store.set_composing(key, false, *active)
+                                        }),
                                 )
                                 .child(blank_templates(session.clone(), blank)),
                         ),
@@ -399,10 +334,12 @@ fn blank_templates(session: EditorSession, blank: Memo<bool>) -> impl IntoElemen
 
 fn editing_header(
     book_name: Memo<String>,
-    save_state: Signal<SaveState>,
+    save_state: Memo<SaveState>,
     history_open: Signal<bool>,
     finish: impl Fn() + Copy + 'static,
     retry: impl Fn() + Copy + 'static,
+    resolve_conflict: impl Fn() + Copy + 'static,
+    composing: Memo<bool>,
 ) -> impl IntoElement {
     view()
         .flex_row()
@@ -428,19 +365,25 @@ fn editing_header(
                         .flex_1(),
                 ),
         )
-        .child(save_indicator(save_state, retry))
+        .child(save_indicator(save_state, retry, resolve_conflict))
         .child(super::history::history_button(history_open))
-        .child(app_button_with(ButtonKind::Positive, move || "完成".into(), finish).flex_none())
+        .child(
+            app_button_with(ButtonKind::Positive, move || "完成".into(), finish)
+                .disabled(composing)
+                .flex_none(),
+        )
 }
 
 fn save_indicator(
-    save_state: Signal<SaveState>,
+    save_state: Memo<SaveState>,
     retry: impl Fn() + Copy + 'static,
+    resolve_conflict: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     let label = move || match save_state.get() {
         SaveState::Dirty => "保存中…".to_owned(),
         SaveState::Saved => "已自动保存".to_owned(),
         SaveState::Failed => "保存失败 · 草稿已保留".to_owned(),
+        SaveState::Conflict(_) => "版本冲突 · 草稿已保留".to_owned(),
     };
     view()
         .flex_row()
@@ -450,7 +393,7 @@ fn save_indicator(
             text(label)
                 .text_size(tokens::text_px(12.0))
                 .text_color(move || {
-                    if save_state.get() == SaveState::Failed {
+                    if matches!(save_state.get(), SaveState::Failed | SaveState::Conflict(_)) {
                         tokens::danger()
                     } else {
                         tokens::fg_muted()
@@ -460,6 +403,10 @@ fn save_indicator(
         .child(when(
             move || save_state.get() == SaveState::Failed,
             move || app_button(ButtonKind::Soft, "重试", retry).flex_none(),
+        ))
+        .child(when(
+            move || matches!(save_state.get(), SaveState::Conflict(_)),
+            move || app_button(ButtonKind::Soft, "处理冲突…", resolve_conflict).flex_none(),
         ))
 }
 
@@ -491,7 +438,7 @@ impl FormatAction {
         &self,
         session: &EditorSession,
         changed: Memo<u64>,
-        composing: Signal<bool>,
+        composing: Memo<bool>,
     ) -> AnyElement {
         let check = session.clone();
         let active = self.active;
@@ -522,7 +469,7 @@ impl FormatAction {
         &self,
         session: &EditorSession,
         changed: Memo<u64>,
-        composing: Signal<bool>,
+        composing: Memo<bool>,
     ) -> AnyElement {
         let enable = session.clone();
         let can = self.command.clone();
@@ -561,7 +508,7 @@ fn heading_level(level: u64) -> nsh_base::rich_editor::model::Attrs {
 fn toolbar(
     session: EditorSession,
     editor_events: Signal<u64>,
-    composing: Signal<bool>,
+    composing: Memo<bool>,
     promote_open: Signal<bool>,
     card_picker_open: Signal<bool>,
     open_card_picker: impl Fn() + Copy + 'static,
@@ -776,11 +723,9 @@ fn selection_task_item(session: &EditorSession) -> Option<()> {
 fn promote_panel(
     store: Store,
     session: EditorSession,
-    document_id: i64,
-    base_version: Signal<i64>,
-    save_state: Signal<SaveState>,
+    key: EditorKey,
     editor_events: Signal<u64>,
-    composing: Signal<bool>,
+    composing: Memo<bool>,
     promote_open: Signal<bool>,
 ) -> impl IntoElement {
     let available_session = session.clone();
@@ -812,14 +757,7 @@ fn promote_panel(
                 )
                 .child(app_button(ButtonKind::Positive, "收件箱", move || {
                     promote_open.set(false);
-                    promote_selected_item(
-                        store,
-                        &inbox_session,
-                        document_id,
-                        base_version,
-                        save_state,
-                        None,
-                    );
+                    promote_selected_item(store, &inbox_session, key, None);
                 }))
                 // A `when` branch builds once per flip, so the project
                 // list below is a dynamic region: it follows workspace
@@ -835,14 +773,7 @@ fn promote_panel(
                             let label = format!("项目 · {}", project.name);
                             app_button(ButtonKind::Soft, label, move || {
                                 promote_open.set(false);
-                                promote_selected_item(
-                                    store,
-                                    &pick_session,
-                                    document_id,
-                                    base_version,
-                                    save_state,
-                                    Some(project.id),
-                                );
+                                promote_selected_item(store, &pick_session, key, Some(project.id));
                             })
                             .into_element()
                         }))
@@ -857,13 +788,10 @@ fn promote_panel(
 /// the real id) and indexes the reference. On success the in-session
 /// card attr is fixed without adding an undo step; on failure the swap
 /// is undone so the draft stays a Checklist Item.
-#[allow(clippy::too_many_arguments)]
 fn promote_selected_item(
     store: Store,
     session: &EditorSession,
-    document_id: i64,
-    base_version: Signal<i64>,
-    save_state: Signal<SaveState>,
+    key: EditorKey,
     project_id: Option<i64>,
 ) {
     let state = session.state();
@@ -894,6 +822,9 @@ fn promote_selected_item(
         start
     };
     let schema = state.schema().clone();
+    if !store.flush_editor(key) {
+        return;
+    }
     let Ok(card) = schema.node_from_json(&json!({"type": CARD_NODE, "attrs": {"taskId": 0}}))
     else {
         return;
@@ -912,16 +843,8 @@ fn promote_selected_item(
     }
 
     let editor_body = doc_markdown(session);
-    match store.promote_checklist_item(
-        document_id,
-        base_version.get_untracked(),
-        &editor_body,
-        &title,
-        project_id,
-    ) {
-        Ok(promotion) => {
-            base_version.set(promotion.document.version);
-            save_state.set(SaveState::Saved);
+    match store.promote_editor_checklist_item(key, &editor_body, &title, project_id) {
+        Some(promotion) => {
             // Bind the card to the real Task without an undo step.
             let state = session.state();
             let mut fix = state.tr();
@@ -932,9 +855,7 @@ fn promote_selected_item(
             let _ = session.dispatch(fix);
             session.focus();
         }
-        Err(err) => {
-            log::warn!("promote checklist item failed: {err}");
-            save_state.set(SaveState::Failed);
+        None => {
             // The swap stays uncommitted: revert it so the auto-save
             // keeps the Checklist Item draft.
             let _ = session.run(&command(undo));
@@ -1206,7 +1127,7 @@ fn mention_panel(
     store: Store,
     session: EditorSession,
     editor_events: Signal<u64>,
-    composing: Signal<bool>,
+    composing: Memo<bool>,
 ) -> impl IntoElement {
     let query_session = session.clone();
     let query = computed(move || {
