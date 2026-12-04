@@ -2453,6 +2453,73 @@ fn project_trash_keeps_task_assignment_and_restore_is_lossless() {
 }
 
 #[test]
+fn trashed_project_rejects_new_work_but_keeps_existing_tasks_editable() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("project.sqlite3");
+    let mut ws = Workspace::open(&path, at("2026-11-20 09:00")).unwrap();
+    let project = ws
+        .create_project("网站改版", "#547093", "📌", None, None)
+        .unwrap();
+    let new_task = NewTask {
+        title: "改首页".to_owned(),
+        project_id: Some(project.id),
+        ..Default::default()
+    };
+    let assigned = ws.create_task(&new_task).unwrap().task.id;
+    let unassigned = ws
+        .create_task(&NewTask {
+            title: "收集反馈".to_owned(),
+            ..Default::default()
+        })
+        .unwrap()
+        .task
+        .id;
+
+    ws.trash_project(project.id).unwrap();
+    assert!(matches!(
+        ws.create_task(&new_task),
+        Err(WorkspaceError::NotFound(_))
+    ));
+    assert!(matches!(
+        ws.update_task(
+            unassigned,
+            &TaskPatch {
+                project_id: Some(Some(project.id)),
+                ..Default::default()
+            }
+        ),
+        Err(WorkspaceError::NotFound(_))
+    ));
+    assert!(matches!(
+        ws.bind_new_book(project.id),
+        Err(WorkspaceError::NotFound(_))
+    ));
+    assert!(matches!(
+        ws.create_milestone(project.id, "定稿", None),
+        Err(WorkspaceError::NotFound(_))
+    ));
+    let done = ws
+        .update_task(
+            assigned,
+            &TaskPatch {
+                status: Some(TaskStatus::Done),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(done.project_id, Some(project.id));
+    assert_eq!(done.status, TaskStatus::Done);
+
+    ws.restore_project(project.id).unwrap();
+    let tasks = ws.project_tasks(project.id).unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].task.id, assigned);
+    let restored = ws.project(project.id).unwrap().unwrap();
+    assert!(restored.linked_book_id.is_none());
+    assert!(ws.milestones(project.id).unwrap().is_empty());
+}
+
+#[test]
 fn promotion_rolls_back_everything_on_stale_base_or_missing_placeholder() {
     let (mut ws, _path, _clock) = workspace_at("promote-rollback", "2026-11-20 09:00");
     let book = ws.create_knowledge_base("手册").expect("kb");

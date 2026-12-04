@@ -608,6 +608,9 @@ impl Workspace {
         validate_date(new.due_date)?;
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        if let Some(project_id) = new.project_id {
+            require_active_project(&tx, project_id)?;
+        }
         tx.execute(
             "INSERT INTO tasks (title, status, priority, project_id, milestone_id, \
                                 scheduled_date, scheduled_time, due_date, due_time, \
@@ -731,7 +734,15 @@ impl Workspace {
         let id_param: &dyn rusqlite::ToSql = &id;
         refs.push(id_param);
         let sql = format!("UPDATE tasks SET {} WHERE id = ?", sets.join(", "));
-        let changed = self.conn.execute(&sql, &refs[..])?;
+        let changed = if let Some(project_id) = patch.project_id.flatten() {
+            let tx = self.conn.transaction()?;
+            require_active_project(&tx, project_id)?;
+            let changed = tx.execute(&sql, &refs[..])?;
+            tx.commit()?;
+            changed
+        } else {
+            self.conn.execute(&sql, &refs[..])?
+        };
         if changed == 0 {
             return Err(WorkspaceError::NotFound(format!("task {id}")));
         }
@@ -1747,6 +1758,34 @@ impl Workspace {
         })
     }
 
+    /// Names exactly the expected committed version, or commits an editor's
+    /// confirmed content and names it in the same transaction. The returned
+    /// Document, if any, is the commit the editor can acknowledge.
+    pub fn save_named_revision(
+        &mut self,
+        id: i64,
+        name: &str,
+        base_version: i64,
+        edit: Option<(&str, &str)>,
+    ) -> Result<Option<Document>> {
+        let now = self.stamp();
+        let tx = self.conn.transaction()?;
+        let document = edit
+            .map(|(title, body)| write_document_body(&tx, id, title, body, Some(base_version), &now))
+            .transpose()?;
+        let version = document.as_ref().map_or(base_version, |doc| doc.version);
+        let changed = tx.execute(
+            "INSERT INTO document_revisions (document_id, title, body, name, created_at) \
+             SELECT id, title, body, ?, ? FROM documents WHERE id = ? AND version = ?",
+            params![name, now, id, version],
+        )?;
+        if changed == 0 {
+            return Err(document_write_error(&tx, id, Some(version))?);
+        }
+        tx.commit()?;
+        Ok(document)
+    }
+
     /// Records content returned by a successful Document commit.
     /// A permanently deleted Document no longer has history to write.
     pub(crate) fn save_automatic_revision(
@@ -1982,6 +2021,9 @@ impl Workspace {
         }
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        if let Some(project_id) = project_id {
+            require_active_project(&tx, project_id)?;
+        }
         tx.execute(
             "INSERT INTO tasks (title, status, priority, project_id, milestone_id, \
                                 scheduled_date, scheduled_time, due_date, due_time, \
@@ -2052,28 +2094,8 @@ impl Workspace {
         base_version: Option<i64>,
     ) -> Result<Document> {
         let now = self.stamp();
-        let words = super::document::count_words(body) as i64;
         let tx = self.conn.transaction()?;
-        let changed = match base_version {
-            Some(base) => tx.execute(
-                "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
-                 version = version + 1 WHERE id = ? AND version = ?",
-                params![title, body, words, now, id, base],
-            )?,
-            None => tx.execute(
-                "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
-                 version = version + 1 WHERE id = ?",
-                params![title, body, words, now, id],
-            )?,
-        };
-        if changed == 0 {
-            if base_version.is_some() && document_exists(&tx, id)? {
-                return Err(WorkspaceError::StaleDocument);
-            }
-            return Err(WorkspaceError::NotFound(format!("document {id}")));
-        }
-        reconcile_references(&tx, id, body, &now)?;
-        let document = load_document(&tx, id)?.expect("document exists after update");
+        let document = write_document_body(&tx, id, title, body, base_version, &now)?;
         tx.commit()?;
         Ok(document)
     }
@@ -2311,8 +2333,7 @@ impl Workspace {
         Ok(projects)
     }
 
-    /// Loads one Project regardless of its Trash state (route titles and
-    /// the Trash screen need the trashed rows too).
+    /// Loads one Project regardless of its Trash state for its retained associations.
     pub fn project(&self, id: i64) -> Result<Option<Project>> {
         Ok(self
             .conn
@@ -2322,6 +2343,10 @@ impl Workspace {
                 project_from_row,
             )
             .optional()?)
+    }
+
+    pub(crate) fn active_project(&self, id: i64) -> Result<Option<Project>> {
+        active_project(&self.conn, id)
     }
 
     /// Applies a partial edit to a Project. Setting a binding to `None`
@@ -2364,13 +2389,15 @@ impl Workspace {
             let id_param: &dyn rusqlite::ToSql = &id;
             refs.push(id_param);
             let sql = format!("UPDATE projects SET {} WHERE id = ?", sets.join(", "));
-            let changed = self.conn.execute(&sql, &refs[..])?;
+            let tx = self.conn.transaction()?;
+            require_active_project(&tx, id)?;
+            let changed = tx.execute(&sql, &refs[..])?;
+            tx.commit()?;
             if changed == 0 {
                 return Err(WorkspaceError::NotFound(format!("project {id}")));
             }
         }
-        self.project(id)?
-            .ok_or_else(|| WorkspaceError::NotFound(format!("project {id}")))
+        require_active_project(&self.conn, id)
     }
 
     /// Every non-trashed Task assigned to the Project, in status order
@@ -2434,11 +2461,9 @@ impl Workspace {
     /// Binds an existing Project to a brand-new same-named Knowledge
     /// Base, atomically (ADR-0001's one-click binding).
     pub fn bind_new_book(&mut self, project_id: i64) -> Result<Project> {
-        let project = self
-            .project(project_id)?
-            .ok_or_else(|| WorkspaceError::NotFound(format!("project {project_id}")))?;
         let now = self.stamp();
         let tx = self.conn.transaction()?;
+        let project = require_active_project(&tx, project_id)?;
         tx.execute(
             "INSERT INTO knowledge_bases (name, created_at, updated_at, sort_order) \
              VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM knowledge_bases))",
@@ -2517,6 +2542,7 @@ impl Workspace {
         project_id: i64,
         title: &str,
     ) -> Result<Document> {
+        require_active_project(&self.conn, project_id)?;
         let Some(target) = self.project_document_target(project_id)? else {
             return Err(WorkspaceError::InvalidOperation(format!(
                 "project {project_id} has no Knowledge Base binding"
@@ -2543,7 +2569,9 @@ impl Workspace {
     ) -> Result<Milestone> {
         validate_date(target_date)?;
         let now = self.stamp();
-        self.conn.execute(
+        let tx = self.conn.transaction()?;
+        require_active_project(&tx, project_id)?;
+        tx.execute(
             "INSERT INTO milestones (project_id, title, target_date, created_at, updated_at) \
              VALUES (?, ?, ?, ?, ?)",
             params![
@@ -2554,7 +2582,8 @@ impl Workspace {
                 now
             ],
         )?;
-        let id = self.conn.last_insert_rowid();
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
         Ok(Milestone {
             id,
             project_id,
@@ -2783,6 +2812,20 @@ impl Workspace {
     }
 }
 
+fn active_project(conn: &Connection, id: i64) -> Result<Option<Project>> {
+    Ok(conn
+        .query_row(
+            "SELECT * FROM projects WHERE id = ? AND trashed_at IS NULL",
+            params![id],
+            project_from_row,
+        )
+        .optional()?)
+}
+
+fn require_active_project(conn: &Connection, id: i64) -> Result<Project> {
+    active_project(conn, id)?.ok_or_else(|| WorkspaceError::NotFound(format!("active project {id}")))
+}
+
 fn validate_date(date: Option<LocalDate>) -> Result<()> {
     if let Some(date) = date
         && !date.is_valid()
@@ -2812,6 +2855,46 @@ fn table_has_column(conn: &Connection, table: &str, column: &str) -> Result<bool
         .query_map(params![table], |row| row.get::<_, String>(0))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(columns.iter().any(|name| name == column))
+}
+
+fn write_document_body(
+    conn: &Connection,
+    id: i64,
+    title: &str,
+    body: &str,
+    base_version: Option<i64>,
+    now: &str,
+) -> Result<Document> {
+    let words = super::document::count_words(body) as i64;
+    let changed = match base_version {
+        Some(base) => conn.execute(
+            "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
+             version = version + 1 WHERE id = ? AND version = ?",
+            params![title, body, words, now, id, base],
+        )?,
+        None => conn.execute(
+            "UPDATE documents SET title = ?, body = ?, word_count = ?, updated_at = ?, \
+             version = version + 1 WHERE id = ?",
+            params![title, body, words, now, id],
+        )?,
+    };
+    if changed == 0 {
+        return Err(document_write_error(conn, id, base_version)?);
+    }
+    reconcile_references(conn, id, body, now)?;
+    Ok(load_document(conn, id)?.expect("document exists after update"))
+}
+
+fn document_write_error(
+    conn: &Connection,
+    id: i64,
+    base_version: Option<i64>,
+) -> Result<WorkspaceError> {
+    if base_version.is_some() && document_exists(conn, id)? {
+        Ok(WorkspaceError::StaleDocument)
+    } else {
+        Ok(WorkspaceError::NotFound(format!("document {id}")))
+    }
 }
 
 /// Whether a Document row exists (any Trash state).

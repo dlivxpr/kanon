@@ -175,10 +175,20 @@ fn today_view_toggles_the_circle_strictly_between_done_and_todo() -> Result<(), 
 // ---------------------------------------------------------------------
 
 fn start_sized(path: &std::path::Path, now: &str, width: f32) -> Headless {
+    start_sized_with_clock(path, now, width, nsh_engine::Clock::system())
+}
+
+fn start_sized_with_clock(
+    path: &std::path::Path,
+    now: &str,
+    width: f32,
+    clock: nsh_engine::Clock,
+) -> Headless {
     let path = path.to_string_lossy().into_owned();
     let now = now.to_owned();
     Headless::start(EngineConfig {
         viewport: Size::new(Points(width), Points(800.0)),
+        clock,
         environment: nsh_engine::Environment {
             // These tests assert the settled state, not intermediate animation frames.
             reduce_motion: true,
@@ -982,51 +992,193 @@ fn open_seeded_document(app: &mut Headless, title: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[test]
-fn desktop_close_and_reopen_retain_the_editor_and_quit_saves_its_draft() -> Result<(), String> {
-    use nsh_core::platform::Os;
+const QUIT_TEST_NOW: &str = "2026-11-20 09:00";
 
+fn start_desktop_for_quit(path: &std::path::Path, os: nsh_core::platform::Os) -> Headless {
     let manifest: serde_json::Value = serde_json::from_str(include_str!("../nsh.json")).unwrap();
-    let now = "2026-11-20 09:00";
+    let workspace_path = path.to_string_lossy().into_owned();
+    let root = Root::new::<nsh_app_kanon::App>(move || AppProps {
+        workspace_path: Some(workspace_path.clone()).into(),
+        fixed_now: Some(QUIT_TEST_NOW.to_owned()).into(),
+    })
+    .capabilities(nsh_core::access::Capabilities::from_json(&manifest["capabilities"]).unwrap())
+    .application(
+        nsh_core::desktop::ApplicationOptions::from_json(&manifest["application"]).unwrap(),
+    )
+    .main_window(nsh_core::desktop::MainWindowOptions::from_json(&manifest["window"]).unwrap());
+    let mut config = EngineConfig::new(root);
+    config.environment.os = os;
+    config.environment.reduce_motion = true;
+    config.viewport = Size::new(Points(1440.0), Points(800.0));
+    config.clock = nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+    Headless::start(config).expect("start the desktop workbench")
+}
+
+fn seed_quit_documents(path: &std::path::Path) -> (i64, i64) {
+    seed(path, QUIT_TEST_NOW, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        ws.create_project("修订项目", "#547093", "", Some(book.id), None)
+            .unwrap();
+        let standalone = ws.create_document(book.id, None, "独立文档").unwrap();
+        let project = ws.create_document(book.id, None, "项目文档").unwrap();
+        ws.save_document(standalone.id, "独立文档", "独立原文").unwrap();
+        ws.save_document(project.id, "项目文档", "项目原文").unwrap();
+        (standalone.id, project.id)
+    })
+}
+
+fn open_quit_project_document(app: &mut Headless, title: &str) -> Result<(), String> {
+    app.press("id:sidebar-project")?;
+    app.wait_for("id:project-view")?;
+    app.press("关联文档")?;
+    app.press(&format!("id:catalog-tree >> text:{title}"))?;
+    app.wait_for("编辑")
+}
+
+#[test]
+fn desktop_quit_saves_every_draft_after_close_and_reopen() -> Result<(), String> {
+    use nsh_core::platform::Os;
     for os in [Os::MacOs, Os::Windows] {
-        let path = temp_db("desktop-reopen");
-        let id = seed(&path, now, |ws| {
-            let book = ws.create_knowledge_base("手册").unwrap();
-            let doc = ws.create_document(book.id, None, "草稿").unwrap();
-            ws.save_document(doc.id, "草稿", "原文").unwrap();
-            doc.id
-        });
-        let workspace_path = path.to_string_lossy().into_owned();
-        let root = Root::new::<nsh_app_kanon::App>(move || AppProps {
-            workspace_path: Some(workspace_path.clone()).into(),
-            fixed_now: Some(now.to_owned()).into(),
-        })
-        .capabilities(nsh_core::access::Capabilities::from_json(
-            &manifest["capabilities"],
-        )?)
-        .main_window(nsh_core::desktop::MainWindowOptions::from_json(
-            &manifest["window"],
-        )?);
-        let mut config = EngineConfig::new(root);
-        config.environment.os = os;
-        config.viewport = Size::new(Points(1280.0), Points(800.0));
-        let mut app = Headless::start(config).map_err(|error| error.to_string())?;
-        open_seeded_document(&mut app, "草稿")?;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.sqlite3");
+        let (standalone, project) = seed_quit_documents(&path);
+        let mut app = start_desktop_for_quit(&path, os);
+        open_seeded_document(&mut app, "独立文档")?;
         app.press("编辑")?;
         app.press_window_close("main")?;
         assert!(!app.window_state("main")?.expect("retained window").visible);
         assert!(!app.quit());
         app.reopen()?;
         assert!(app.window_state("main")?.expect("reopened window").visible);
-        app.type_text("label:文档正文", "待保存")?;
+        app.type_text("label:文档标题", "定稿")?;
+        app.type_text("label:文档正文", "独立补充")?;
+
+        app.press("新建标签页")?;
+        open_quit_project_document(&mut app, "项目文档")?;
+        app.press("编辑")?;
+        app.type_text("label:文档标题", "发布版")?;
+        app.type_text("label:文档正文", "项目补充")?;
+
+        // The manual clock keeps both drafts ahead of the autosave deadline.
+        seed(&path, QUIT_TEST_NOW, |ws| {
+            assert_eq!(ws.document(standalone).unwrap().unwrap().body, "独立原文");
+            assert_eq!(ws.document(project).unwrap().unwrap().body, "项目原文");
+        });
         app.quit_request()?;
         assert!(app.quit());
+        // Headless records Quit without tearing down the mount. A successful
+        // flush should have closed the foreground editor and released ownership.
+        assert!(!app.shows("完成"), "successful Quit leaves no active editor");
         drop(app);
-        let body = seed(&path, now, |ws| ws.document(id).unwrap().unwrap().body);
-        assert!(body.contains("待保存"), "saved document: {body}");
-        std::fs::remove_file(path).unwrap();
+
+        let mut reopened = start_desktop_for_quit(&path, os);
+        open_seeded_document(&mut reopened, "独立文档定稿")?;
+        reopened.wait_for("独立补充独立原文")?;
+        open_quit_project_document(&mut reopened, "项目文档发布版")?;
+        reopened.wait_for("项目补充项目原文")?;
     }
     Ok(())
+}
+
+#[test]
+fn desktop_quit_waits_for_confirmed_composition() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.sqlite3");
+    let (standalone, project) = seed_quit_documents(&path);
+    let os = nsh_core::platform::Os::Windows;
+    let mut app = start_desktop_for_quit(&path, os);
+    open_seeded_document(&mut app, "独立文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "独立补充")?;
+
+    app.press("新建标签页")?;
+    open_quit_project_document(&mut app, "项目文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档正文", "项目补充")?;
+    app.compose("label:文档标题", "gou si")?;
+
+    app.quit_request()?;
+    assert!(!app.quit());
+    assert!(!app.screen().enabled("完成")?, "composition is still active");
+    app.wait_for("项目补充项目原文")?;
+    seed(&path, QUIT_TEST_NOW, |ws| {
+        assert_eq!(ws.document(standalone).unwrap().unwrap().body, "独立原文");
+        let project = ws.document(project).unwrap().unwrap();
+        assert_eq!(project.title, "项目文档");
+        assert_eq!(project.body, "项目原文");
+    });
+
+    // Typing the confirmed characters ends the marked input in Headless.
+    app.type_text("label:文档标题", "构思")?;
+    app.quit_request()?;
+    assert!(app.quit());
+    drop(app);
+
+    let mut reopened = start_desktop_for_quit(&path, os);
+    open_seeded_document(&mut reopened, "独立文档")?;
+    reopened.wait_for("独立补充独立原文")?;
+    open_quit_project_document(&mut reopened, "项目文档构思")?;
+    reopened.wait_for("项目补充项目原文")
+}
+
+#[test]
+fn desktop_quit_focuses_the_conflicting_draft_and_retries_after_resolution() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.sqlite3");
+    let (standalone, project) = seed_quit_documents(&path);
+    let os = nsh_core::platform::Os::Windows;
+    let mut app = start_desktop_for_quit(&path, os);
+    open_seeded_document(&mut app, "独立文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "定稿")?;
+    app.type_text("label:文档正文", "独立补充")?;
+
+    app.press("新建标签页")?;
+    open_quit_project_document(&mut app, "项目文档")?;
+    app.press("编辑")?;
+    app.type_text("label:文档标题", "草稿")?;
+    app.type_text("label:文档正文", "项目补充")?;
+    seed(&path, QUIT_TEST_NOW, |ws| {
+        ws.save_document(project, "外部标题", "外部正文").unwrap();
+    });
+    app.press("label:标签页 独立文档")?;
+    app.press_window_close("main")?;
+    assert!(!app.window_state("main")?.unwrap().visible);
+
+    app.quit_request()?;
+    assert!(!app.quit());
+    assert!(app.window_state("main")?.unwrap().visible);
+    app.wait_for("id:project-view")?;
+    app.wait_for("版本冲突 · 草稿已保留")?;
+    app.wait_for("text:项目文档草稿")?;
+    app.wait_for("项目补充项目原文")?;
+    seed(&path, QUIT_TEST_NOW, |ws| {
+        let saved = ws.document(standalone).unwrap().unwrap();
+        assert_eq!(saved.title, "独立文档定稿");
+        assert_eq!(saved.body.trim(), "独立补充独立原文");
+        let external = ws.document(project).unwrap().unwrap();
+        assert_eq!(external.title, "外部标题");
+        assert_eq!(external.body, "外部正文");
+    });
+
+    app.press("label:标签页 独立文档定稿")?;
+    app.wait_for("完成")?;
+    app.type_text("label:文档正文", "二次补充")?;
+    app.quit_request()?;
+    assert!(!app.quit(), "retrying Quit cannot overwrite a conflict");
+    app.wait_for("处理冲突…")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("用草稿覆盖".to_owned()));
+    app.press("处理冲突…")?;
+    app.wait_for("已自动保存")?;
+    app.quit_request()?;
+    assert!(app.quit());
+    drop(app);
+
+    let mut reopened = start_desktop_for_quit(&path, os);
+    open_seeded_document(&mut reopened, "独立文档定稿")?;
+    reopened.wait_for("二次补充独立补充独立原文")?;
+    open_quit_project_document(&mut reopened, "项目文档草稿")?;
+    reopened.wait_for("项目补充项目原文")
 }
 
 #[test]
@@ -1173,54 +1325,222 @@ fn single_editor_lock_focuses_the_editing_tab_and_locks_readers() -> Result<(), 
 }
 
 #[test]
-fn named_version_save_and_restore_round_trips_the_body() -> Result<(), String> {
-    let path = temp_db("doc-restore");
-    seed(&path, "2026-11-20 09:00", |ws| {
-        let book = ws.create_knowledge_base("手册").expect("kb");
-        let doc = ws.create_document(book.id, None, "文案").expect("doc");
-        ws.save_document(doc.id, "文案", "初稿").expect("seed body");
+fn named_version_before_autosave_restores_title_and_body_after_restart() -> Result<(), String> {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("workspace.sqlite3");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        let doc = ws.create_document(book.id, None, "文案").unwrap();
+        ws.save_document(doc.id, "文案", "初稿").unwrap().id
     });
-    let mut app = start(&path, "2026-11-20 09:00");
+    let mut app = start_sized_with_clock(
+        &path,
+        now,
+        1280.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
     open_seeded_document(&mut app, "文案")?;
-
-    // Edit to the second draft and save it as the named version 终稿.
     app.press("编辑")?;
-    app.wait_for("完成")?;
+    app.press("本地历史版本")?;
+    app.type_text("label:文档标题", "定稿")?;
     app.type_text("label:文档正文", "第二版")?;
-    app.wait_for("已自动保存")?;
-    app.press("完成")?;
-    app.wait_for("编辑")?;
-    app.press("本地历史版本")?;
-    app.wait_for("命名当前版本，如「评审版」")?;
-    app.type_text("text:命名当前版本，如「评审版」", "终稿")?;
+    app.type_text("text:命名当前版本，如「评审版」", "评审稿")?;
+    let stored = seed(&path, now, |ws| ws.document(id).unwrap().unwrap());
+    assert_eq!((stored.title.as_str(), stored.body.as_str()), ("文案", "初稿"));
     app.press("保存版本")?;
-    app.wait_for("终稿")?;
-
-    // A third draft, saved and finished.
-    app.press("关闭历史")?;
-    app.press("编辑")?;
-    app.wait_for("完成")?;
-    app.type_text("label:文档正文", "第三版")?;
-    app.wait_for("已自动保存")?;
-    app.press("完成")?;
-    app.wait_for("第三版第二版初稿")?;
-
-    // Restoring 终稿 brings the second draft back — the finish-to-read
-    // snapshot archived 第三版 first, so nothing is lost.
-    app.press("本地历史版本")?;
-    app.wait_for("恢复 终稿")?;
-    app.press("恢复 终稿")?;
-    // The reading editor re-keyed with the restored body does not surface
-    // its text nodes to the headless screen (engine remount quirk); assert
-    // the restore through the committed body on reopen instead.
-    app.wait_for_gone("第三版第二版初稿", Duration::from_secs(2))?;
-
-    // The restore is committed and survives a restart.
+    app.wait_for("评审稿")?;
     drop(app);
-    let mut app = start(&path, "2026-11-20 10:00");
-    open_seeded_document(&mut app, "文案")?;
+
+    seed(&path, now, |ws| ws.save_document(id, "现行标题", "现行正文").unwrap());
+    let mut app = start(&path, now);
+    open_seeded_document(&mut app, "现行标题")?;
+    app.press("本地历史版本")?;
+    app.press("恢复 评审稿")?;
+    drop(app);
+
+    let mut app = start(&path, now);
+    open_seeded_document(&mut app, "文案定稿")?;
     app.wait_for("第二版初稿")?;
-    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn named_version_retries_the_confirmed_draft_after_either_write_fails() -> Result<(), String> {
+    for (event, table, condition) in [
+        ("UPDATE", "documents", "NEW.title = '文案定稿'"),
+        ("INSERT", "document_revisions", "NEW.name = '评审稿'"),
+    ] {
+        let fixture = tempfile::tempdir().unwrap();
+        let path = fixture.path().join("workspace.sqlite3");
+        let now = "2026-11-20 09:00";
+        let id = seed(&path, now, |ws| {
+            let book = ws.create_knowledge_base("手册").unwrap();
+            let doc = ws.create_document(book.id, None, "文案").unwrap();
+            ws.save_document(doc.id, "文案", "初稿").unwrap().id
+        });
+        let mut app = start_sized_with_clock(
+            &path,
+            now,
+            1280.0,
+            nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+        );
+        open_seeded_document(&mut app, "文案")?;
+        let fault = rusqlite::Connection::open(&path).unwrap();
+        fault
+            .execute_batch(&format!(
+                "CREATE TRIGGER reject_write BEFORE {event} ON {table} WHEN {condition} 
+                 BEGIN SELECT RAISE(ABORT, 'write rejected'); END;"
+            ))
+            .unwrap();
+        app.press("编辑")?;
+        app.press("本地历史版本")?;
+        app.type_text("label:文档标题", "定稿")?;
+        app.type_text("label:文档正文", "第二版")?;
+        app.type_text("text:命名当前版本，如「评审版」", "评审稿")?;
+        app.press("保存版本")?;
+        app.wait_for("版本未保存。草稿和名称已保留，请重试。")?;
+        assert_eq!(app.screen().input_text("label:版本名称")?, Some("评审稿"));
+        app.wait_for("第二版初稿")?;
+        seed(&path, now, |ws| {
+            let document = ws.document(id).unwrap().unwrap();
+            assert_eq!(document.title, "文案");
+            assert_eq!(document.body, "初稿");
+            assert!(ws.document_revisions(id).unwrap().is_empty());
+        });
+
+        app.press("新建标签页")?;
+        app.press("label:标签页 文案")?;
+        app.press("本地历史版本")?;
+        assert_eq!(app.screen().input_text("label:版本名称")?, Some("评审稿"));
+        app.type_text("label:文档标题", "补记")?;
+        fault.execute_batch("DROP TRIGGER reject_write").unwrap();
+        app.press("保存版本")?;
+        app.wait_for("text:命名当前版本，如「评审版」")?;
+        assert_eq!(app.screen().input_text("label:文档标题")?, Some("文案定稿补记"));
+        app.press("完成")?;
+        drop(app);
+        seed(&path, now, |ws| {
+            assert_eq!(ws.document(id).unwrap().unwrap().title, "文案定稿补记");
+            let versions = ws.document_revisions(id).unwrap();
+            let mut named = versions.iter().filter(|v| v.name.as_deref() == Some("评审稿"));
+            let revision = named.next().expect("named revision");
+            assert_eq!(revision.title, "文案定稿");
+            assert_eq!(revision.body.trim(), "第二版初稿");
+            assert!(named.next().is_none());
+        });
+    }
+    Ok(())
+}
+
+#[test]
+fn named_version_reader_saves_committed_text_and_routes_dirty_text_to_its_editor()
+-> Result<(), String> {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("workspace.sqlite3");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        let doc = ws.create_document(book.id, None, "文案").unwrap();
+        ws.save_document(doc.id, "文案", "初稿").unwrap().id
+    });
+    let mut app = start_sized_with_clock(
+        &path,
+        now,
+        1280.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_seeded_document(&mut app, "文案")?;
+    app.press("在新标签页打开")?;
+    app.press("label:标签页 文案 >> nth=0")?;
+    app.press("编辑")?;
+    app.press("label:标签页 文案 >> nth=1")?;
+    app.press("本地历史版本")?;
+    app.type_text("text:命名当前版本，如「评审版」", "阅读稿")?;
+    app.press("保存版本")?;
+    app.wait_for("恢复 阅读稿")?;
+    app.press("label:标签页 文案 >> nth=0")?;
+    app.type_text("label:文档正文", "待确认")?;
+    app.press("label:标签页 文案 >> nth=1")?;
+    if !app.shows("保存版本") {
+        app.press("本地历史版本")?;
+    }
+    app.type_text("text:命名当前版本，如「评审版」", "编辑稿")?;
+    app.press("保存版本")?;
+    app.wait_for("完成")?;
+    assert_eq!(app.screen().input_text("label:版本名称")?, Some("编辑稿"));
+    seed(&path, now, |ws| {
+        let revision = ws.document_revisions(id).unwrap().pop().unwrap();
+        assert_eq!(revision.name.as_deref(), Some("阅读稿"));
+        assert_eq!(revision.body, "初稿");
+        assert_eq!(ws.document_revisions(id).unwrap().len(), 1);
+    });
+    app.press("保存版本")?;
+    drop(app);
+    seed(&path, now, |ws| {
+        let revision = ws.document_revisions(id).unwrap().remove(0);
+        assert_eq!(revision.name.as_deref(), Some("编辑稿"));
+        assert_eq!(revision.body.trim(), "待确认初稿");
+    });
+    Ok(())
+}
+
+#[test]
+fn named_version_requires_a_new_overwrite_decision_if_a_second_writer_wins()
+-> Result<(), String> {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("workspace.sqlite3");
+    let now = "2026-11-20 09:00";
+    let id = seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        let doc = ws.create_document(book.id, None, "文案").unwrap();
+        ws.save_document(doc.id, "文案", "初稿").unwrap().id
+    });
+    let mut app = start_sized_with_clock(
+        &path,
+        now,
+        1280.0,
+        nsh_engine::Clock::manual(std::time::SystemTime::UNIX_EPOCH),
+    );
+    open_seeded_document(&mut app, "文案")?;
+    app.press("编辑")?;
+    app.press("本地历史版本")?;
+    app.type_text("label:文档标题", "定稿")?;
+    app.type_text("label:文档正文", "第二版")?;
+    app.type_text("text:命名当前版本，如「评审版」", "评审稿")?;
+    seed(&path, now, |ws| ws.save_document(id, "外部标题", "外部正文").unwrap());
+    app.press("保存版本")?;
+    app.wait_for("版本冲突 · 草稿已保留")?;
+
+    // The request is already confirmed when the conflict dialog opens.
+    // A real second Workspace advances the version before the overwrite runs.
+    let writer_path = path.clone();
+    app.on_dialog(move |_| {
+        seed(&writer_path, now, |ws| {
+            ws.save_document(id, "外部第二版", "并发写入").unwrap();
+        });
+        nsh_testing::DialogAnswer::Press("用草稿覆盖".to_owned())
+    });
+    app.press("处理冲突…")?;
+    app.wait_for("版本冲突 · 草稿已保留")?;
+    assert_eq!(app.screen().input_text("label:版本名称")?, Some("评审稿"));
+    seed(&path, now, |ws| {
+        assert_eq!(ws.document(id).unwrap().unwrap().body, "并发写入");
+        assert!(ws.document_revisions(id).unwrap().is_empty());
+    });
+
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("用草稿覆盖".to_owned()));
+    app.press("处理冲突…")?;
+    app.wait_for("评审稿")?;
+    app.wait_for("text:命名当前版本，如「评审版」")?;
+    drop(app);
+    seed(&path, now, |ws| {
+        let revisions = ws.document_revisions(id).unwrap();
+        assert_eq!(revisions.len(), 1);
+        assert_eq!(revisions[0].name.as_deref(), Some("评审稿"));
+        assert_eq!(revisions[0].title, "文案定稿");
+        assert_eq!(revisions[0].body.trim(), "第二版初稿");
+    });
     Ok(())
 }
 
