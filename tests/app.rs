@@ -1639,13 +1639,24 @@ fn typed_date_mentions_only_suggest_real_days_and_survive_restart() -> Result<()
     open_seeded_document(&mut app, "约定")?;
     app.press("编辑")?;
     let editor = "label:文档正文";
+    app.wait_for(editor)?;
+    let mut typed = String::new();
     for (prefix, rest) in [("", "2026-04-31"), (" ", "2024-02-30"), (" ", "2026-02-29")] {
-        app.type_text(editor, &format!("{prefix}@{rest}"))?;
-        assert!(!app.shows(&format!("日期 · {rest}")), "invalid candidate {rest}");
+        let next = format!("{prefix}@{rest}");
+        app.type_text(editor, &next)?;
+        typed.push_str(&next);
+        app.wait_for(&format!("text:{typed}"))?;
+        assert!(
+            !app.shows(&format!("日期 · {rest}")),
+            "invalid candidate {rest}"
+        );
     }
     app.type_text(editor, " @2024-02-")?;
+    typed.push_str(" @2024-02-");
+    app.wait_for(&format!("text:{typed}"))?;
     assert!(!app.shows("日期 · 2024-02-29"));
     app.type_text(editor, "29")?;
+    app.wait_for("日期 · 2024-02-29")?;
     app.press("日期 · 2024-02-29")?;
     app.press("完成")?;
     drop(app);
