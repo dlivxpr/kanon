@@ -227,7 +227,12 @@ const WORKSPACE_LINKS: &[WorkspaceLink] = &[
     WorkspaceLink::new("document_revisions", "document_id", "documents", Required),
     WorkspaceLink::new("document_references", "document_id", "documents", Required),
     WorkspaceLink::new("projects", "linked_book_id", "knowledge_bases", Optional),
-    WorkspaceLink::new("projects", "linked_group_node_id", "catalog_nodes", Optional),
+    WorkspaceLink::new(
+        "projects",
+        "linked_group_node_id",
+        "catalog_nodes",
+        Optional,
+    ),
     WorkspaceLink::new("milestones", "project_id", "projects", Required),
     WorkspaceLink::new("tasks", "project_id", "projects", Optional),
     WorkspaceLink::new("tasks", "milestone_id", "milestones", Optional),
