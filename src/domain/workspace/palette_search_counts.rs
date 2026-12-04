@@ -56,3 +56,38 @@ fn statement_counts(candidates: usize) -> (usize, usize) {
     assert_eq!(note_matches.len(), 8);
     (tasks, notes)
 }
+
+#[test]
+fn palette_search_preserves_legacy_task_date_order() {
+    let now = LocalDateTime::parse("2026-11-20 09:00").unwrap();
+    let mut workspace = Workspace::open_in_memory_with_clock(FixedClock::at(now)).unwrap();
+    let inbox = workspace
+        .create_task(&NewTask {
+            title: "杭州收件箱任务".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let legacy = workspace
+        .create_task(&NewTask {
+            title: "杭州旧日期任务".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    // Older versions accepted this Due Date, which the workspace still reads.
+    workspace
+        .conn
+        .execute(
+            "UPDATE tasks SET due_date = '2026-02-30' WHERE id = ?",
+            [legacy.task.id],
+        )
+        .unwrap();
+
+    let matches = workspace.search_tasks("杭州", 8).unwrap();
+    assert_eq!(
+        matches,
+        vec![
+            (legacy.task.id, legacy.task.title),
+            (inbox.task.id, inbox.task.title)
+        ]
+    );
+}

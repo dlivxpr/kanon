@@ -25,8 +25,14 @@ pub(super) fn register_functions(conn: &Connection) -> rusqlite::Result<()> {
             status: TaskStatus::parse(ctx.get_raw(0).as_str()?)
                 .ok_or(rusqlite::Error::InvalidQuery)?,
             project_id: ctx.get(1)?,
-            scheduled_date: ctx.get_raw(2).as_str_or_null()?.and_then(LocalDate::parse),
-            due_date: ctx.get_raw(3).as_str_or_null()?.and_then(LocalDate::parse),
+            scheduled_date: ctx
+                .get_raw(2)
+                .as_str_or_null()?
+                .and_then(LocalDate::decode_stored),
+            due_date: ctx
+                .get_raw(3)
+                .as_str_or_null()?
+                .and_then(LocalDate::decode_stored),
             due_time: ctx.get_raw(4).as_str_or_null()?.and_then(LocalTime::parse),
         };
         Ok(placement.group_at(now) as i64)
