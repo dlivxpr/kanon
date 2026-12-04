@@ -76,6 +76,18 @@ impl Store {
             .with(|ws| ws.search_documents(needle, limit).unwrap_or_default())
     }
 
+    pub(in crate::shell) fn search_tasks(&self, needle: &str, limit: u32) -> Vec<(i64, String)> {
+        self.bump.get();
+        self.workspace
+            .with(|ws| ws.search_tasks(needle, limit).unwrap_or_default())
+    }
+
+    pub(in crate::shell) fn search_quick_notes(&self, needle: &str, limit: u32) -> Vec<(i64, String)> {
+        self.bump.get();
+        self.workspace
+            .with(|ws| ws.search_quick_notes(needle, limit).unwrap_or_default())
+    }
+
     pub fn document_is_favorite(&self, id: i64) -> bool {
         self.bump.get();
         self.workspace

@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 
 use crate::ui::chrome::search_dialog;
 
-use super::{Store, create::Create, quick_notes::note_preview, tabs::Route};
+use super::{Store, create::Create, tabs::Route};
 
 #[derive(Clone, PartialEq, Eq)]
 enum Target {
@@ -81,31 +81,15 @@ pub(super) fn command_palette(
                 );
                 results.extend(
                     store
-                        .live_tasks()
+                        .search_tasks(&needle, 8)
                         .into_iter()
-                        .filter(|task| {
-                            matches(&task.task.title)
-                                || matches(&task.task.memo)
-                                || task.tags.iter().any(|tag| matches(&tag.name))
-                        })
-                        .take(8)
-                        .map(|task| (Target::Task(task.task.id), task.task.title, "任务")),
+                        .map(|(id, title)| (Target::Task(id), title, "任务")),
                 );
                 results.extend(
                     store
-                        .quick_notes()
+                        .search_quick_notes(&needle, 8)
                         .into_iter()
-                        .filter(|note| {
-                            matches(&note.content) || note.tags.iter().any(|tag| matches(&tag.name))
-                        })
-                        .take(8)
-                        .map(|note| {
-                            (
-                                Target::Route(Route::QuickNote(note.id)),
-                                note_preview(&note.content, 70),
-                                "小记",
-                            )
-                        }),
+                        .map(|(id, preview)| (Target::Route(Route::QuickNote(id)), preview, "小记")),
                 );
             }
         }

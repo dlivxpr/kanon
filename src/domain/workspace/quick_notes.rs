@@ -172,6 +172,22 @@ pub fn parse_tag_names(input: &str) -> Vec<String> {
     names
 }
 
+/// First nonblank line, truncated at a Unicode character boundary.
+pub(crate) fn note_preview(content: &str, limit: usize) -> String {
+    let first = content
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    let Some((end, _)) = first.char_indices().nth(limit) else {
+        return first.to_owned();
+    };
+    let mut preview = String::with_capacity(end + '…'.len_utf8());
+    preview.push_str(&first[..end]);
+    preview.push('…');
+    preview
+}
+
 impl Workspace {
     /// The Quick Notes stream (not in Trash, not archived): pinned
     /// first, then newest first, each with its Tags.
