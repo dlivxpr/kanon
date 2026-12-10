@@ -15,6 +15,8 @@ mod today;
 mod ui;
 mod upcoming;
 
+pub use shell::keymap;
+
 use std::path::Path;
 use std::sync::Arc;
 

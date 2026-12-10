@@ -172,8 +172,11 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
         }
     };
     // NSH treats Enter as an editing key, including modified Enter.
-    on_key_with(
-        "mod+enter",
+    // Phase 1 keeps the prototype's focus-within gate: the keystroke comes
+    // from the shared keymap, and only a composer that holds the focus
+    // publishes (NSH 0.9.0 has no element KeyContext to scope it yet).
+    crate::shell::keymap::on_key_with_action(
+        crate::shell::keymap::PUBLISH_QUICK_NOTE,
         nsh_core::element::KeyOptions {
             when: nsh_core::keymap::When::Always,
             ..Default::default()
