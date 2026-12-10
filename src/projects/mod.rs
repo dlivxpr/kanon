@@ -205,6 +205,7 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
                         format!("{}%", percent)
                     })
                     .text_size(px(12.0))
+                    .tabular_nums()
                     .text_color(tokens::fg_muted()),
                 )
                 .child(scope_chip(store, project_id)),
@@ -408,6 +409,7 @@ fn metric(
     stat.child(
         text(move || format!("{}", value()))
             .text_size(px(23.0))
+            .tabular_nums()
             .font_weight(FontWeight::BOLD)
             .text_color(tokens::fg_primary()),
     )
@@ -559,6 +561,7 @@ fn milestone_row(
                             .unwrap_or_default()
                     })
                     .text_size(px(11.0))
+                    .tabular_nums()
                     .text_color(tokens::fg_muted()),
                 )
                 .child(dynamic(move || {
@@ -591,6 +594,7 @@ fn milestone_row(
                         format!("{}/{} 项完成", done, total)
                     })
                     .text_size(px(11.0))
+                    .tabular_nums()
                     .text_color(tokens::fg_muted()),
                 )
                 .child(
@@ -1057,6 +1061,7 @@ fn lane_column(
                 .child(
                     text(move || format!("{}", items().len()))
                         .text_size(px(11.0))
+                        .tabular_nums()
                         .text_color(tokens::fg_muted()),
                 ),
         )
@@ -1204,6 +1209,7 @@ fn board_card(
                     move || {
                         text(format!("{}/{}", done_subs, total_subs))
                             .text_size(px(11.0))
+                            .tabular_nums()
                             .text_color(tokens::fg_muted())
                     },
                 ))

@@ -516,6 +516,7 @@ fn stats_line(store: Store, book_id: i64) -> impl IntoElement {
         format!("{} 篇文档 · {} 字", stats.documents, stats.words)
     })
     .text_size(px(11.0))
+    .tabular_nums()
     .text_color(tokens::fg_muted())
 }
 
@@ -1887,6 +1888,7 @@ pub fn book_home(
                                                 format!("{} 篇文档 · {} 字", documents, words)
                                             })
                                             .text_size(px(13.0))
+                                            .tabular_nums()
                                             .text_color(tokens::fg_muted()),
                                         ),
                                 )

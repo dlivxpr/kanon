@@ -811,6 +811,7 @@ fn overview_group(
                     .child(
                         text(move || format!("{}", items().len()))
                             .text_size(px(11.0))
+                            .tabular_nums()
                             .text_color(tokens::fg_muted()),
                     )
             },

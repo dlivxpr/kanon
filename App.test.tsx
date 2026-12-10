@@ -294,6 +294,22 @@ test("compact workbench opens and closes its navigation and calendar drawers", a
   await app.waitFor("id:mini-calendar");
 });
 
+test("quick create dismisses with Escape while its name field is focused", async () => {
+  const app = await open(".", { width: 1280, height: 800 });
+  await app.waitFor("label:快速新建");
+
+  await app.press("label:快速新建");
+  await app.press("label:新建任务");
+  await app.waitFor("label:名称");
+  await app.type("label:名称", "不会保存的任务");
+  await app.keyboard.press("escape");
+  await app.waitFor("label:名称", { state: "gone" });
+
+  // Escape cancels: the task was not created.
+  await app.press("id:nav-待办");
+  await app.waitFor("暂无任务");
+});
+
 test("quick create opens the intended form for each entity", async () => {
   const app = await open(".", { width: 1280, height: 800 });
   const quick = "label:快速新建";

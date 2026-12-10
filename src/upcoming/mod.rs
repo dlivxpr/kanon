@@ -182,6 +182,7 @@ fn day_section(store: Store, date: LocalDate, items: Vec<TaskAggregate>) -> impl
                 .child(
                     text(format!("{count} 项"))
                         .text_size(px(12.0))
+                        .tabular_nums()
                         .text_color(tokens::fg_muted()),
                 ),
         )
@@ -254,6 +255,7 @@ fn board_column(store: Store, date: LocalDate, items: Vec<TaskAggregate>) -> imp
                 .child(
                     text(format!("{count}"))
                         .text_size(px(12.0))
+                        .tabular_nums()
                         .text_color(tokens::fg_muted()),
                 ),
         )

@@ -108,6 +108,25 @@ fn button_base(kind: ButtonKind, on_press: impl Fn() + 'static) -> nsh_base::But
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
 }
 
+/// Closes the surrounding dialog on Escape even while one of its text
+/// fields holds the keyboard focus. NSH 0.9.0 leaves a focused field on
+/// Escape (the platforms' field behavior, #4021), so an unbound Escape in
+/// an auto-focused input only blurs it and the dialog stays open; dialogs
+/// with an auto-focused input bind Escape themselves, as `nsh_base`'s
+/// command palette does. The binding lives as long as the dialog's
+/// region (it is registered while the dialog builds).
+pub(crate) fn close_dialog_on_escape(close: impl Fn() + Copy + 'static) {
+    on_key_with(
+        "escape",
+        KeyOptions {
+            when: nsh_core::keymap::When::Always,
+            repeat: false,
+            ..Default::default()
+        },
+        move |_| close(),
+    );
+}
+
 /// A themed modal card; NSH owns focus and dismissal.
 pub(crate) fn dialog_card(
     title: impl Into<SharedString>,

@@ -183,6 +183,7 @@ fn revision_row(
                 .child(
                     text(stamped)
                         .text_size(px(11.0))
+                        .tabular_nums()
                         .text_color(tokens::fg_muted()),
                 ),
         )
