@@ -2684,3 +2684,31 @@ fn context_panel_remembers_task_and_settings_scenes_separately() -> Result<(), S
     let _ = std::fs::remove_file(path);
     Ok(())
 }
+
+#[test]
+fn settings_about_copy_version_info_writes_the_build_string_to_the_clipboard() -> Result<(), String> {
+    let path = temp_db("version-copy");
+    let now = "2026-11-20 09:00";
+    // The manifest is the independent source of truth for the copied text.
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../nsh.json")).expect("valid nsh.json");
+    let version = config["version"].as_str().expect("nsh.json version");
+    let build = &config["build"];
+    let id = config["id"].as_str().expect("nsh.json id");
+    let expected = format!("Kanon v{version} · Build {build} · {id}");
+
+    let mut app = start(&path, now);
+    app.wait_for("id:nav-设置")?;
+    app.press("id:nav-设置")?;
+    app.press("label:关于")?;
+    app.wait_for("复制版本信息")?;
+    app.press("label:复制版本信息")?;
+    // The headless platform does not report clipboard write results, so
+    // the app shows its "handed to the system" feedback; on Windows and
+    // macOS the same action answers `Written` ("已复制版本信息").
+    app.wait_for("已请求复制，请检查剪贴板。")?;
+    assert_eq!(app.screen().clipboard(), Some(expected.as_str()));
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}

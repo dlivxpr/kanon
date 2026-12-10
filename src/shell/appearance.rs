@@ -604,7 +604,7 @@ fn about_page(content: View) -> View {
                             app_button(ButtonKind::Soft, "复制版本信息", move || {
                                 copying.set(true);
                                 copy_result.set(None);
-                                let answer = set_clipboard(version_info.clone());
+                                let answer = set_clipboard_text(version_info.clone());
                                 spawn(async move {
                                     let result = answer.await;
                                     batch(|| {

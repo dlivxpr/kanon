@@ -7,8 +7,8 @@ publish = false
 [workspace]
 
 [dependencies]
-nsh-core = { version = "=0.8.0", features = ["svg"] }
-nsh-base = { version = "=0.8.0", default-features = false, features = ["rich-editor", "highlight", "math"] }
+nsh-core = { version = "=0.9.0", features = ["svg"] }
+nsh-base = { version = "=0.9.0", default-features = false, features = ["rich-editor", "highlight", "math"] }
 env_logger = "0.11"
 log = "0.4"
 rusqlite = { version = "0.43", features = ["backup", "bundled", "functions"] }
@@ -17,12 +17,12 @@ serde_json = "1"
 tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { version = "=0.8.0", default-features = false, features = ["svg", "rich-editor", "highlight", "math"] }
+nsh-platform-macos = { version = "=0.9.0", default-features = false, features = ["svg", "rich-editor", "highlight", "math"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-nsh-platform-windows = { version = "=0.8.0", default-features = false, features = ["svg", "rich-editor", "highlight", "math", "media"] }
+nsh-platform-windows = { version = "=0.9.0", default-features = false, features = ["svg", "rich-editor", "highlight", "math", "media"] }
 
 [dev-dependencies]
 rusqlite = { version = "0.43", features = ["trace"] }
-nsh-engine = { version = "=0.8.0", default-features = false }
-nsh-testing = { version = "=0.8.0", default-features = false }
+nsh-engine = { version = "=0.9.0", default-features = false }
+nsh-testing = { version = "=0.9.0", default-features = false }
