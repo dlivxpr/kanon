@@ -397,7 +397,7 @@ fn date_number(
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .child(text(date.day.to_string()).text_size(px(12.0)))
+        .child(text(date.day.to_string()).text_size(px(12.0)).tabular_nums())
 }
 
 /// A task event: its title with the scheduled time-of-day trailing; a
@@ -470,6 +470,7 @@ fn task_event(store: Store, aggregate: TaskAggregate, due_flag: bool) -> impl In
             move || {
                 text(time.map(|time| store.format_time(time)).unwrap_or_default())
                     .text_size(px(10.0))
+                    .tabular_nums()
                     .text_color(tokens::fg_muted())
                     .into_element()
             },
@@ -648,6 +649,7 @@ fn mini_day(store: Store, plan: &Plan, date: LocalDate, month_of: (i32, u8)) -> 
         .child(
             text(date.day.to_string())
                 .text_size(px(12.0))
+                .tabular_nums()
                 .font_weight(FontWeight::NORMAL)
                 .style_when(is_today, |s| s.font_weight(FontWeight::SEMIBOLD))
                 .text_color(move || {

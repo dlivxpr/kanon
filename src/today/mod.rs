@@ -309,6 +309,7 @@ fn carryover_strip(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                         .child(
                             text(move || format!("昨日结转 · {} 项", count.get()))
                                 .text_size(px(13.0))
+                                .tabular_nums()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(tokens::accent_ink),
                         )

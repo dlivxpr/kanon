@@ -105,6 +105,7 @@ fn header(
                 count => format!("{count} 项未完成任务"),
             })
             .text_size(px(13.0))
+            .tabular_nums()
             .text_color(tokens::fg_muted()),
         )
         .child(view().flex_1())
@@ -352,6 +353,7 @@ fn group_section(
                         .child(
                             text(move || format!("{}", items().len()))
                                 .text_size(px(12.0))
+                                .tabular_nums()
                                 .text_color(tokens::fg_muted()),
                         ),
                 )

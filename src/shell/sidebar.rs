@@ -346,6 +346,7 @@ fn project_row(
             move || {
                 text(move || format!("{}", open_count()))
                     .text_size(px(10.0))
+                    .tabular_nums()
                     .text_color(tokens::shell_muted())
                     .px_1()
                     .rounded_full()

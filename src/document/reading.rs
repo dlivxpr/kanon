@@ -172,6 +172,7 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                         format!("{} · {} 更新", book, updated)
                                     })
                                     .text_size(tokens::text_px(11.0))
+                                    .tabular_nums()
                                     .text_color(tokens::fg_muted())
                                     .mb_3(),
                                 )
@@ -227,6 +228,7 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                                 .unwrap_or_default()
                                         })
                                         .text_size(tokens::text_px(11.0))
+                                        .tabular_nums()
                                         .text_color(tokens::fg_muted())
                                         .pt_2()
                                     },

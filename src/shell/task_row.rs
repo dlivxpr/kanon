@@ -289,6 +289,7 @@ fn due_chip(
         format!("截止 {due}{time}")
     })
     .text_size(px(11.0))
+    .tabular_nums()
     .text_color(move || {
         if overdue() {
             tokens::accent()
@@ -327,5 +328,6 @@ fn subtask_progress(subtasks: impl Fn() -> Vec<Subtask> + Copy + 'static) -> imp
         format!("子任务 {done}/{}", subtasks.len())
     })
     .text_size(px(11.0))
+    .tabular_nums()
     .text_color(tokens::fg_muted())
 }
