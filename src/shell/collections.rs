@@ -11,7 +11,8 @@ use nsh_core::prelude::*;
 use crate::domain::{FavoriteEntry, FavoriteKind, TagUsage};
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, app_button, chip, empty_state, input_field, section_heading,
+    ButtonKind, app_button, chip, close_dialog_on_escape, empty_state, input_field,
+    section_heading,
 };
 use crate::ui::theme as tokens;
 
@@ -246,6 +247,8 @@ fn rename_tag_dialog(
     let draft = signal(name);
     let failed = signal(false);
     let close = move || renaming.set(false);
+    let field_ref = element_ref();
+    close_dialog_on_escape(close);
     let save = move |proposed: &str| {
         let proposed = proposed.trim();
         if proposed.is_empty() {
@@ -259,6 +262,12 @@ fn rename_tag_dialog(
         } else {
             failed.set(true);
         }
+    };
+    // End an active IME composition once per submission (Enter or button)
+    // so the dialog close (or the failure state) is not held for it.
+    let commit_and_save = move |proposed: &str| {
+        field_ref.commit_composition();
+        save(proposed);
     };
     nsh_base::dialog()
         .label("重命名标签")
@@ -296,7 +305,8 @@ fn rename_tag_dialog(
                     )
                     .label("新名称")
                     .auto_focus(true)
-                    .on_submit(save),
+                    .element_ref(&field_ref)
+                    .on_submit(commit_and_save),
                 )
                 .child(when(failed, || {
                     text("标签未能保存，请重试。")
@@ -311,7 +321,7 @@ fn rename_tag_dialog(
                         .child(app_button(ButtonKind::Ghost, "取消", close))
                         .child(
                             app_button(ButtonKind::Primary, "保存标签", move || {
-                                draft.with_untracked(|name| save(name))
+                                draft.with_untracked(|name| commit_and_save(name))
                             })
                             .disabled(move || draft.with(|name| name.trim().is_empty())),
                         ),

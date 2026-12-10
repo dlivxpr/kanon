@@ -7,6 +7,7 @@ mod calendar;
 mod collections;
 pub mod context;
 mod create;
+pub mod keymap;
 mod quick_notes;
 mod reminders;
 mod search;
@@ -76,9 +77,7 @@ pub fn workbench(store: Store) -> View {
             untracked(|| store.record_document_visit(id));
         }
     });
-    keyboard_shortcuts(store);
-    on_key("mod+k", move |_| search_open.set(true));
-    on_key("mod+j", move |_| search_open.set(true));
+    register_workbench_shortcuts(store, search_open);
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -212,23 +211,41 @@ fn context_body(
     })
 }
 
-/// Global keyboard shortcuts (docs/ui-design.md §7).
-fn keyboard_shortcuts(store: Store) {
-    on_key("mod+t", move |_| store.open_new_tab());
-    on_key("mod+w", move |_| {
-        let strip = store.strip.get_untracked();
-        if let Some(tab) = strip.tabs.get(strip.active) {
-            store.close_tab(tab.id);
-        }
+/// Global keyboard shortcuts (docs/ui-design.md §7), registered from the
+/// shared [`keymap`] so the bindings match the Settings reference page.
+fn register_workbench_shortcuts(store: Store, search_open: Signal<bool>) {
+    keymap::register(keymap::GLOBAL_ACTIONS, move |action| match action.name() {
+        keymap::OPEN_SEARCH => search_open.set(true),
+        keymap::NEW_TAB => store.open_new_tab(),
+        keymap::CLOSE_TAB => close_active_tab(store),
+        keymap::REOPEN_TAB => store.reopen_tab(),
+        keymap::CYCLE_TAB => store.cycle_tab(),
+        keymap::ACTIVATE_TAB => activate_tab_from(action, store),
+        keymap::TOGGLE_SIDEBAR => store.toggle_sidebar(),
+        keymap::TOGGLE_PANEL => store.toggle_panel(),
+        _ => {}
     });
-    on_key("mod+shift+t", move |_| store.reopen_tab());
-    on_key("mod+tab", move |_| store.cycle_tab());
-    for digit in 1..=9 {
-        let keystroke = format!("mod+{digit}");
-        on_key(&keystroke, move |_| store.activate_tab(digit as usize - 1));
+}
+
+/// The CloseTab action: closes the active tab, if there is one.
+fn close_active_tab(store: Store) {
+    let strip = store.strip.get_untracked();
+    if let Some(tab) = strip.tabs.get(strip.active) {
+        store.close_tab(tab.id);
     }
-    on_key("mod+\\", move |_| store.toggle_sidebar());
-    on_key("mod+.", move |_| store.toggle_panel());
+}
+
+/// The ActivateTab action's 1-based `index` argument selects a tab.
+fn activate_tab_from(action: &nsh_core::actions::Action, store: Store) {
+    let Some(index) = action
+        .args()
+        .and_then(|args| args.get("index"))
+        .and_then(serde_json::Value::as_u64)
+        .filter(|index| *index >= 1)
+    else {
+        return;
+    };
+    store.activate_tab((index - 1) as usize);
 }
 
 /// The main canvas: the active tab's view.

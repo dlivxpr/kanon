@@ -157,6 +157,7 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
                         .unwrap_or_default()
                 })
                 .text_size(tokens::text_px(12.0))
+                .tabular_nums()
                 .text_color(tokens::fg_muted())
             },
         ))
@@ -289,6 +290,7 @@ fn due_chip(
         format!("截止 {due}{time}")
     })
     .text_size(px(11.0))
+    .tabular_nums()
     .text_color(move || {
         if overdue() {
             tokens::accent()
@@ -327,5 +329,6 @@ fn subtask_progress(subtasks: impl Fn() -> Vec<Subtask> + Copy + 'static) -> imp
         format!("子任务 {done}/{}", subtasks.len())
     })
     .text_size(px(11.0))
+    .tabular_nums()
     .text_color(tokens::fg_muted())
 }

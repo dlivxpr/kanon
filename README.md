@@ -1,24 +1,24 @@
 # kanon
 
-Kanon 是一款面向 Windows 和 macOS 的纯 Rust 应用，基于 [Native Shell 0.8.0](https://github.com/longbridge/nsh/releases/tag/v0.8.0)。`nsh.json` 将 `src/lib.rs` 中的 `App` 指定为 Rust 根组件。
+Kanon 是一款面向 Windows 和 macOS 的纯 Rust 应用，基于 [Native Shell 0.9.0](https://github.com/longbridge/nsh/releases/tag/v0.9.0)。`nsh.json` 将 `src/lib.rs` 中的 `App` 指定为 Rust 根组件。
 
-从源码开发时，通过 [rustup](https://rustup.rs/) 安装稳定版 Rust。NSH 0.8.0 要求 Rust 1.97 或更新版本。macOS 需要 Xcode Command Line Tools，Windows 需要 Visual Studio Build Tools 的 C++ 桌面开发工作负载和 Windows SDK。
+从源码开发时，通过 [rustup](https://rustup.rs/) 安装稳定版 Rust。NSH 0.9.0 要求 Rust 1.97 或更新版本。macOS 需要 Xcode Command Line Tools，Windows 需要 Visual Studio Build Tools 的 C++ 桌面开发工作负载和 Windows SDK。
 
 安装与 `Cargo.toml` 中 `nsh-*` 依赖同版本的 NSH CLI。官方脚本默认安装最新版本，设置 `NSH_VERSION` 可指定版本。[NSH 安装指南](https://nsh.dev/docs/installation.md#installing-a-release)
 
 ```sh
 # macOS
-curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.8.0/install.sh | NSH_VERSION=v0.8.0 sh
+curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.9.0/install.sh | NSH_VERSION=v0.9.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
 ```powershell
 # Windows PowerShell
-$env:NSH_VERSION = 'v0.8.0'
-irm https://github.com/longbridge/nsh/releases/download/v0.8.0/install.ps1 | iex
+$env:NSH_VERSION = 'v0.9.0'
+irm https://github.com/longbridge/nsh/releases/download/v0.9.0/install.ps1 | iex
 ```
 
-Windows 安装后可在新的终端运行 `nsh --version`，确认版本为 `0.8.0`。从项目根目录运行以下命令。
+Windows 安装后可在新的终端运行 `nsh --version`，确认版本为 `0.9.0`。从项目根目录运行以下命令。
 
 ```sh
 nsh run                      # 在当前平台运行桌面应用

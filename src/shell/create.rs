@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use crate::document::templates::{TEMPLATES, Template};
 use crate::ui::{
     chrome::{Icon, icon},
-    controls::{ButtonKind, app_button, input_field},
+    controls::{ButtonKind, app_button, close_dialog_on_escape, input_field},
     theme as tokens,
 };
 
@@ -67,6 +67,7 @@ pub(super) fn create_dialog(
         _ => creation_form(store, active, screen).into_element(),
     };
     let enter = crate::ui::motion::dialog_enter();
+    close_dialog_on_escape(close);
     nsh_base::dialog()
         .label(title)
         .on_cancel(close)
@@ -136,6 +137,7 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
         _ => String::new(),
     });
     let error = signal(false);
+    let name_ref = element_ref();
     let submit = move || {
         let name = draft.get_untracked();
         let name = name.trim();
@@ -161,6 +163,12 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
             error.set(true);
         }
     };
+    // End an active IME composition once per submission (Enter or button)
+    // so the dialog close (or the error state) is not held for it.
+    let commit_and_submit = move || {
+        name_ref.commit_composition();
+        submit();
+    };
     view()
         .gap_3()
         .child(text("名称").text_sm().text_color(tokens::fg_muted))
@@ -173,7 +181,8 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
                 )
                 .label("名称")
                 .auto_focus(true)
-                .on_submit(move |_: &str| submit()),
+                .element_ref(&name_ref)
+                .on_submit(move |_: &str| commit_and_submit()),
             ),
         )
         .child(matches!(screen, Create::Document(_)).then(|| {
@@ -202,7 +211,7 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
                 .text_color(tokens::danger)
         }))
         .child(
-            app_button(ButtonKind::Primary, "创建", submit)
+            app_button(ButtonKind::Primary, "创建", commit_and_submit)
                 .self_end()
                 .disabled(move || {
                     draft.with(|name| name.trim().is_empty())

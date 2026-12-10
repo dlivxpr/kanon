@@ -106,8 +106,8 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
             finish();
         }
     };
-    on_key_with(
-        "mod+e",
+    crate::shell::keymap::on_key_with_action(
+        crate::shell::keymap::TOGGLE_READ_EDIT,
         KeyOptions {
             when: When::Always,
             over_focused: OverFocused::Always,

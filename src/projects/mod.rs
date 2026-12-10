@@ -205,6 +205,7 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
                         format!("{}%", percent)
                     })
                     .text_size(px(12.0))
+                    .tabular_nums()
                     .text_color(tokens::fg_muted()),
                 )
                 .child(scope_chip(store, project_id)),
@@ -408,6 +409,7 @@ fn metric(
     stat.child(
         text(move || format!("{}", value()))
             .text_size(px(23.0))
+            .tabular_nums()
             .font_weight(FontWeight::BOLD)
             .text_color(tokens::fg_primary()),
     )
@@ -559,6 +561,7 @@ fn milestone_row(
                             .unwrap_or_default()
                     })
                     .text_size(px(11.0))
+                    .tabular_nums()
                     .text_color(tokens::fg_muted()),
                 )
                 .child(dynamic(move || {
@@ -591,6 +594,7 @@ fn milestone_row(
                         format!("{}/{} 项完成", done, total)
                     })
                     .text_size(px(11.0))
+                    .tabular_nums()
                     .text_color(tokens::fg_muted()),
                 )
                 .child(
@@ -749,6 +753,12 @@ fn task_list(store: Store, project_id: i64) -> impl IntoElement {
     let draft = signal(String::new());
     let filter = signal(None::<TaskStatus>);
     let by_milestone = signal(false);
+    let field_ref = element_ref();
+    let submit = move |text: &str| {
+        if store.create_project_task(project_id, text).is_some() {
+            draft.set(String::new());
+        }
+    };
     let tasks = computed(move || store.project_tasks(project_id));
     let states = [
         TaskStatus::Todo,
@@ -783,22 +793,15 @@ fn task_list(store: Store, project_id: i64) -> impl IntoElement {
                     .gap_2()
                     .child(submit_field(
                         "添加项目任务，回车创建",
+                        &field_ref,
                         move || draft.get(),
                         move |text: &str| draft.set(text.to_owned()),
-                        move |text: &str| {
-                            if store.create_project_task(project_id, text).is_some() {
-                                draft.set(String::new());
-                            }
-                        },
+                        submit,
                     ))
                     .child(
                         app_button(ButtonKind::Positive, "添加任务", move || {
-                            if store
-                                .create_project_task(project_id, &draft.get())
-                                .is_some()
-                            {
-                                draft.set(String::new());
-                            }
+                            field_ref.commit_composition();
+                            submit(&draft.get_untracked())
                         })
                         .test_id("project-quick-add"),
                     ),
@@ -1058,6 +1061,7 @@ fn lane_column(
                 .child(
                     text(move || format!("{}", items().len()))
                         .text_size(px(11.0))
+                        .tabular_nums()
                         .text_color(tokens::fg_muted()),
                 ),
         )
@@ -1205,6 +1209,7 @@ fn board_card(
                     move || {
                         text(format!("{}/{}", done_subs, total_subs))
                             .text_size(px(11.0))
+                            .tabular_nums()
                             .text_color(tokens::fg_muted())
                     },
                 ))

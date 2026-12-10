@@ -279,6 +279,16 @@ pub(crate) fn divider() -> View {
 
 pub(crate) const PAPER_TITLE_SIZE: f32 = 32.0;
 
+/// Vertical room the paper keeps around the caret when the editor
+/// scrolls the selection into view (NSH's `scroll_margin`, ProseMirror's
+/// `scrollMargin`). The editing surface pins the 44 pt format bar
+/// directly above the editor's scroll port, so `SCROLL_MARGIN_TOP` keeps
+/// a typed line comfortably clear of it; `SCROLL_MARGIN_BOTTOM` keeps the
+/// selection off the window's bottom edge. The margin only changes where
+/// the scroll lands — the document's own layout is untouched.
+const SCROLL_MARGIN_TOP: f32 = 60.0;
+const SCROLL_MARGIN_BOTTOM: f32 = 40.0;
+
 /// Reading and writing use the same typography. NSH supplies the document
 /// structure but leaves the visible treatment of its nodes and marks to us.
 pub(crate) fn paper_body() -> RichEditorElement {
@@ -310,6 +320,12 @@ pub(crate) fn paper_body() -> RichEditorElement {
         .map(|(name, class)| (name.into(), class.into()))
         .into(),
     );
+    // NSH 0.9 split the old `list_marker` part into `bullet_marker` and
+    // `ordered_marker`. Both draw in the semantic muted foreground
+    // (theme.json's `muted-foreground`, `theme().muted_foreground`), so
+    // list markers read as quiet secondary chrome in light and dark.
+    classes.bullet_marker = Some("text-muted-foreground".into());
+    classes.ordered_marker = Some("text-muted-foreground".into());
     classes.task_checkbox = Some(
         "size-4 mt-1.5 mr-2 flex-none rounded-sm border border-(--fg-muted) checked:border-(--positive) checked:bg-(--positive) focus-within:outline-2 focus-within:outline-(--accent-ink)".into(),
     );
@@ -317,6 +333,11 @@ pub(crate) fn paper_body() -> RichEditorElement {
     rich_editor()
         .classes(classes)
         .styles(paper_body_styles)
+        .scroll_margin(EdgeInsets {
+            top: px(SCROLL_MARGIN_TOP),
+            bottom: px(SCROLL_MARGIN_BOTTOM),
+            ..Default::default()
+        })
         .text_size(tokens::text_px(15.0))
         .line_height(LineHeight::Multiple(1.78))
         .text_color(tokens::fg_body)

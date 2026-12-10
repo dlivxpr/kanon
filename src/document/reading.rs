@@ -46,8 +46,8 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
         },
         move |_| request_edit(store, tab_id, document_id),
     );
-    on_key_with(
-        "mod+e",
+    crate::shell::keymap::on_key_with_action(
+        crate::shell::keymap::TOGGLE_READ_EDIT,
         KeyOptions {
             when: When::Always,
             over_focused: OverFocused::Always,
@@ -172,23 +172,30 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                         format!("{} · {} 更新", book, updated)
                                     })
                                     .text_size(tokens::text_px(11.0))
+                                    .tabular_nums()
                                     .text_color(tokens::fg_muted())
                                     .mb_3(),
                                 )
                                 .child(dynamic(move || {
-                                    epoch.get();
+                                    let epoch_value = epoch.get();
                                     // `shown_body` is the committed body
                                     // this session was built from (the
-                                    // sync effect keeps it current), so
-                                    // the editor rebuilds only when the
-                                    // body actually changes.
-                                    let body = shown_body.get();
+                                    // sync effect keeps it current), read
+                                    // untracked so an in-place checklist
+                                    // toggle does not rebuild the session;
+                                    // only `epoch` (an external body change)
+                                    // rebuilds the editor.
+                                    let body = shown_body.get_untracked();
                                     let session = build_session(
                                         &body,
                                         NodeViews::new()
                                             .with(
                                                 "taskItem",
-                                                Arc::new(ReadingTaskItem { store, document_id }),
+                                                Arc::new(ReadingTaskItem {
+                                                    store,
+                                                    document_id,
+                                                    shown_body,
+                                                }),
                                             )
                                             .with(CARD_NODE, Arc::new(TaskCardView { store }))
                                             .with(
@@ -199,21 +206,13 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                             ),
                                     );
                                     current.set(Some(session.clone()));
-                                    let change_session = session.clone();
                                     editor_ui::paper_body()
-                                        .key(format!("reading-{document_id}-{}", epoch.get()))
+                                        .key(format!("reading-{document_id}-{epoch_value}"))
                                         .editor(session)
                                         .editable(false)
                                         .accessibility_label("文档正文")
                                         .placeholder("正文为空")
                                         .show_only_when_editable(false)
-                                        .on_change(move |_: &_| {
-                                            // A reading Checklist toggle: persist
-                                            // the body in place, keeping the view.
-                                            let body = doc_markdown(&change_session);
-                                            shown_body.set(body.clone());
-                                            store.toggle_reading_checklist(document_id, &body);
-                                        })
                                         .into_element()
                                 }))
                                 .child(when(
@@ -227,6 +226,7 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                                 .unwrap_or_default()
                                         })
                                         .text_size(tokens::text_px(11.0))
+                                        .tabular_nums()
                                         .text_color(tokens::fg_muted())
                                         .pt_2()
                                     },
@@ -533,12 +533,14 @@ fn outline_rail(
 struct ReadingTaskItem {
     store: Store,
     document_id: i64,
+    shown_body: Signal<String>,
 }
 
 impl NodeView for ReadingTaskItem {
     fn create(&self, cx: &NodeViewCx, _node: &Node) -> AnyElement {
         let store = self.store;
         let document_id = self.document_id;
+        let shown_body = self.shown_body;
         let session = cx.session.clone();
         let pos = cx.get_pos();
         let node = cx.node();
@@ -563,8 +565,24 @@ impl NodeView for ReadingTaskItem {
                         }
                         let Some(pos) = pos() else { return };
                         let mut change = session.state().tr();
-                        let _ = change.set_node_attribute(pos, "checked", Value::Bool(*next));
-                        let _ = session.dispatch(change);
+                        if change
+                            .set_node_attribute(pos, "checked", Value::Bool(*next))
+                            .is_err()
+                        {
+                            return;
+                        }
+                        if session.dispatch(change).is_err() {
+                            return;
+                        }
+                        // Persist the checklist toggle in place. Record the
+                        // session's body before bumping the store so the
+                        // sync effect sees no drift and keeps the session
+                        // mounted. Selection/focus transactions (including
+                        // the starter kit's trailing-node normalization)
+                        // do not write the Document or rebuild the editor.
+                        let body = doc_markdown(&session);
+                        shown_body.set(body.clone());
+                        store.toggle_reading_checklist(document_id, &body);
                     })
                     .size(px(16.0))
                     .flex_none()

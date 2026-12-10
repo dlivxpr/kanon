@@ -14,6 +14,7 @@ use crate::ui::{
 use super::{
     Store,
     calendar::PREF_WEEK_START,
+    keymap,
     sidebar::NAV,
     store::{
         PREF_CALENDAR_RANGE, PREF_CARRYOVER, PREF_DOCUMENT_WIDTH, PREF_OUTLINE, PREF_START_PAGE,
@@ -388,46 +389,41 @@ fn settings_page(store: Store, page: Page, failed: Signal<bool>) -> View {
         Page::Notifications => notification_page(store, content, failed),
         Page::Data => data_page(store, content),
         Page::Shortcuts => {
-            let modifier = if cfg!(target_os = "macos") {
-                "⌘"
-            } else {
-                "Ctrl"
-            };
-            content.children(
-                [
-                    (Some("K"), "打开全局搜索与命令面板"),
-                    (Some("T"), "新建工作标签页"),
-                    (Some("Shift + T"), "恢复刚关闭的标签页"),
-                    (Some("W"), "关闭当前标签页"),
-                    (Some("Tab"), "切换到下一个工作标签页"),
-                    (Some("1–9"), "切换到对应标签页"),
-                    (Some("\\"), "折叠或展开主导航"),
-                    (Some("."), "展开或收起上下文面板"),
-                    (Some("E"), "在文档页面切换阅读态与编辑态"),
-                    (None, "用 / 打开块插入菜单，用 @ 提及对象"),
-                    (Some("Enter"), "在小记输入框快速发布"),
-                ]
-                .map(|(key, title)| {
-                    view()
-                        .flex_row()
-                        .justify_between()
-                        .items_center()
-                        .gap_2()
-                        .py_2()
-                        .border_b_1()
-                        .border_color(tokens::border_subtle)
-                        .child(text(title).text_sm().text_color(tokens::fg_body))
-                        .child(key.map(|key| {
-                            text(format!("{modifier} + {key}"))
-                                .text_xs()
-                                .px_2()
-                                .py_1()
-                                .rounded(tokens::radius_row())
-                                .bg(tokens::control_bg)
-                                .text_color(tokens::fg_primary)
-                        }))
-                }),
-            )
+            // The reference rows and their keystrokes come from the shared
+            // workbench keymap (`docs/ui-design.md §7`), so the labels here
+            // always match the live bindings on both platforms.
+            let shared = keymap::current();
+            content.children(keymap::SHORTCUT_ROWS.iter().map(|row| {
+                let mut labels: Vec<String> = row
+                    .actions
+                    .iter()
+                    .flat_map(|action| shared.keystrokes_for(action, &[]))
+                    .map(keystroke_label)
+                    .collect();
+                labels.sort();
+                labels.dedup();
+                let chips = view().flex_row().gap_1().flex_wrap().justify_end().children(
+                    labels.iter().map(|label| {
+                        text(label.clone())
+                            .text_xs()
+                            .px_2()
+                            .py_1()
+                            .rounded(tokens::radius_row())
+                            .bg(tokens::control_bg)
+                            .text_color(tokens::fg_primary)
+                    }),
+                );
+                view()
+                    .flex_row()
+                    .justify_between()
+                    .items_center()
+                    .gap_2()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(tokens::border_subtle)
+                    .child(text(row.title).text_sm().text_color(tokens::fg_body))
+                    .child(chips)
+            }))
         }
         Page::About => about_page(content),
     }
@@ -604,7 +600,7 @@ fn about_page(content: View) -> View {
                             app_button(ButtonKind::Soft, "复制版本信息", move || {
                                 copying.set(true);
                                 copy_result.set(None);
-                                let answer = set_clipboard(version_info.clone());
+                                let answer = set_clipboard_text(version_info.clone());
                                 spawn(async move {
                                     let result = answer.await;
                                     batch(|| {

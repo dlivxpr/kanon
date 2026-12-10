@@ -385,6 +385,51 @@ fn the_right_panel_quick_capture_publishes_tagless_notes() -> Result<(), String>
 }
 
 #[test]
+fn rapid_consecutive_quick_note_publishes_finalize_composition_and_clear(
+) -> Result<(), String> {
+    let path = temp_db("note-rapid-ime");
+    let now = "2026-11-20 09:00";
+    let mut app = start(&path, now);
+    open_quick_notes(&mut app)?;
+
+    // First note: the IME still composes when 发布 fires.
+    app.clear_commands();
+    app.type_text("label:小记正文", "第一条想法")?;
+    app.compose("label:小记正文", "xiangfa")?;
+    app.press("id:publish-note")?;
+    app.wait_for("第一条想法")?;
+    assert!(
+        app.screen().sent(&nsh_core::Command::CommitComposition),
+        "publishing finalizes an active IME composition"
+    );
+    assert_eq!(
+        app.screen().input_text("label:小记正文")?,
+        Some(""),
+        "the composer body clears for the next note"
+    );
+
+    // Second note through the keyboard shortcut, back to back.
+    app.type_text("label:小记正文", "第二条想法")?;
+    app.press_key("mod+enter")?;
+    app.wait_for("第二条想法")?;
+    assert_eq!(
+        app.screen().input_text("label:小记正文")?,
+        Some(""),
+        "the composer stays clean after the shortcut publish"
+    );
+    drop(app);
+
+    // Both notes persisted against the workspace.
+    let mut app = start(&path, now);
+    open_quick_notes(&mut app)?;
+    app.wait_for("第一条想法")?;
+    app.wait_for("第二条想法")?;
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
 fn favorites_bucket_lists_books_and_documents_and_unfavorites() -> Result<(), String> {
     let path = temp_db("favorites-view");
     let now = "2026-11-20 09:00";

@@ -397,7 +397,7 @@ fn date_number(
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .child(text(date.day.to_string()).text_size(px(12.0)))
+        .child(text(date.day.to_string()).text_size(px(12.0)).tabular_nums())
 }
 
 /// A task event: its title with the scheduled time-of-day trailing; a
@@ -470,6 +470,7 @@ fn task_event(store: Store, aggregate: TaskAggregate, due_flag: bool) -> impl In
             move || {
                 text(time.map(|time| store.format_time(time)).unwrap_or_default())
                     .text_size(px(10.0))
+                    .tabular_nums()
                     .text_color(tokens::fg_muted())
                     .into_element()
             },
@@ -517,6 +518,7 @@ fn quick_add_row(
     quick_add_day: Signal<Option<LocalDate>>,
 ) -> impl IntoElement {
     let draft = signal(String::new());
+    let field_ref = element_ref();
     let submit = move |text: &str| {
         if let Some(id) = store.create_task_on(date, text) {
             quick_add_day.set(None);
@@ -531,6 +533,7 @@ fn quick_add_row(
         .pt_1()
         .child(submit_field(
             "添加任务，回车保存",
+            &field_ref,
             move || draft.get(),
             move |text: &str| draft.set(text.to_owned()),
             submit,
@@ -539,6 +542,7 @@ fn quick_add_row(
             move || !draft.get().trim().is_empty(),
             move || {
                 app_button(ButtonKind::Positive, "添加", move || {
+                    field_ref.commit_composition();
                     draft.with_untracked(|title| submit(title));
                 })
                 .test_id("calendar-add-submit")
@@ -648,6 +652,7 @@ fn mini_day(store: Store, plan: &Plan, date: LocalDate, month_of: (i32, u8)) -> 
         .child(
             text(date.day.to_string())
                 .text_size(px(12.0))
+                .tabular_nums()
                 .font_weight(FontWeight::NORMAL)
                 .style_when(is_today, |s| s.font_weight(FontWeight::SEMIBOLD))
                 .text_color(move || {
