@@ -46,8 +46,8 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
         },
         move |_| request_edit(store, tab_id, document_id),
     );
-    on_key_with(
-        "mod+e",
+    crate::shell::keymap::on_key_with_action(
+        crate::shell::keymap::TOGGLE_READ_EDIT,
         KeyOptions {
             when: When::Always,
             over_focused: OverFocused::Always,
