@@ -246,11 +246,15 @@ fn rename_tag_dialog(
     let draft = signal(name);
     let failed = signal(false);
     let close = move || renaming.set(false);
+    let field_ref = element_ref();
     let save = move |proposed: &str| {
         let proposed = proposed.trim();
         if proposed.is_empty() {
             return;
         }
+        // End an active IME composition so the dialog close (or the
+        // failure state) is not held for a composition the user never ends.
+        field_ref.commit_composition();
         if let Some(survivor) = store.rename_tag(id, proposed) {
             close();
             if survivor != id {
@@ -296,6 +300,7 @@ fn rename_tag_dialog(
                     )
                     .label("新名称")
                     .auto_focus(true)
+                    .element_ref(&field_ref)
                     .on_submit(save),
                 )
                 .child(when(failed, || {

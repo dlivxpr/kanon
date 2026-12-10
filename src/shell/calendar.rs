@@ -517,7 +517,9 @@ fn quick_add_row(
     quick_add_day: Signal<Option<LocalDate>>,
 ) -> impl IntoElement {
     let draft = signal(String::new());
+    let field_ref = element_ref();
     let submit = move |text: &str| {
+        field_ref.commit_composition();
         if let Some(id) = store.create_task_on(date, text) {
             quick_add_day.set(None);
             store.open_task(id);
@@ -531,6 +533,7 @@ fn quick_add_row(
         .pt_1()
         .child(submit_field(
             "添加任务，回车保存",
+            &field_ref,
             move || draft.get(),
             move |text: &str| draft.set(text.to_owned()),
             submit,

@@ -136,12 +136,16 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
         _ => String::new(),
     });
     let error = signal(false);
+    let name_ref = element_ref();
     let submit = move || {
         let name = draft.get_untracked();
         let name = name.trim();
         if name.is_empty() {
             return;
         }
+        // End an active IME composition so the dialog close (or the error
+        // state) is not held for a composition the user never ends.
+        name_ref.commit_composition();
         let created = match screen {
             Create::Task => store.create_inbox_task(name).map(|id| store.open_task(id)),
             Create::Book => store
@@ -173,6 +177,7 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
                 )
                 .label("名称")
                 .auto_focus(true)
+                .element_ref(&name_ref)
                 .on_submit(move |_: &str| submit()),
             ),
         )

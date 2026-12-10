@@ -223,29 +223,29 @@ pub fn kb_shelf(store: Store) -> impl IntoElement {
                 .child(when(
                     move || creating.get(),
                     move || {
+                        let field_ref = element_ref();
+                        let submit = move |text: &str| {
+                            field_ref.commit_composition();
+                            if let Some(id) = store.create_knowledge_base(text) {
+                                draft.set(String::new());
+                                creating.set(false);
+                                store.open_book(id);
+                            }
+                        };
                         view()
                             .flex_row()
                             .items_center()
                             .gap_2()
                             .child(submit_field(
                                 "知识库名称，回车创建",
+                                &field_ref,
                                 move || draft.get(),
                                 move |text: &str| draft.set(text.to_owned()),
-                                move |text: &str| {
-                                    if let Some(id) = store.create_knowledge_base(text) {
-                                        draft.set(String::new());
-                                        creating.set(false);
-                                        store.open_book(id);
-                                    }
-                                },
+                                submit,
                             ))
                             .child(
                                 app_button(ButtonKind::Positive, "创建", move || {
-                                    if let Some(id) = store.create_knowledge_base(&draft.get()) {
-                                        draft.set(String::new());
-                                        creating.set(false);
-                                        store.open_book(id);
-                                    }
+                                    submit(&draft.get())
                                 })
                                 .test_id("kb-create"),
                             )
@@ -533,6 +533,8 @@ fn book_edit_form(store: Store, id: i64, editing: Signal<Option<i64>>) -> impl I
             .map(|kb| kb.description)
             .unwrap_or_default(),
     );
+    let name_ref = element_ref();
+    let description_ref = element_ref();
     view()
         .flex_col()
         .gap_2()
@@ -544,12 +546,14 @@ fn book_edit_form(store: Store, id: i64, editing: Signal<Option<i64>>) -> impl I
         .bg(move || theme().card)
         .child(submit_field(
             "名称",
+            &name_ref,
             move || name.get(),
             move |text: &str| name.set(text.to_owned()),
             move |_: &str| {},
         ))
         .child(submit_field(
             "简介",
+            &description_ref,
             move || description.get(),
             move |text: &str| description.set(text.to_owned()),
             move |_: &str| {},
@@ -756,6 +760,13 @@ pub fn catalog_sidebar(
                     move || pending.get().is_some(),
                     move || {
                         let kind = pending.get().expect("pending");
+                        let field_ref = element_ref();
+                        let submit = move |text: &str| {
+                            field_ref.commit_composition();
+                            commit_create(store, book_id, kind, text, root_parent);
+                            draft.set(String::new());
+                            pending.set(None);
+                        };
                         let (label, placeholder): (String, String) = match kind {
                             PendingCreate::Document { parent } => match parent.or(root_parent) {
                                 Some(parent) => (
@@ -799,25 +810,14 @@ pub fn catalog_sidebar(
                                     .gap_1()
                                     .child(submit_field(
                                         placeholder,
+                                        &field_ref,
                                         move || draft.get(),
                                         move |text: &str| draft.set(text.to_owned()),
-                                        move |text: &str| {
-                                            commit_create(store, book_id, kind, text, root_parent);
-                                            draft.set(String::new());
-                                            pending.set(None);
-                                        },
+                                        submit,
                                     ))
                                     .child(
                                         app_button(ButtonKind::Positive, "创建", move || {
-                                            commit_create(
-                                                store,
-                                                book_id,
-                                                kind,
-                                                &draft.get(),
-                                                root_parent,
-                                            );
-                                            draft.set(String::new());
-                                            pending.set(None);
+                                            submit(&draft.get())
                                         })
                                         .test_id("catalog-create"),
                                     )

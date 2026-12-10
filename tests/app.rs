@@ -142,6 +142,54 @@ fn creating_scheduling_completing_and_editing_a_task_survives_restart() -> Resul
 }
 
 #[test]
+fn rapid_consecutive_today_quick_adds_finalize_composition_and_clear_the_draft(
+) -> Result<(), String> {
+    let path = temp_db("quick-add-ime");
+    let now = "2026-11-20 09:00";
+    let mut app = start(&path, now);
+    app.wait_for("id:date-strip")?;
+    let field = "label:添加任务，回车保存到所选日期";
+
+    // First entry: the IME still composes when the commit button fires.
+    app.clear_commands();
+    app.type_text(field, "第一项任务")?;
+    app.compose(field, "ren")?;
+    app.press("id:quick-add")?;
+    app.wait_for("第一项任务")?;
+    assert!(
+        app.screen().sent(&nsh_core::Command::CommitComposition),
+        "submitting through the button finalizes an active IME composition"
+    );
+    assert_eq!(
+        app.screen().input_text(field)?,
+        Some(""),
+        "the quick-add field clears for the next entry"
+    );
+    // Creating a task opened its detail; put it away for the next entry.
+    app.press("关闭任务详情")?;
+
+    // Second entry straight through Enter, back to back.
+    app.type_text(field, "第二项任务")?;
+    app.submit(field)?;
+    app.wait_for("第二项任务")?;
+    assert_eq!(
+        app.screen().input_text(field)?,
+        Some(""),
+        "the field stays clean after an Enter submit"
+    );
+    drop(app);
+
+    // Both tasks persisted against the workspace.
+    let mut app = start(&path, now);
+    app.wait_for("id:date-strip")?;
+    app.wait_for("第一项任务")?;
+    app.wait_for("第二项任务")?;
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
 fn today_view_toggles_the_circle_strictly_between_done_and_todo() -> Result<(), String> {
     let path = temp_db("circle");
     let mut app = start(&path, "2026-11-20 09:00");
