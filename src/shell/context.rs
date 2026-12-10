@@ -716,6 +716,13 @@ fn capture_option(
 /// The capture box (docs/kanon.html `.capture-box`): the quick entry
 /// plus the hint naming where the Task lands and its commit button.
 fn capture_box(store: Store, capture: Signal<String>) -> impl IntoElement {
+    let field_ref = element_ref();
+    let submit = move |text: &str| {
+        field_ref.commit_composition();
+        if store.create_inbox_task(text).is_some() {
+            capture.set(String::new());
+        }
+    };
     view()
         .flex_col()
         .gap_2()
@@ -727,13 +734,10 @@ fn capture_box(store: Store, capture: Signal<String>) -> impl IntoElement {
         .border_color(tokens::border_default())
         .child(submit_field(
             "速记待办，回车保存",
+            &field_ref,
             move || capture.get(),
             move |text: &str| capture.set(text.to_owned()),
-            move |text: &str| {
-                if store.create_inbox_task(text).is_some() {
-                    capture.set(String::new());
-                }
-            },
+            submit,
         ))
         .child(
             view()
@@ -749,9 +753,7 @@ fn capture_box(store: Store, capture: Signal<String>) -> impl IntoElement {
                         .text_color(tokens::fg_muted()),
                 )
                 .child(app_button(ButtonKind::Primary, "添加任务", move || {
-                    if store.create_inbox_task(&capture.get()).is_some() {
-                        capture.set(String::new());
-                    }
+                    submit(&capture.get_untracked())
                 })),
         )
 }
@@ -809,6 +811,7 @@ fn overview_group(
                     .child(
                         text(move || format!("{}", items().len()))
                             .text_size(px(11.0))
+                            .tabular_nums()
                             .text_color(tokens::fg_muted()),
                     )
             },

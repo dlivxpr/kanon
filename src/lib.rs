@@ -15,6 +15,8 @@ mod today;
 mod ui;
 mod upcoming;
 
+pub use shell::keymap;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -71,6 +73,11 @@ fn native(registry: &mut Registry) {
 /// The application root declares the window that hosts the workbench.
 #[component]
 pub fn App(props: AppProps) -> impl IntoElement {
+    // Pin the active locale so the platform text engines shape Simplified
+    // Chinese Han glyph variants (NSH 0.9.0, #4135) even on a host OS set
+    // to English or Japanese. Kanon's UI strings are Chinese regardless of
+    // the system language.
+    nsh_core::i18n::set_locale(nsh_core::platform::Locale::parse("zh-CN"));
     desktop::main_window(move || workbench(&props))
 }
 

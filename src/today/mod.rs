@@ -309,6 +309,7 @@ fn carryover_strip(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                         .child(
                             text(move || format!("昨日结转 · {} 项", count.get()))
                                 .text_size(px(13.0))
+                                .tabular_nums()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(tokens::accent_ink),
                         )
@@ -378,7 +379,9 @@ fn stat(label: &'static str, value: impl Fn() -> usize + 'static) -> impl IntoEl
 /// The quick-create row: a task title enters the selected date.
 fn quick_add(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
     let draft = signal(String::new());
+    let field_ref = element_ref();
     let submit = move |title: &str| {
+        field_ref.commit_composition();
         if let Some(id) = store.create_task_on(day.get(), title) {
             draft.set(String::new());
             store.open_task(id);
@@ -390,6 +393,7 @@ fn quick_add(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
         .gap_2()
         .child(submit_field(
             "添加任务，回车保存到所选日期",
+            &field_ref,
             move || draft.get(),
             move |text: &str| draft.set(text.to_owned()),
             submit,

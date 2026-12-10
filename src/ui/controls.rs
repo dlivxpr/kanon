@@ -108,6 +108,25 @@ fn button_base(kind: ButtonKind, on_press: impl Fn() + 'static) -> nsh_base::But
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
 }
 
+/// Closes the surrounding dialog on Escape even while one of its text
+/// fields holds the keyboard focus. NSH 0.9.0 leaves a focused field on
+/// Escape (the platforms' field behavior, #4021), so an unbound Escape in
+/// an auto-focused input only blurs it and the dialog stays open; dialogs
+/// with an auto-focused input bind Escape themselves, as `nsh_base`'s
+/// command palette does. The binding lives as long as the dialog's
+/// region (it is registered while the dialog builds).
+pub(crate) fn close_dialog_on_escape(close: impl Fn() + Copy + 'static) {
+    on_key_with(
+        "escape",
+        KeyOptions {
+            when: nsh_core::keymap::When::Always,
+            repeat: false,
+            ..Default::default()
+        },
+        move |_| close(),
+    );
+}
+
 /// A themed modal card; NSH owns focus and dismissal.
 pub(crate) fn dialog_card(
     title: impl Into<SharedString>,
@@ -233,19 +252,31 @@ pub(crate) fn field_error(
 }
 
 /// The same field plus an Enter-to-commit handler (quick capture boxes
-/// and the Knowledge Base creation rows, where Enter commits).
+/// and the Knowledge Base creation rows, where Enter commits). `field_ref`
+/// carries the input (`nsh_base::input().element_ref`): Enter finalizes
+/// an active IME composition before the submit runs, so the draft the
+/// submit clears is the text the user saw. Callers whose commit button
+/// lives beside the field share the same ref and call
+/// `field_ref.commit_composition()` in their handler, covering the press
+/// path as well.
 pub fn submit_field(
     placeholder: impl Into<String> + Clone + 'static,
+    field_ref: &ElementRef,
     value: impl Fn() -> String + 'static,
     on_change: impl Fn(&str) + 'static,
     on_submit: impl Fn(&str) + 'static,
 ) -> impl IntoElement {
     let label: String = placeholder.into();
     let placeholder_text = label.clone();
+    let field_ref = *field_ref;
     nsh_base::input()
+        .element_ref(&field_ref)
         .value(value)
         .on_change(on_change)
-        .on_submit(on_submit)
+        .on_submit(move |text: &str| {
+            field_ref.commit_composition();
+            on_submit(text);
+        })
         .placeholder(move || placeholder_text.clone())
         .label(move || label.clone())
         .placeholder_color(|| color(theme().muted_foreground))

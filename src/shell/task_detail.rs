@@ -370,7 +370,8 @@ fn date_time_editor(
                             date_error.set(Some(DATE_CORRECTION));
                         }
                     })
-                    .label(date_label),
+                    .label(date_label)
+                    .tabular_nums(),
                 )
                 .child(
                     input()
@@ -395,7 +396,8 @@ fn date_time_editor(
                         .border_color(move || theme().background.opacity(0.0))
                         .focus(|s| s.border_color(tokens::accent()))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
-                        .label(time_label),
+                        .label(time_label)
+                        .tabular_nums(),
                 )
                 .child(when(
                     move || {

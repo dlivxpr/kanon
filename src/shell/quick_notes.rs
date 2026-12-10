@@ -161,19 +161,27 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
     let composer_focused = signal(false);
     composer_ref.on_focus_in(move || composer_focused.set(true));
     composer_ref.on_focus_out(move || composer_focused.set(false));
+    // Each input clears on publish; an active IME composition must end
+    // first so the clear applies instead of being held for a composition
+    // the user never ends (ElementRef::commit_composition).
+    let body_ref = element_ref();
+    let tags_ref = element_ref();
     let publish = move || {
         let names = parse_tag_names(&tags.get_untracked());
-        if store
-            .publish_quick_note(&draft.get_untracked(), &names)
-            .is_some()
-        {
+        let body = draft.get_untracked();
+        body_ref.commit_composition();
+        tags_ref.commit_composition();
+        if store.publish_quick_note(&body, &names).is_some() {
             draft.set(String::new());
             tags.set(String::new());
         }
     };
     // NSH treats Enter as an editing key, including modified Enter.
-    on_key_with(
-        "mod+enter",
+    // Phase 1 keeps the prototype's focus-within gate: the keystroke comes
+    // from the shared keymap, and only a composer that holds the focus
+    // publishes (NSH 0.9.0 has no element KeyContext to scope it yet).
+    crate::shell::keymap::on_key_with_action(
+        crate::shell::keymap::PUBLISH_QUICK_NOTE,
         nsh_core::element::KeyOptions {
             when: nsh_core::keymap::When::Always,
             ..Default::default()
@@ -216,6 +224,7 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
             nsh_base::input()
                 .multiline(true)
                 .label("小记正文")
+                .element_ref(&body_ref)
                 .value(move || draft.get())
                 .on_change(move |text: &str| draft.set(text.to_owned()))
                 .placeholder("记下一闪而过的想法…")
@@ -239,7 +248,8 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
                 move || tags.get(),
                 move |text: &str| tags.set(text.to_owned()),
             )
-            .label("小记标签"),
+            .label("小记标签")
+            .element_ref(&tags_ref),
         )
         .child(
             view()
@@ -660,6 +670,7 @@ fn convert_dialog(store: Store, converting: Signal<Option<i64>>) -> impl IntoEle
 /// tagless note and keeps itself ready for the next one.
 pub(super) fn quick_capture_box(store: Store) -> impl IntoElement {
     let draft = signal(String::new());
+    let field_ref = element_ref();
     view()
         .flex_col()
         .gap_2()
@@ -667,6 +678,7 @@ pub(super) fn quick_capture_box(store: Store) -> impl IntoElement {
             nsh_base::input()
                 .multiline(true)
                 .label("速记小记内容")
+                .element_ref(&field_ref)
                 .value(move || draft.get())
                 .on_change(move |text: &str| draft.set(text.to_owned()))
                 .placeholder("记下想法或摘录…")
@@ -694,7 +706,9 @@ pub(super) fn quick_capture_box(store: Store) -> impl IntoElement {
                 )
                 .child(
                     app_button(ButtonKind::Primary, "保存小记", move || {
-                        if store.publish_quick_note(&draft.get(), &[]).is_some() {
+                        let body = draft.get_untracked();
+                        field_ref.commit_composition();
+                        if store.publish_quick_note(&body, &[]).is_some() {
                             draft.set(String::new());
                         }
                     })
