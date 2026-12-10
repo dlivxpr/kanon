@@ -398,6 +398,7 @@ fn note_card(
                 .child(
                     text(date)
                         .text_size(px(11.0))
+                        .tabular_nums()
                         .text_color(tokens::fg_muted()),
                 )
                 .child(view().flex_1())
@@ -771,6 +772,7 @@ pub(super) fn recent_notes(store: Store, limit: u32) -> impl IntoElement {
                             .child(
                                 text(meta)
                                     .text_size(px(11.0))
+                                    .tabular_nums()
                                     .text_color(tokens::fg_muted()),
                             )
                             .into_element()

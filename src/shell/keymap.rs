@@ -258,4 +258,46 @@ mod tests {
         assert!(!GLOBAL_ACTIONS.contains(&TOGGLE_READ_EDIT));
         assert!(!GLOBAL_ACTIONS.contains(&PUBLISH_QUICK_NOTE));
     }
+
+    #[test]
+    fn settings_rows_have_the_expected_labels_on_apple_and_windows() {
+        let indexed = |prefix: &str| (1..=9).map(|n| format!("{prefix}{n}")).collect::<Vec<_>>();
+        let expected = |apple: bool| {
+            let prefix = if apple { "⌘" } else { "Ctrl+" };
+            let shift_reopen = if apple { "⇧⌘T" } else { "Ctrl+Shift+T" };
+            let cycle_tab = if apple { "⌘⇥" } else { "Ctrl+Tab" };
+            let publish_note = if apple { "⌘↩" } else { "Ctrl+Enter" };
+            [
+                vec![format!("{prefix}J"), format!("{prefix}K")],
+                vec![format!("{prefix}T")],
+                vec![shift_reopen.into()],
+                vec![format!("{prefix}W")],
+                vec![cycle_tab.into()],
+                indexed(prefix),
+                vec![format!("{prefix}\\")],
+                vec![format!("{prefix}.")],
+                vec![format!("{prefix}E")],
+                Vec::new(),
+                vec![publish_note.into()],
+            ]
+        };
+        for (apple, os) in [(true, Os::MacOs), (false, Os::Windows)] {
+            let keymap = workbench_keymap(os, apple);
+            let rows: Vec<Vec<String>> = SHORTCUT_ROWS
+                .iter()
+                .map(|row| {
+                    let mut labels: Vec<String> = row
+                        .actions
+                        .iter()
+                        .flat_map(|action| keymap.keystrokes_for(action, &[]))
+                        .map(|keystroke| keystroke.label(os, apple))
+                        .collect();
+                    labels.sort();
+                    labels.dedup();
+                    labels
+                })
+                .collect();
+            assert_eq!(rows, expected(apple), "{os:?}");
+        }
+    }
 }

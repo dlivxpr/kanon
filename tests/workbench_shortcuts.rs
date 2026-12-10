@@ -1,14 +1,13 @@
 //! Global workbench shortcuts end to end (docs/ui-design.md §7): every
-//! shortcut the shared `ActionKeymap` binds triggers its expected action,
-//! and the Settings 快捷键 page shows exactly the keymap's labels — one
-//! source of truth for runtime registration and the reference view.
+//! global shortcut triggers its expected action through the live workbench,
+//! and the Settings 快捷键 page shows the platform's shortcut chips — driven
+//! purely through the public App UI surface.
 
 use std::path::PathBuf;
 use std::time::Duration;
 
+use nsh_app_kanon::AppProps;
 use nsh_app_kanon::domain::{FixedClock, LocalDateTime, Workspace};
-use nsh_app_kanon::{AppProps, keymap};
-use nsh_core::keymap::apple_keys;
 use nsh_core::platform::Os;
 use nsh_engine::{EngineConfig, Environment, Points, Root, Size};
 use nsh_testing::Headless;
@@ -161,38 +160,49 @@ fn settings_labels_match(os: Os) -> Result<(), String> {
     app.press("id:nav-设置")?;
     app.press("label:快捷键")?;
 
-    let apple = apple_keys(os, false);
-    let shared = keymap::workbench_keymap(os, apple);
+    let apple = matches!(os, Os::MacOs | Os::Ios);
+    let prefix = if apple { "⌘" } else { "Ctrl+" };
+    let indexed: Vec<String> = (1..=9).map(|n| format!("{prefix}{n}")).collect();
+    let shift_reopen = if apple { "⇧⌘T" } else { "Ctrl+Shift+T" };
+    let cycle_tab = if apple { "⌘⇥" } else { "Ctrl+Tab" };
+    let publish_note = if apple { "⌘↩" } else { "Ctrl+Enter" };
+    let expected_rows: [(&str, Vec<String>); 11] = [
+        (
+            "打开全局搜索与命令面板",
+            vec![format!("{prefix}J"), format!("{prefix}K")],
+        ),
+        ("新建工作标签页", vec![format!("{prefix}T")]),
+        ("恢复刚关闭的标签页", vec![shift_reopen.into()]),
+        ("关闭当前标签页", vec![format!("{prefix}W")]),
+        ("切换到下一个工作标签页", vec![cycle_tab.into()]),
+        ("切换到对应标签页", indexed),
+        ("折叠或展开主导航", vec![format!("{prefix}\\")]),
+        ("展开或收起上下文面板", vec![format!("{prefix}.")]),
+        ("在文档页面切换阅读态与编辑态", vec![format!("{prefix}E")]),
+        ("用 / 打开块插入菜单，用 @ 提及对象", Vec::new()),
+        ("在小记输入框快速发布", vec![publish_note.into()]),
+    ];
     let texts: Vec<String> = app
         .screen()
         .texts()
         .iter()
         .map(|text| (*text).to_owned())
         .collect();
-    for (position, row) in keymap::SHORTCUT_ROWS.iter().enumerate() {
-        assert!(shows_text(&app, row.title), "{os:?}: row {:?} is listed", row.title);
-        let mut expected: Vec<String> = row
-            .actions
-            .iter()
-            .flat_map(|action| shared.keystrokes_for(action, &[]))
-            .map(|keystroke| keystroke.label(os, apple))
-            .collect();
-        expected.sort();
-        expected.dedup();
+    for (position, (title, expected)) in expected_rows.iter().enumerate() {
+        assert!(shows_text(&app, title), "{os:?}: row {title:?} is listed");
         // The chips rendered between this row's title and the next row's
-        // title are exactly the keymap's reverse lookup for the row's
-        // actions — no hand-maintained table can drift from the bindings.
+        // title are the platform's shortcut labels for that action.
         let start = texts
             .iter()
-            .position(|text| text.trim() == row.title)
-            .unwrap_or_else(|| panic!("{os:?}: row {:?} is on screen", row.title));
-        let end = keymap::SHORTCUT_ROWS
+            .position(|text| text.trim() == *title)
+            .unwrap_or_else(|| panic!("{os:?}: row {title:?} is on screen"));
+        let end = expected_rows
             .get(position + 1)
-            .and_then(|next| {
+            .and_then(|(next_title, _)| {
                 texts
                     .iter()
                     .skip(start + 1)
-                    .position(|text| text.trim() == next.title)
+                    .position(|text| text.trim() == *next_title)
             })
             .map(|offset| start + 1 + offset)
             .unwrap_or(texts.len());
@@ -202,8 +212,14 @@ fn settings_labels_match(os: Os) -> Result<(), String> {
             .filter(|text| !text.is_empty())
             .collect();
         let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
-        assert_eq!(shown, expected, "{os:?}: the chips of row {:?}", row.title);
+        assert_eq!(shown, expected, "{os:?}: the chips of row {title:?}");
     }
+
+    // The displayed shortcut also fires through the live workbench on this OS.
+    app.press("id:nav-今天")?;
+    app.wait_for("id:date-strip")?;
+    app.press_key("mod+t")?;
+    app.wait_for("label:标签页 开始")?;
 
     drop(app);
     let _ = std::fs::remove_file(path);

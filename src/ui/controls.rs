@@ -254,11 +254,11 @@ pub(crate) fn field_error(
 /// The same field plus an Enter-to-commit handler (quick capture boxes
 /// and the Knowledge Base creation rows, where Enter commits). `field_ref`
 /// carries the input (`nsh_base::input().element_ref`): Enter finalizes
-/// an active IME composition before the submit runs, so the draft the
-/// submit clears is the text the user saw. Callers whose commit button
-/// lives beside the field share the same ref and call
-/// `field_ref.commit_composition()` in their handler, covering the press
-/// path as well.
+/// an active IME composition here before `on_submit` runs, so `on_submit`
+/// is the pure submit action and must not call `commit_composition()`
+/// again. Callers whose commit button lives beside the field share the
+/// same ref, calling `field_ref.commit_composition()` once in the button
+/// handler before invoking that same `on_submit` action.
 pub fn submit_field(
     placeholder: impl Into<String> + Clone + 'static,
     field_ref: &ElementRef,

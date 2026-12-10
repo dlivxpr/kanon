@@ -59,6 +59,7 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                 .child(
                     text(move || day.get().long_label())
                         .text_size(px(12.0))
+                        .tabular_nums()
                         .text_color(tokens::fg_muted()),
                 )
                 .child(
@@ -72,6 +73,7 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                         }
                     })
                     .text_size(px(28.0))
+                    .tabular_nums()
                     .font_weight(FontWeight::BOLD)
                     .text_color(tokens::fg_primary()),
                 ),
@@ -171,6 +173,7 @@ fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElemen
         .child(
             text(move || cell_date().day.to_string())
                 .text_size(px(18.0))
+                .tabular_nums()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(move || {
                     if is_selected() {
@@ -267,6 +270,7 @@ fn greeting_card(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                         }
                     })
                     .text_size(px(12.0))
+                    .tabular_nums()
                     .text_color(tokens::daybreak_fg),
                 )
                 .child(
@@ -366,6 +370,7 @@ fn stat(label: &'static str, value: impl Fn() -> usize + 'static) -> impl IntoEl
         .child(
             text(move || value().to_string())
                 .text_size(px(16.0))
+                .tabular_nums()
                 .font_weight(FontWeight::BOLD)
                 .text_color(tokens::fg_primary()),
         )
@@ -381,7 +386,6 @@ fn quick_add(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
     let draft = signal(String::new());
     let field_ref = element_ref();
     let submit = move |title: &str| {
-        field_ref.commit_composition();
         if let Some(id) = store.create_task_on(day.get(), title) {
             draft.set(String::new());
             store.open_task(id);
@@ -400,6 +404,7 @@ fn quick_add(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
         ))
         .child(
             app_button(ButtonKind::Positive, "添加任务", move || {
+                field_ref.commit_composition();
                 submit(&draft.get_untracked())
             })
             .test_id("quick-add"),

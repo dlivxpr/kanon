@@ -254,9 +254,6 @@ fn rename_tag_dialog(
         if proposed.is_empty() {
             return;
         }
-        // End an active IME composition so the dialog close (or the
-        // failure state) is not held for a composition the user never ends.
-        field_ref.commit_composition();
         if let Some(survivor) = store.rename_tag(id, proposed) {
             close();
             if survivor != id {
@@ -265,6 +262,12 @@ fn rename_tag_dialog(
         } else {
             failed.set(true);
         }
+    };
+    // End an active IME composition once per submission (Enter or button)
+    // so the dialog close (or the failure state) is not held for it.
+    let commit_and_save = move |proposed: &str| {
+        field_ref.commit_composition();
+        save(proposed);
     };
     nsh_base::dialog()
         .label("重命名标签")
@@ -303,7 +306,7 @@ fn rename_tag_dialog(
                     .label("新名称")
                     .auto_focus(true)
                     .element_ref(&field_ref)
-                    .on_submit(save),
+                    .on_submit(commit_and_save),
                 )
                 .child(when(failed, || {
                     text("标签未能保存，请重试。")
@@ -318,7 +321,7 @@ fn rename_tag_dialog(
                         .child(app_button(ButtonKind::Ghost, "取消", close))
                         .child(
                             app_button(ButtonKind::Primary, "保存标签", move || {
-                                draft.with_untracked(|name| save(name))
+                                draft.with_untracked(|name| commit_and_save(name))
                             })
                             .disabled(move || draft.with(|name| name.trim().is_empty())),
                         ),

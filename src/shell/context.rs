@@ -718,7 +718,6 @@ fn capture_option(
 fn capture_box(store: Store, capture: Signal<String>) -> impl IntoElement {
     let field_ref = element_ref();
     let submit = move |text: &str| {
-        field_ref.commit_composition();
         if store.create_inbox_task(text).is_some() {
             capture.set(String::new());
         }
@@ -753,6 +752,7 @@ fn capture_box(store: Store, capture: Signal<String>) -> impl IntoElement {
                         .text_color(tokens::fg_muted()),
                 )
                 .child(app_button(ButtonKind::Primary, "添加任务", move || {
+                    field_ref.commit_composition();
                     submit(&capture.get_untracked())
                 })),
         )

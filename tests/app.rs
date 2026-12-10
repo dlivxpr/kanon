@@ -156,9 +156,17 @@ fn rapid_consecutive_today_quick_adds_finalize_composition_and_clear_the_draft(
     app.compose(field, "ren")?;
     app.press("id:quick-add")?;
     app.wait_for("第一项任务")?;
-    assert!(
-        app.screen().sent(&nsh_core::Command::CommitComposition),
-        "submitting through the button finalizes an active IME composition"
+    let commit_count = |app: &Headless| {
+        app.screen()
+            .commands()
+            .iter()
+            .filter(|(_, command)| command == &nsh_core::Command::CommitComposition)
+            .count()
+    };
+    assert_eq!(
+        commit_count(&app),
+        1,
+        "submitting through the button finalizes an active IME composition once"
     );
     assert_eq!(
         app.screen().input_text(field)?,
@@ -169,9 +177,16 @@ fn rapid_consecutive_today_quick_adds_finalize_composition_and_clear_the_draft(
     app.press("关闭任务详情")?;
 
     // Second entry straight through Enter, back to back.
+    app.clear_commands();
     app.type_text(field, "第二项任务")?;
+    app.compose(field, "di")?;
     app.submit(field)?;
-    app.wait_for("第二项任务")?;
+    app.wait_for("text:第二项任务")?;
+    assert_eq!(
+        commit_count(&app),
+        1,
+        "Enter commits the active IME composition exactly once"
+    );
     assert_eq!(
         app.screen().input_text(field)?,
         Some(""),
@@ -1498,6 +1513,113 @@ fn document_edit_menu_works_in_editing_mode_and_keeps_reading_invariants() -> Re
         ),
         "the checklist item stays unchecked"
     );
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn document_edit_menu_works_in_reading_mode_without_rebuilding_the_session() -> Result<(), String> {
+    let path = temp_db("doc-reading-edit-menu");
+    let document_id = seed(&path, "2026-11-20 09:00", |ws| {
+        let book = ws.create_knowledge_base("手册").expect("kb");
+        let doc = ws.create_document(book.id, None, "周报").expect("doc");
+        let task = ws
+            .create_task(&nsh_app_kanon::domain::NewTask {
+                title: "写周报".to_owned(),
+                ..Default::default()
+            })
+            .expect("task")
+            .task;
+        ws.save_document(
+            doc.id,
+            "周报",
+            &format!(
+                "- 牛奶\n- [ ] 买面包\n\n{}",
+                nsh_app_kanon::domain::task_card_marker(task.id)
+            ),
+        )
+        .expect("seed body");
+        doc.id
+    });
+    let mut app = start_desktop(&path, "2026-11-20 09:00");
+    open_seeded_document(&mut app, "周报")?;
+    app.wait_for("牛奶")?;
+    app.wait_for("打开任务 写周报")?;
+
+    // Right-clicking reading text focuses the session and places a bare
+    // caret: a read-only caret offers Select All (nothing selected to Copy).
+    app.right_click("text:牛奶")?;
+    assert_eq!(
+        menu_labels(&app),
+        ["Select All"],
+        "reading mode right-click opens the native read-only edit menu"
+    );
+    app.close_menu()?;
+
+    // Extending the caret into a partial selection offers Copy + Select All.
+    app.press_key("shift+home")?;
+    app.right_click("text:牛奶")?;
+    assert_eq!(
+        menu_labels(&app),
+        ["Copy", "Select All"],
+        "a partial reading selection offers Copy and Select All"
+    );
+    app.choose_menu_item("Select All")?;
+    app.right_click("text:牛奶")?;
+    assert_eq!(
+        menu_labels(&app),
+        ["Copy"],
+        "selecting all in reading mode leaves Copy without Select All"
+    );
+    app.choose_menu_item("Copy")?;
+    let copied = app
+        .screen()
+        .clipboard()
+        .expect("Copy writes the clipboard")
+        .to_owned();
+    assert!(copied.contains("牛奶"), "reading Copy includes list text: {copied}");
+    assert!(copied.contains("买面包"), "reading Copy includes checklist text: {copied}");
+
+    // Right-clicking/selecting only moved the caret: it neither switched to
+    // editing nor wrote a new Document version.
+    assert!(app.shows("编辑"), "still in reading mode");
+    assert!(!app.shows("完成"), "no editing chrome appeared");
+    let (before_title, before_body, before_version) = seed(&path, "2026-11-20 09:00", |ws| {
+        let doc = ws.document(document_id).unwrap().expect("document persists");
+        (doc.title, doc.body, doc.version)
+    });
+    assert_eq!(before_title, "周报");
+    assert_eq!(before_body, "- 牛奶\n- [ ] 买面包\n\n@task(1)");
+    assert_eq!(before_version, 1, "focusing/selecting in reading mode never saves");
+
+    // Reading invariants: the checklist toggles in place without creating a
+    // Task, and the Linked Task Card stays live.
+    app.press("清单项")?;
+    assert!(
+        matches!(
+            app.screen()
+                .accessibility_state("清单项")
+                .expect("the checkbox state")
+                .checked,
+            Some(Checked::True)
+        ),
+        "the reading checklist still toggles after right-clicking"
+    );
+    app.wait_for("label:收件箱 1 项任务")?;
+    app.press("打开任务 写周报")?;
+    app.wait_for("任务详情")?;
+
+    drop(app);
+    use nsh_app_kanon::domain::{FixedClock, LocalDateTime, Workspace};
+    let ws = Workspace::open(
+        &path,
+        FixedClock::at(LocalDateTime::parse("2026-11-20 09:00").unwrap()),
+    )
+    .expect("reopen workspace");
+    let doc = ws.document(document_id).unwrap().expect("document persists");
+    assert_eq!(doc.title, "周报");
+    assert!(doc.body.contains("- [x] 买面包"), "only the checklist toggle wrote: {}", doc.body);
+    drop(ws);
     let _ = std::fs::remove_file(path);
     Ok(())
 }

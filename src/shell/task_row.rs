@@ -157,6 +157,7 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
                         .unwrap_or_default()
                 })
                 .text_size(tokens::text_px(12.0))
+                .tabular_nums()
                 .text_color(tokens::fg_muted())
             },
         ))

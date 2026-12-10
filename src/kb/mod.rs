@@ -225,7 +225,6 @@ pub fn kb_shelf(store: Store) -> impl IntoElement {
                     move || {
                         let field_ref = element_ref();
                         let submit = move |text: &str| {
-                            field_ref.commit_composition();
                             if let Some(id) = store.create_knowledge_base(text) {
                                 draft.set(String::new());
                                 creating.set(false);
@@ -245,7 +244,8 @@ pub fn kb_shelf(store: Store) -> impl IntoElement {
                             ))
                             .child(
                                 app_button(ButtonKind::Positive, "创建", move || {
-                                    submit(&draft.get())
+                                    field_ref.commit_composition();
+                                    submit(&draft.get_untracked())
                                 })
                                 .test_id("kb-create"),
                             )
@@ -763,7 +763,6 @@ pub fn catalog_sidebar(
                         let kind = pending.get().expect("pending");
                         let field_ref = element_ref();
                         let submit = move |text: &str| {
-                            field_ref.commit_composition();
                             commit_create(store, book_id, kind, text, root_parent);
                             draft.set(String::new());
                             pending.set(None);
@@ -818,7 +817,8 @@ pub fn catalog_sidebar(
                                     ))
                                     .child(
                                         app_button(ButtonKind::Positive, "创建", move || {
-                                            submit(&draft.get())
+                                            field_ref.commit_composition();
+                                            submit(&draft.get_untracked())
                                         })
                                         .test_id("catalog-create"),
                                     )

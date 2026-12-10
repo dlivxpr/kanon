@@ -66,6 +66,13 @@ fn seed<T>(
     value
 }
 
+/// Reopens the persisted SQLite workspace after the app closes.
+fn reopen(path: &std::path::Path, now: &str) -> nsh_app_kanon::domain::Workspace {
+    use nsh_app_kanon::domain::{FixedClock, LocalDateTime, Workspace};
+    let clock = FixedClock::at(LocalDateTime::parse(now).expect("valid fixed datetime"));
+    Workspace::open(path, clock).expect("reopen workspace")
+}
+
 /// Records the locale of every text it prepares, so a test sees which
 /// locale the platform text engine shaped with.
 #[derive(Clone, Default)]
@@ -149,6 +156,15 @@ fn quick_create_escape_closes_even_while_the_name_field_has_focus() -> Result<()
     app.press("id:nav-待办")?;
     app.wait_for("暂无任务")?;
     drop(app);
+
+    let ws = reopen(&path, NOW);
+    assert!(
+        ws.search_tasks("验收任务", 10).unwrap().is_empty(),
+        "Escape in Quick Create persisted no Task"
+    );
+    assert!(ws.inbox_tasks().unwrap().is_empty());
+    assert!(ws.tasks_for_date(ws.now().date).unwrap().is_empty());
+    drop(ws);
     let _ = std::fs::remove_file(path);
     Ok(())
 }
@@ -200,6 +216,22 @@ fn tag_rename_escape_closes_even_while_the_field_has_focus() -> Result<(), Strin
     // Escape cancels: the tag is unchanged.
     app.wait_for("label:查看标签 设计")?;
     drop(app);
+
+    let ws = reopen(&path, NOW);
+    let usages = ws.tag_usages().unwrap();
+    let design = usages
+        .iter()
+        .find(|usage| usage.tag.name == "设计")
+        .expect("the original tag persists");
+    assert_eq!(design.notes, 1);
+    assert!(
+        usages.iter().all(|usage| usage.tag.name != "计划"),
+        "Escape in tag rename persisted no renamed tag"
+    );
+    let tagged = ws.quick_notes_for_tag(design.tag.id).unwrap();
+    assert_eq!(tagged.len(), 1);
+    assert_eq!(tagged[0].content, "素材");
+    drop(ws);
     let _ = std::fs::remove_file(path);
     Ok(())
 }
@@ -229,6 +261,19 @@ fn quick_note_convert_dialog_opens_and_escape_cancels() -> Result<(), String> {
     // covered by collections_controls.rs).
     app.wait_for("待转换")?;
     drop(app);
+
+    let ws = reopen(&path, NOW);
+    let active = ws.quick_notes().unwrap();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].content, "待转换");
+    assert!(!active[0].archived, "Escape in convert dialog did not archive the note");
+    assert!(ws.archived_quick_notes().unwrap().is_empty());
+    let book = ws.knowledge_bases().unwrap().into_iter().next().expect("book persists");
+    assert!(
+        ws.catalog_outline(book.id).unwrap().is_empty(),
+        "Escape in convert dialog created no Document"
+    );
+    drop(ws);
     let _ = std::fs::remove_file(path);
     Ok(())
 }

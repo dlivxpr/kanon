@@ -294,6 +294,9 @@ test("compact workbench opens and closes its navigation and calendar drawers", a
   await app.waitFor("id:mini-calendar");
 });
 
+// Exercises the NSH runner (`nsh test`) end-to-end mount and focused-input
+// Escape path (spec #29 Testing Decisions #2), complementing the in-process
+// Rust `Headless` coverage in `tests/dialogs.rs`.
 test("quick create dismisses with Escape while its name field is focused", async () => {
   const app = await open(".", { width: 1280, height: 800 });
   await app.waitFor("label:快速新建");

@@ -755,7 +755,6 @@ fn task_list(store: Store, project_id: i64) -> impl IntoElement {
     let by_milestone = signal(false);
     let field_ref = element_ref();
     let submit = move |text: &str| {
-        field_ref.commit_composition();
         if store.create_project_task(project_id, text).is_some() {
             draft.set(String::new());
         }
@@ -801,6 +800,7 @@ fn task_list(store: Store, project_id: i64) -> impl IntoElement {
                     ))
                     .child(
                         app_button(ButtonKind::Positive, "添加任务", move || {
+                            field_ref.commit_composition();
                             submit(&draft.get_untracked())
                         })
                         .test_id("project-quick-add"),

@@ -520,7 +520,6 @@ fn quick_add_row(
     let draft = signal(String::new());
     let field_ref = element_ref();
     let submit = move |text: &str| {
-        field_ref.commit_composition();
         if let Some(id) = store.create_task_on(date, text) {
             quick_add_day.set(None);
             store.open_task(id);
@@ -543,6 +542,7 @@ fn quick_add_row(
             move || !draft.get().trim().is_empty(),
             move || {
                 app_button(ButtonKind::Positive, "添加", move || {
+                    field_ref.commit_composition();
                     draft.with_untracked(|title| submit(title));
                 })
                 .test_id("calendar-add-submit")

@@ -144,9 +144,6 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
         if name.is_empty() {
             return;
         }
-        // End an active IME composition so the dialog close (or the error
-        // state) is not held for a composition the user never ends.
-        name_ref.commit_composition();
         let created = match screen {
             Create::Task => store.create_inbox_task(name).map(|id| store.open_task(id)),
             Create::Book => store
@@ -166,6 +163,12 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
             error.set(true);
         }
     };
+    // End an active IME composition once per submission (Enter or button)
+    // so the dialog close (or the error state) is not held for it.
+    let commit_and_submit = move || {
+        name_ref.commit_composition();
+        submit();
+    };
     view()
         .gap_3()
         .child(text("名称").text_sm().text_color(tokens::fg_muted))
@@ -179,7 +182,7 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
                 .label("名称")
                 .auto_focus(true)
                 .element_ref(&name_ref)
-                .on_submit(move |_: &str| submit()),
+                .on_submit(move |_: &str| commit_and_submit()),
             ),
         )
         .child(matches!(screen, Create::Document(_)).then(|| {
@@ -208,7 +211,7 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
                 .text_color(tokens::danger)
         }))
         .child(
-            app_button(ButtonKind::Primary, "创建", submit)
+            app_button(ButtonKind::Primary, "创建", commit_and_submit)
                 .self_end()
                 .disabled(move || {
                     draft.with(|name| name.trim().is_empty())
