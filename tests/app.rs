@@ -178,6 +178,38 @@ fn start_sized(path: &std::path::Path, now: &str, width: f32) -> Headless {
     start_sized_with_clock(path, now, width, nsh_engine::Clock::system())
 }
 
+/// The desktop-shaped variant of [`start`]: a mouse, so the right-click
+/// edit menu a desktop shows can open and be chosen from.
+fn start_desktop(path: &std::path::Path, now: &str) -> Headless {
+    let path = path.to_string_lossy().into_owned();
+    let now = now.to_owned();
+    Headless::start(EngineConfig {
+        viewport: Size::new(Points(1280.0), Points(800.0)),
+        clock: nsh_engine::Clock::system(),
+        environment: nsh_engine::Environment {
+            os: nsh_core::platform::Os::Windows,
+            idiom: nsh_core::platform::Idiom::Desktop,
+            // These tests assert the settled state, not intermediate animation frames.
+            reduce_motion: true,
+            ..Default::default()
+        },
+        ..EngineConfig::new(Root::new::<nsh_app_kanon::App>(move || AppProps {
+            workspace_path: Some(path.clone()).into(),
+            fixed_now: Some(now.clone()).into(),
+        }))
+    })
+    .expect("start the app")
+}
+
+/// The labels of the context menu the app shows, for assertions.
+fn menu_labels(app: &Headless) -> Vec<String> {
+    app.menu()
+        .expect("a context menu is open")
+        .into_iter()
+        .map(|entry| entry.label)
+        .collect()
+}
+
 fn start_sized_with_clock(
     path: &std::path::Path,
     now: &str,
@@ -1214,6 +1246,210 @@ fn document_reading_editing_and_auto_save_survive_restart() -> Result<(), String
     open_seeded_document(&mut app, "周报")?;
     app.wait_for("新增进展本周")?;
     app.wait_for("8 字")?;
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn bullet_and_ordered_lists_render_edit_and_persist() -> Result<(), String> {
+    let path = temp_db("doc-lists");
+    let document_id = seed(&path, "2026-11-20 09:00", |ws| {
+        let book = ws.create_knowledge_base("手册").expect("kb");
+        let doc = ws.create_document(book.id, None, "清单").expect("doc");
+        ws.save_document(doc.id, "清单", "- 牛奶\n- 面包\n\n1. 第一\n2. 第二")
+            .expect("seed body");
+        doc.id
+    });
+    let mut app = start(&path, "2026-11-20 09:00");
+    open_seeded_document(&mut app, "清单")?;
+
+    // Reading mode renders both lists, markers included.
+    app.wait_for("牛奶")?;
+    app.wait_for("第二")?;
+    assert!(app.screen().shows("•"), "the bullet marker renders");
+    assert!(
+        visible_texts(&app).iter().any(|text| text == "1."),
+        "the ordered marker renders"
+    );
+
+    // Editing mode: the caret starts at the document's top, before the
+    // first item's text. Typing then pressing Enter splits the item —
+    // the new item keeps the typed text and the original follows it.
+    app.press("编辑")?;
+    app.wait_for("完成")?;
+    app.type_text("label:文档正文", "鸡蛋")?;
+    app.press_key("enter")?;
+    app.wait_for("鸡蛋")?;
+
+    // Clicking into the last ordered item and pressing Enter continues
+    // its numbering; typing fills the new item.
+    app.press("text:第二")?;
+    app.press_key("end")?;
+    app.press_key("enter")?;
+    app.type_text("label:文档正文", "第三")?;
+    app.wait_for("第三")?;
+    assert_eq!(count_text(&app, "•"), 3, "three bullet markers render");
+    assert!(
+        visible_texts(&app).iter().any(|text| text == "3."),
+        "the ordered list continued with a third marker"
+    );
+
+    // Finish editing; the auto-save commits before the restart.
+    app.press("完成")?;
+    app.wait_for("编辑")?;
+    drop(app);
+
+    // The committed body is still list markdown: new items joined their
+    // lists instead of degrading to plain paragraphs.
+    use nsh_app_kanon::domain::{FixedClock, LocalDateTime, Workspace};
+    let clock = FixedClock::at(LocalDateTime::parse("2026-11-20 09:30").expect("valid datetime"));
+    let ws = Workspace::open(&path, clock).expect("reopen the workspace");
+    let body = ws
+        .document(document_id)
+        .expect("read the document")
+        .expect("the document persists")
+        .body;
+    assert!(
+        body.contains("- 鸡蛋") && body.contains("- 牛奶") && body.contains("- 面包"),
+        "the bullet list persisted as markdown dashes: {body}"
+    );
+    assert!(
+        body.contains("1. 第一") && body.contains("2. 第二") && body.contains("3. 第三"),
+        "the ordered list persisted with its numbers: {body}"
+    );
+
+    // A restarted session reopens the same lists.
+    let mut app = start(&path, "2026-11-20 09:30");
+    open_seeded_document(&mut app, "清单")?;
+    app.wait_for("鸡蛋")?;
+    app.wait_for("第三")?;
+    assert!(app.screen().shows("•"), "the markers render after the restart");
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn document_edit_menu_works_in_editing_mode_and_keeps_reading_invariants() -> Result<(), String> {
+    let path = temp_db("doc-edit-menu");
+    let document_id = seed(&path, "2026-11-20 09:00", |ws| {
+        let book = ws.create_knowledge_base("手册").expect("kb");
+        let doc = ws.create_document(book.id, None, "周报").expect("doc");
+        let task = ws
+            .create_task(&nsh_app_kanon::domain::NewTask {
+                title: "写周报".to_owned(),
+                ..Default::default()
+            })
+            .expect("task")
+            .task;
+        ws.save_document(
+            doc.id,
+            "周报",
+            &format!(
+                "- 牛奶\n- [ ] 买面包\n\n{}",
+                nsh_app_kanon::domain::task_card_marker(task.id)
+            ),
+        )
+        .expect("seed body");
+        doc.id
+    });
+    let mut app = start_desktop(&path, "2026-11-20 09:00");
+    open_seeded_document(&mut app, "周报")?;
+
+    // Reading mode renders the checklist and the card alongside the list.
+    app.wait_for("牛奶")?;
+    app.wait_for("打开任务 写周报")?;
+    assert!(
+        app.screen()
+            .accessibility_state("清单项")
+            .expect("the checkbox state")
+            .checked
+            .is_none_or(|checked| checked != Checked::True),
+        "the seeded checklist item starts unchecked"
+    );
+
+    // Editing mode: the built-in edit menu pastes, selects all, and copies.
+    app.press("编辑")?;
+    app.wait_for("完成")?;
+    app.set_clipboard(Some("黄油".to_owned()));
+    app.right_click("text:牛奶")?;
+    assert_eq!(
+        menu_labels(&app),
+        ["Paste", "Select All"],
+        "a bare caret with clipboard offers Paste and Select All"
+    );
+    app.choose_menu_item("Select All")?;
+    app.right_click("text:牛奶")?;
+    assert_eq!(
+        menu_labels(&app),
+        ["Cut", "Copy", "Paste"],
+        "the whole document selected offers Cut, Copy and Paste"
+    );
+    app.choose_menu_item("Copy")?;
+    let copied = app
+        .screen()
+        .clipboard()
+        .expect("Copy writes the clipboard")
+        .to_owned();
+    assert!(copied.contains("牛奶"), "the clipboard holds the body: {copied}");
+    assert!(copied.contains("买面包"), "checklist text copies too: {copied}");
+
+    // Paste: a seeded clipboard lands at the caret, inside the list item.
+    app.set_clipboard(Some("黄油".to_owned()));
+    app.press("text:牛奶")?;
+    app.press_key("end")?;
+    app.right_click("text:牛奶")?;
+    assert_eq!(
+        menu_labels(&app),
+        ["Paste", "Select All"],
+        "a bare caret with clipboard offers Paste and Select All"
+    );
+    app.choose_menu_item("Paste")?;
+    app.wait_for("牛奶黄油")?;
+
+    // The Checklist Item and the Linked Task Card sit untouched next to
+    // the pasted text; finishing commits the edit.
+    app.wait_for("打开任务 写周报")?;
+    app.press("完成")?;
+    app.wait_for("编辑")?;
+    drop(app);
+
+    // The committed body kept every construct: the pasted text joined the
+    // bullet item, the checklist box survived, and the card marker is
+    // still the archive form of the Linked Task Card.
+    use nsh_app_kanon::domain::{FixedClock, LocalDateTime, Workspace};
+    let clock = FixedClock::at(LocalDateTime::parse("2026-11-20 09:30").expect("valid datetime"));
+    let ws = Workspace::open(&path, clock).expect("reopen the workspace");
+    let body = ws
+        .document(document_id)
+        .expect("read the document")
+        .expect("the document persists")
+        .body;
+    assert!(body.contains("牛奶黄油"), "the paste persisted in place: {body}");
+    assert!(body.contains("- [ ] 买面包"), "the checklist item persisted: {body}");
+    let task_marker = body
+        .lines()
+        .find(|line| line.contains('@'))
+        .expect("the Linked Task Card's marker survives as archive text");
+    assert!(
+        nsh_app_kanon::domain::parse_task_card_marker(task_marker).is_some(),
+        "the card line still parses as a task card marker: {task_marker}"
+    );
+
+    // A restart reopens the same document, card and checklist included.
+    let mut app = start_desktop(&path, "2026-11-20 09:30");
+    open_seeded_document(&mut app, "周报")?;
+    app.wait_for("牛奶黄油")?;
+    app.wait_for("打开任务 写周报")?;
+    assert!(
+        !matches!(
+            app.screen()
+                .accessibility_state("清单项")
+                .expect("the checkbox state")
+                .checked,
+            Some(Checked::True)
+        ),
+        "the checklist item stays unchecked"
+    );
     let _ = std::fs::remove_file(path);
     Ok(())
 }

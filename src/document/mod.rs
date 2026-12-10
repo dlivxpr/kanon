@@ -228,6 +228,41 @@ mod tests {
     }
 
     #[test]
+    fn session_round_trips_list_bodies() {
+        let body = "- 牛奶\n- 面包\n\n1. 其一\n2. 其二\n\n- [ ] 清单项\n";
+        let session = build_session(body, NodeViews::new());
+        let markdown = doc_markdown(&session);
+        assert!(
+            markdown.contains("- 牛奶") && markdown.contains("- 面包"),
+            "bullet lists serialize as markdown dashes: {markdown}"
+        );
+        assert!(
+            markdown.contains("1. 其一") && markdown.contains("2. 其二"),
+            "ordered lists serialize with their numbers: {markdown}"
+        );
+        assert!(
+            markdown.contains("- [ ] 清单项"),
+            "checklist items keep their boxes beside the lists: {markdown}"
+        );
+        fn has_node(node: &Node, name: &str) -> bool {
+            node.ty().name() == name || node.content().iter().any(|child| has_node(child, name))
+        }
+        let state = session.state();
+        let doc = state.doc();
+        assert!(has_node(doc, "bulletList"), "bullet lists parse into nodes");
+        assert!(has_node(doc, "orderedList"), "ordered lists parse into nodes");
+        assert!(has_node(doc, "taskList"), "checklists parse into nodes");
+        // The body survives a full parse → serialize → parse cycle, so a
+        // restarted editor reopens the same document.
+        let reopened = build_session(&markdown, NodeViews::new());
+        assert_eq!(
+            doc_markdown(&reopened),
+            markdown,
+            "list bodies round-trip exactly"
+        );
+    }
+
+    #[test]
     fn outline_jump_into_an_empty_heading_keeps_typing_inside_it() {
         let session = build_session("#\n\n正文", NodeViews::new());
         reveal_heading(&session, 0);
