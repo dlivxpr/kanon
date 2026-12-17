@@ -295,10 +295,10 @@ test("compact workbench opens and closes its navigation and calendar drawers", a
 });
 
 // Exercises the NSH runner (`nsh test`) end-to-end mount and focused-input
-// Escape path (spec #29 Testing Decisions #2), complementing the in-process
-// Rust `Headless` coverage in `tests/dialogs.rs`.
-test("quick create dismisses with Escape while its name field is focused", async () => {
-  const app = await open(".", { width: 1280, height: 800 });
+// native Escape path under NSH 0.10.0 (#5445 on desktop macOS), complementing
+// the in-process Rust `Headless` coverage in `tests/dialogs.rs`.
+test("quick create, tag rename, and quick note convert dismiss with Escape", async () => {
+  const app = await open(".", { width: 1280, height: 800, platform: "macos" });
   await app.waitFor("label:快速新建");
 
   await app.press("label:快速新建");
@@ -311,6 +311,30 @@ test("quick create dismisses with Escape while its name field is focused", async
   // Escape cancels: the task was not created.
   await app.press("id:nav-待办");
   await app.waitFor("暂无任务");
+
+  // Publish a tagged Quick Note, then verify Escape cancels both Quick Note
+  // conversion and Tag rename without persisting changes.
+  await app.press("id:nav-小记");
+  await app.type("label:小记正文", "测试退出对话框");
+  await app.type("label:小记标签", "原标签");
+  await app.press("id:publish-note");
+  await app.waitFor("text:#原标签");
+
+  await app.press("label:小记操作 1");
+  await app.press("text:转为知识库文档");
+  await app.waitFor("role:dialog[转为知识库文档]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:dialog[转为知识库文档]", { state: "gone" });
+  await app.waitFor("text:测试退出对话框");
+
+  await app.press("id:nav-标签");
+  await app.press("label:查看标签 原标签");
+  await app.press("label:重命名标签");
+  await app.waitFor("label:新名称");
+  await app.type("label:新名称", "改名草稿");
+  await app.keyboard.press("escape");
+  await app.waitFor("label:新名称", { state: "gone" });
+  await app.waitFor("label:查看标签 原标签");
 });
 
 test("quick create opens the intended form for each entity", async () => {
