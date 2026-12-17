@@ -229,20 +229,22 @@ Workspace（本地工作区）
 | `info_soft` | `#edf2fb` | `#26303e` | 信息浅底芯片 |
 | `danger` | `#e04848` | `#ff6b6b` | 删除、清空回收站等破坏性操作 |
 
-> 外观设置提供主强调色预设切换：珊瑚红 `#ff4f4f`（默认）、语雀绿 `#00b96b`、钴蓝 `#3b82f6`、琥珀金 `#d99026`、紫罗兰 `#7c5dfa`。
+> 外观设置提供主强调色预设切换：珊瑚红 `#ff4f4f`（默认）、语雀绿 `#00b96b`、钴蓝 `#3b82f6`、琥珀金 `#d99026`、紫罗兰 `#7c5dfa`，以及「跟随系统」（订阅 NSH `accentColor()`，浅/深色自动派生满足 WCAG AA 对比度的 `accent-ink` 与 `accent-soft`；系统未提供强调色时回退珊瑚红，未设置时仍默认珊瑚红）。
 
 ### 5.2 排版、间距与圆角标尺
 
 - **字体栈**：`"PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`；代码与公式等宽：`ui-monospace, "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace`。
-- **字阶**：页主标题 `28–32px`（700）、文档标题 `32–36px`（700，行高 `1.35`）、分节标题 `16–18px`（600）、文档阅读正文 `15px`（行高 `1.78`）、工作台列表正文 `14px`（行高 `1.5`）、次级控件/目录项 `13px`、元信息/时间/徽标 `11–12px`。
+- **字阶与全局缩放**：页主标题 `28–32px`（700）、文档标题 `32–36px`（700，行高 `1.35`）、分节标题 `16–18px`（600）、文档阅读正文 `15px`（行高 `1.78`）、工作台列表正文 `14px`（行高 `1.5`）、次级控件/目录项 `13px`、元信息/时间/徽标 `11–12px`。外观设置中的「文字大小」（较小 `0.92` / 默认 `1.0` / 较大 `1.08` / 跟随系统，未设置时默认 `1.0`）统一由 NSH 引擎级 `setFontScale` 驱动；窗口顶栏固定 `56pt` 与纯图标壳层保持 `allow_font_scaling(false)` 防止破版，内容行与控件使用弹性 `min_h` + padding。
 - **圆角层级**：窗口外框 `16px` → 主/右圆角面板 `14px` → 卡片/弹窗/日期格 `10–12px` → 侧栏导航/目录行/按钮 `7–8px` → 胶囊按钮 `999px` → 标签芯片 `5–6px`。
-- **桌面控件密度**：标准按钮/输入框高 `32px`，紧凑工具条按钮 `28px`，导航/目录行高 `32–34px`，标准任务行最小高 `50px`（紧凑 `42px`），图标标准 `16px`（小 `14px` / 极小 `12px`）。
+- **桌面控件密度**：标准按钮/输入框高 `32px`，紧凑工具条按钮 `28px`，导航/目录行高 `32–34px`，标准任务行最小高 `50px`（紧凑 `42px`），图标标准 `16px`（小 `14px` / 极小 `12px`）。所有 GUI 图标统一出自单一 SVG 图标家族并通过 `currentColor` 着色，禁用 Unicode 符号或 Emoji 充当界面图标。
+- **滚动边缘**：无硬分割线的滚动区（如顶栏横向标签条、今天页横向日期条、无边框侧栏/目录滚动区）在溢出边使用 `fading_edge_length`（`12pt`）柔和渐隐，已有 `border` 分隔线的滚动容器不加渐隐。
 
-### 5.3 NSH `src/ui/` 组件层规划（供后续 Rust 实现）
+### 5.3 NSH `src/ui/` 组件层规范
 
-按 NSH Design Guides，先建 `src/ui/` 再写页面：
-- `src/ui/tokens.rs` + `src/ui/motion.rs`：语义色、圆角、字阶、动效 Token 定义。
-- 核心控件：`Icon`、`Button`（`primary / positive / soft / ghost / danger`）、`IconButton`、`Input`、`Textarea`、`Checkbox`（含任务圆圈变体与三态指示）、`Switch`、`Select`、`SegmentedControl`、`TabStrip`、`Badge / Chip`、`ListRow`、`TreeRow`、`Card / Surface`、`Popover`、`Menu`、`Dialog`、`Toast`、`EmptyState`。
+按 NSH Design Guides，先在 `src/ui/` 沉淀共享层，业务模块仅组合复用：
+- `src/ui/theme.rs` + `src/ui/motion.rs`：语义色、圆角、字阶、动效 Token 定义；所有色值引用均使用响应式闭包或函数引用，禁止构建期急切求值快照。
+- `src/ui/chrome.rs` + `src/ui/controls.rs` + `src/ui/editor.rs` + `src/ui/settings.rs`：核心控件涵盖 `Icon`（统一 SVG 家族）、`Button`（`primary / positive / soft / ghost / danger`）、`IconButton`、`Input`、`Textarea`、`Checkbox`（含任务圆圈变体）、`Switch`、`Select`、`SegmentedControl`、`Badge / Chip`、`ListRow`、`Popover`、`Menu`、`Dialog`、`EmptyState` 及富文本工具条。
+- 无限增长集合（待办、今天、即将到来、小记、知识库目录树、书目首页、回收站、项目任务/里程碑、文档修订历史、右侧上下文列表）采用虚拟化 `list()`，严格遵守 cell 回收约束；小而有界、网格或表单视图保留 `scroll() + each()`。
 
 ---
 
@@ -266,8 +268,8 @@ Workspace（本地工作区）
 | 项目收藏与收藏类型筛选 | 星标原位切换，沿用图标钮按压；结果列表即时刷新 | 选中样式 + SQLite 查询绑定 | 即时切换 |
 | 标签页切换 / 侧栏激活项移动 | 选中项底色与图标色过渡；窗口按钮与拖动由系统负责 | `transition_colors()`；无自绘窗口按钮 | 即时跳转 |
 | 标签页新建与关闭 | 新标签淡入并展开，关闭收缩退场，`fast` | `LayoutAnimation` | 即时增删 |
-| 标签页拖拽重排 | 水平跟手；落入另一标签即重排，拖到空处回到原位；当前标签不变 | `pan_values` + `spring` | 不播放回弹 |
-| 目录拖放排序与调级 | 节点跟手；落在目标行上缘或下缘时在同级插入，落在中部时成为子节点；无效落点回到原位 | `pan_values` + `spring` | 不播放回弹 |
+| 标签页拖拽重排 | 源标签半透明留位，紧凑胶囊预览跟随光标；目标标签左右显示 2pt `accent_ink` 插入线，拖到无效区或按 `Esc` 即时取消；当前激活标签不变 | 原生 DnD（`drag_value` + `drag_preview` + `on_drop`） | 无额外动画，保留状态反馈 |
+| 目录拖放排序与调级 | 源节点半透明留位，紧凑胶囊预览跟随光标；目标行按纵向 `25% / 50% / 25%` 呈现同级前后插入线或成为子节点高亮；靠近虚拟列表边缘自动滚动，`Esc` 或无效落点即时取消 | 原生 DnD（`drag_value` + `drag_preview` + `on_drop`） | 无额外动画，保留状态反馈 |
 | 外层主侧栏 / 内层目录栏 / 右侧上下文面板展开与折叠 | 平滑布局过渡，`<1440px` 自动收折时触发一次，`base` | `LayoutAnimation` | 即时切换 |
 | 阅读态 ↔ 编辑态切换 | 顶部格式工具条向下展开淡入（`base` `ease-out`）；「编辑」↔「完成」按钮色彩与文案平滑过渡 | `motion().entering(..)` | 即时切换 |
 | 格式工具条的选中、按压和展开 | 悬停、活动格式以 `instant` 切换洗色；插入／标题／更多菜单锚定按钮，以 `fast` 淡入淡出；窄窗仅重新归组 | 样式过渡 + 原生 `Menu` | 即时切换 |
@@ -278,7 +280,9 @@ Workspace（本地工作区）
 | 悬浮大纲短线 rail → 大纲浮层 | 从右侧滑出 `8pt` + 缩放 `0.97 -> 1` 淡入，`fast` | `Popover` starting/ending style | 即时显隐 |
 | 任务勾选完成 / 取消 | 圆圈缩放回弹（`fast`）+ 勾号描边淡入 + 标题淡灰划线 | `spring` / `transition` | 即时切换状态 |
 | 任务和里程碑日期校验 | 错误文字在输入附近即时显示；里程碑行内编辑保留原行，按钮沿用 `instant` 洗色和 `fast` 按压 | 响应式绑定 + 共享按钮 | 即时显隐，禁用按钮缩放 |
-| 看板卡片拖拽跨列 | 拖拽过程 1:1 跟手无缓动；释放后落位回弹，`base` | `spring` + `LayoutAnimation` | 即时落位 |
+| 文档内查找与替换浮条 | 右上角紧凑浮条轻淡入（`fast`），不推动纸面布局；匹配高亮使用语义 token（`warning-soft` / `accent-soft`）；编辑态展开替换行；`Esc` 关闭并归还焦点给文档正文 | `motion()` + `RichEditor` `prosemirror-search` | 即时显隐 |
+| 无边框滚动区边缘渐隐 | 仅在内容溢出边缘呈现 `12pt` 平滑渐隐，滚动条保持清晰；未溢出或滚到尽头时自动消失 | `fading_edge_length` | 保持静态渐隐 |
+| 看板卡片拖拽跨列 | 源卡片半透明留位，紧凑胶囊预览跟随光标；目标列呈现 `accent_soft` 高亮；释放即落位变更状态，`Esc` 或无效区即时取消 | 原生 DnD（`drag_value` + `drag_preview` + `on_drop`） | 无额外动画，保留状态反馈 |
 | 命令面板（`⌘K`）/ 模板中心 / 弹窗 | 遮罩淡入 + 弹窗上浮 `10pt` 与缩放 `0.97 -> 1` 入场（`slow`），退场 `fast` | `Dialog` motion | 即时显隐 |
 | Toast 反馈条 | 底部上移 `8pt` 淡入（`fast`），2.2s 后下移淡出 | `motion()` | 即时显隐 |
 | 单条小记 ↔ 全部小记 | 复用工作标签页导航，列表过滤不加位移动效 | 标签页导航 + 内容绑定 | 即时切换 |
@@ -293,11 +297,17 @@ Workspace（本地工作区）
 
 ---
 
-## 7. 键盘导航与可访问性
+## 7. 键盘导航、桌面交互与可访问性
 
-- **全局快捷键**：
+- **全局与视图快捷键**（统一由共享 `ActionKeymap` 驱动，与「设置 → 快捷键」和 macOS 应用菜单保持单一事实源）：
   - `⌘K` / `Ctrl+K`（兼容 `⌘J` / `Ctrl+J`）：打开全局搜索与命令面板（支持 `>` 命令前缀）。
-  - `⌘T` / `Ctrl+T`：新建标签页（打开「开始」）；`⌘W` / `Ctrl+W`：关闭当前未固定标签；`⌘1..9` / `Ctrl+1..9`：切换标签页。
+  - `⌘,` / `Ctrl+,`：打开设置。
+  - `⌘T` / `Ctrl+T`：新建标签页（打开「开始」）；`⌘⇧T` / `Ctrl+Shift+T`：恢复刚关闭的标签页；`⌘W` / `Ctrl+W`：关闭当前未固定标签；`⌘Tab` / `Ctrl+Tab`：循环切换标签页；`⌘1..9` / `Ctrl+1..9`：切换对应标签页。
   - `⌘\` / `Ctrl+\`：折叠/展开外层深色主侧栏；`⌘.` / `Ctrl+.`：折叠/展开右侧上下文面板。
-  - `E`（文档阅读态非输入焦点时）或 `⌘E` / `Ctrl+E`：在阅读态与编辑态间切换；`Esc`：关闭弹窗/浮层。
-- **焦点与语义**：所有交互元素具备清晰的 `:focus-visible` 焦点环（`2px solid accent`）、语义角色（`tablist` / `tab` / `tree` / `treeitem` / `dialog` / `switch` / `checkbox`）与中文 `aria-label`；关键操作不依赖纯悬停触发，均保留键盘或明确菜单入口。
+  - `E`（文档阅读态非输入焦点时）或 `⌘E` / `Ctrl+E`：在阅读态与编辑态间切换。
+  - `⌘F` / `Ctrl+F`（仅文档页生效）：打开文档内查找浮条（阅读态与编辑态均支持，切换模式保留查询词）；macOS `⌘⌥F` / Windows `Ctrl+H`（文档编辑态）：打开查找并展开替换行，全部替换支持单步撤销。
+  - `Esc`：关闭弹窗、浮层、文档查找条或窄窗侧栏抽屉并归还焦点。
+- **鼠标辅助键与桌面原生菜单**：
+  - `on_aux_click`：中键点击关闭未固定标签页（固定标签忽略）；中键点击侧栏导航、项目、知识库或目录节点在新标签页打开；鼠标后退/前进侧键驱动当前标签页历史导航。
+  - macOS 提供完整 6 栏应用菜单（Kanon / 文件 / 编辑 / 显示 / 窗口 / 帮助，编辑栏采用平台标准编辑角色）及 Dock 快捷菜单；「设置 → 数据与备份」支持通过 `reveal_path` 在访达/文件资源管理器中定位工作区与备份文件。
+- **焦点与语义**：所有交互元素具备清晰的 `:focus-visible` 焦点环（`2px solid accent`）、语义角色（`tablist` / `tab` / `tree` / `treeitem` / `dialog` / `alertdialog` / `status` / `switch` / `checkbox`）与中文 `aria-label`；关键操作不依赖纯悬停触发，均保留键盘或明确菜单入口。

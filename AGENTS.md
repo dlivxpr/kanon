@@ -24,12 +24,17 @@ view()
 |---|---|
 | `src/lib.rs` | `mod` lines, `#[native_module]`, the `App` root (reads `AppProps`: workspace path + optional fixed clock) |
 | `src/main.rs` | Desktop launcher; passes `AppProps::desktop()` (file workspace, system clock) |
-| `src/domain/` | Pure-Rust domain: `workspace.rs` (SQLite facade + business rules), `date.rs`/`clock.rs` (floating local time), `schema.rs`, `task.rs`; zero UI-crate deps |
-| `src/ui/` | Styled control layer above `nsh-base`: `theme.rs` (semantic tokens + motion from `theme.json`), `controls.rs` (buttons, inputs, task circle, panels) |
-| `src/shell/` | Workbench shell: `store.rs` (reactive store over `Workspace`), `tabs.rs` (routes/history rules), `topbar.rs`, `sidebar.rs` (responsive collapse rule), `context.rs`, `task_detail.rs` |
+| `src/desktop.rs` | Desktop window shell integration (close-to-tray, quit guard, tray menu, `HostClock`) |
+| `src/domain/` | Pure-Rust domain: `workspace.rs` (SQLite facade, backup/restore, search, collections, quick notes), `date.rs`/`clock.rs` (floating local time), `document.rs`, `schema.rs`, `task.rs`; zero UI-crate deps |
+| `src/ui/` | Styled control layer above `nsh-base`: `theme.rs` (semantic tokens from `theme.json`), `motion.rs`, `chrome.rs` (SVG `Icon` family + window buttons + search dialog), `controls.rs`, `editor.rs`, `settings.rs` |
+| `src/shell/` | Workbench shell: `store.rs` (reactive store over `Workspace`), `tabs.rs` (routes/history), `keymap.rs` (shared `ActionKeymap`), `topbar.rs`, `sidebar.rs`, `context.rs`, `task_detail.rs`, `task_row.rs`, `create.rs`, `search.rs`, `start.rs`, `calendar.rs`, `collections.rs`, `quick_notes.rs`, `reminders.rs`, `appearance.rs` (settings, backup, text import) |
+| `src/document/` | Document reading & block editing on `RichEditor`: `reading.rs`, `editing.rs`, `insert.rs`, `mention.rs`, `task_card.rs`, `kanon.rs`, `templates.rs`, `history.rs`, `export.rs` |
 | `src/today/` | The Today view (date strip, carryover, quick add, task list) |
-| `src/kb/` | Knowledge Base flows: `kb_shelf` (grid/list + favorites), `book_home` (dot-leader catalog), `catalog_sidebar` (book switcher, filter, locate, expand rules), `document_view` (reading view; the block editor is #6), `trash_view` |
-| `theme.json` | Semantic color/radius tokens (docs/ui-design.md §5), light + dark |
+| `src/upcoming/` | The Upcoming view (multi-day scheduled task stream) |
+| `src/tasks/` | The Tasks view (grouped global task management) |
+| `src/projects/` | Project overview, task/milestone lists, kanban board, and linked Knowledge Base document views |
+| `src/kb/` | Knowledge Base flows: shelf (grid/list + favorites), book home catalog, catalog sidebar (book switcher, filter, locate, expand, DnD), and trash view |
+| `theme.json` | Semantic color/radius tokens (`docs/ui-design.md` §5), light + dark |
 | `.nsh/` | Generated: `.nsh/rust/` per-platform runner crates + workspace, `.nsh/types/` TS declarations (incl. `kanon/native.d.ts` from `#[native_module]`) |
 | `target/` | Cargo build output |
 
