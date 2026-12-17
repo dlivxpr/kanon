@@ -60,7 +60,7 @@ fn create_book(app: &mut Headless, name: &str) -> Result<(), String> {
     app.press("id:nav-知识库")?;
     app.wait_for("书架是空的")
         .or_else(|_| app.wait_for("全部知识库"))?;
-    app.press("＋ 新建知识库")?;
+    app.press("text:新建知识库")?;
     app.type_text("text:知识库名称，回车创建", name)?;
     app.press("id:kb-create")?;
     app.wait_for("这本知识库还没有简介。")?;
@@ -149,7 +149,7 @@ fn book_switcher_jumps_between_books() -> Result<(), String> {
 
     // The switcher lists every book; picking 甲库 replaces the shell.
     app.press("id:book-switcher")?;
-    app.wait_for("＋ 新建知识库")?;
+    app.wait_for("text:新建知识库")?;
     app.press("切换到 甲库")?;
     app.wait_for("甲库")?;
     app.wait_for("id:catalog-tree >> text:甲文")?;
@@ -217,7 +217,7 @@ fn project_editor_disables_submit_until_the_form_commits() -> Result<(), String>
     app.press("id:project-bind-book-1")?;
     app.press("id:project-save")?;
     app.wait_for("id:project-view")?;
-    app.wait_for("📚 手册")?;
+    app.wait_for("手册")?;
 
     // Node mode without a chosen grouping node: disabled, then committable.
     app.press("id:project-new")?;
@@ -242,7 +242,7 @@ fn project_editor_disables_submit_until_the_form_commits() -> Result<(), String>
     app.press("id:project-bind-node-1")?;
     app.press("id:project-save")?;
     app.wait_for("id:project-view")?;
-    app.wait_for("📚 手册 / 第一章")?;
+    app.wait_for("手册 / 第一章")?;
     let _ = std::fs::remove_file(path);
     Ok(())
 }
@@ -345,7 +345,7 @@ fn blank_document_starts_in_edit_mode_and_persists_an_applied_template() -> Resu
     {
         let mut app = start_sized(&path, now, 1440.0);
         create_book(&mut app, "手册")?;
-        app.press("＋ 新建文档")?;
+        app.press("新建文档")?;
         app.wait_for("完成")?;
         app.press("label:套用模板 会议纪要")?;
         app.wait_for("下一步行动")?;

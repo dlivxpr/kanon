@@ -437,7 +437,7 @@ fn note_menu(
                 .w(px(180.0))
         })
         .trigger(
-            panel_icon_button("⋯", "小记操作", || {})
+            panel_icon_button(Icon::More, "小记操作", || {})
                 .accessibility_label(Some(format!("小记操作 {id}").into())),
         )
         .child(

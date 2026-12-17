@@ -310,7 +310,7 @@ fn create_book(app: &mut Headless, name: &str) -> Result<(), String> {
     app.press("id:nav-知识库")?;
     app.wait_for("书架是空的")
         .or_else(|_| app.wait_for("全部知识库"))?;
-    app.press("＋ 新建知识库")?;
+    app.press("text:新建知识库")?;
     app.type_text("text:知识库名称，回车创建", name)?;
     app.press("id:kb-create")?;
     app.wait_for("这本知识库还没有简介。")?;
@@ -2525,7 +2525,7 @@ fn open_project(app: &mut Headless) -> Result<(), String> {
 fn trash_linked_group(app: &mut Headless) -> Result<(), String> {
     // The project catalog starts at the bound group's children. Open
     // the owning book to manage the group itself.
-    app.press("📚 手册 / 第一章")?;
+    app.press("手册 / 第一章")?;
     app.press("id:catalog-tree >> label:第一章")?;
     app.wait_for("节点菜单")?;
     app.press("id:catalog-tree >> label:节点菜单")?;
@@ -2549,7 +2549,7 @@ fn creating_a_project_with_a_same_named_knowledge_base_lists_both() -> Result<()
 
     // The project view opens, bound to the fresh book.
     app.wait_for("id:project-view")?;
-    app.wait_for("📚 发布会")?;
+    app.wait_for("发布会")?;
     app.wait_for("还没有关联知识库")
         .expect_err("bound projects skip the unbound state");
 
@@ -2993,7 +2993,7 @@ fn rebinding_a_project_to_a_grouping_node_scopes_new_documents() -> Result<(), S
 
     // Back on the project, the linked scope names the node.
     app.wait_for("id:project-view")?;
-    app.wait_for("📚 手册 / 第一章")?;
+    app.wait_for("手册 / 第一章")?;
     app.press("关联文档")?;
     app.wait_for("新建文档将落在关联目录「第一章」下")?;
     let _ = std::fs::remove_file(path);
@@ -3114,6 +3114,208 @@ fn settings_about_copy_version_info_writes_the_build_string_to_the_clipboard() -
     // macOS the same action answers `Written` ("已复制版本信息").
     app.wait_for("已请求复制，请检查剪贴板。")?;
     assert_eq!(app.screen().clipboard(), Some(expected.as_str()));
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+fn assert_no_ui_icon_glyphs(app: &Headless, screen_name: &str) {
+    const FORBIDDEN_CHARS: &[char] = &[
+        '▾', '▸', '▴', '‹', '›', '✕', '☰', '⋯', '✓', '⤢', '⤡', '★', '☆', '▦', '▣', '＋',
+        '◎', '◇', '🕘', '📄', '📁', '🏠', '📚', '⚠',
+    ];
+    for text in app.screen().texts() {
+        for ch in FORBIDDEN_CHARS {
+            assert!(
+                !text.contains(*ch),
+                "{screen_name}: unexpected Unicode/emoji icon glyph {ch:?} in rendered text {text:?}"
+            );
+        }
+    }
+}
+
+fn assert_square_hit_target(app: &Headless, selector: &str) -> Result<(), String> {
+    let layout = app
+        .screen()
+        .layout(selector)?
+        .ok_or_else(|| format!("missing layout for {selector}"))?;
+    let size = layout.bounds.size;
+    assert!(
+        size.width.0 > 0.0 && (size.width.0 - size.height.0).abs() < 0.01,
+        "{selector} should have a non-zero square hit target, got {}x{}",
+        size.width.0,
+        size.height.0
+    );
+    Ok(())
+}
+
+#[test]
+fn workbench_renders_svg_icons_without_unicode_or_emoji_glyphs() -> Result<(), String> {
+    use nsh_app_kanon::domain::{NewTask, TaskPatch};
+    let path = temp_db("svg-icons");
+    let now = "2026-11-20 09:00";
+    seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").expect("book");
+        let group = ws
+            .create_catalog_node(book.id, None, "第一章")
+            .expect("group");
+        let doc = ws
+            .create_document(book.id, Some(group.id), "架构设计")
+            .expect("doc");
+        ws.save_document(doc.id, "架构设计", "# 概览\n\n- [ ] 评审")
+            .expect("save doc");
+        let project = ws
+            .create_project("发布计划", "#ff4f4f", "🚀", Some(book.id), Some(group.id))
+            .expect("project");
+        ws.create_milestone(project.id, "上线", Some(date("2026-11-21")))
+            .expect("milestone");
+        let task = ws
+            .create_task(&NewTask {
+                title: "准备发布".to_owned(),
+                project_id: Some(project.id),
+                scheduled_date: Some(date("2026-11-20")),
+                ..Default::default()
+            })
+            .expect("task");
+        ws.add_subtask(task.task.id, "核对清单").expect("subtask");
+        let tag = ws.ensure_tag("关键").expect("tag");
+        ws.attach_tag(task.task.id, tag.id).expect("attach tag");
+        let done_task = ws
+            .create_task(&NewTask {
+                title: "已归档事项".to_owned(),
+                scheduled_date: Some(date("2026-11-20")),
+                ..Default::default()
+            })
+            .expect("done task");
+        ws.update_task(
+            done_task.task.id,
+            &TaskPatch {
+                status: Some(nsh_app_kanon::domain::TaskStatus::Done),
+                ..Default::default()
+            },
+        )
+        .expect("mark done");
+        ws.create_task(&NewTask {
+            title: "昨日未完成".to_owned(),
+            scheduled_date: Some(date("2026-11-19")),
+            ..Default::default()
+        })
+        .expect("carryover task");
+        ws.create_quick_note("记录一条想法").expect("note");
+    });
+
+    let mut app = start_sized(&path, now, 1440.0);
+
+    // Today: date navigation + carryover disclosure + task circle checkmark.
+    app.wait_for("今天")?;
+    app.wait_for("label:前一天")?;
+    app.wait_for("label:后一天")?;
+    app.wait_for("label:展开结转任务")?;
+    assert_square_hit_target(&app, "label:前一天")?;
+    assert_square_hit_target(&app, "label:后一天")?;
+    assert_square_hit_target(&app, "label:展开结转任务")?;
+    assert_no_ui_icon_glyphs(&app, "Today");
+
+    // Task detail: close button, clear date, subtask checkmark/remove, tag remove.
+    app.press("id:today-task-list >> label:打开任务 准备发布")?;
+    app.wait_for("任务详情")?;
+    app.wait_for("label:关闭任务详情")?;
+    app.wait_for("label:删除子任务")?;
+    app.wait_for("label:移除标签 关键")?;
+    assert_square_hit_target(&app, "label:关闭任务详情")?;
+    assert_square_hit_target(&app, "label:删除子任务")?;
+    assert_no_ui_icon_glyphs(&app, "TaskDetail");
+
+    // Calendar & Mini Calendar: period nav, month nav, milestone diamond.
+    app.press("id:nav-日历")?;
+    app.wait_for("id:calendar-grid")?;
+    app.wait_for("label:上一期")?;
+    app.wait_for("label:下一期")?;
+    app.wait_for("label:里程碑 上线 · 发布计划")?;
+    assert_square_hit_target(&app, "label:上一期")?;
+    assert_square_hit_target(&app, "label:下一期")?;
+    assert_no_ui_icon_glyphs(&app, "Calendar");
+    app.press("label:迷你日历")?;
+    app.wait_for("id:mini-calendar")?;
+    app.wait_for("label:上一月")?;
+    app.wait_for("label:下一月")?;
+    assert_square_hit_target(&app, "label:上一月")?;
+    assert_square_hit_target(&app, "label:下一月")?;
+    assert_no_ui_icon_glyphs(&app, "MiniCalendar");
+
+    // Quick Notes: overflow menu button.
+    app.press("id:nav-小记")?;
+    app.wait_for("记录一条想法")?;
+    app.wait_for("label:/小记操作/")?;
+    assert_no_ui_icon_glyphs(&app, "QuickNotes");
+
+    // Knowledge Bases shelf: list/grid toggle, favorite star, more menu, create button.
+    app.press("id:nav-知识库")?;
+    app.wait_for("打开知识库 手册")?;
+    app.wait_for("label:切换为列表视图")?;
+    app.wait_for("label:新建知识库")?;
+    app.wait_for("label:收藏 手册")?;
+    assert_square_hit_target(&app, "label:切换为列表视图")?;
+    assert_square_hit_target(&app, "label:收藏 手册")?;
+    assert_no_ui_icon_glyphs(&app, "KnowledgeBaseShelfGrid");
+    app.press("label:切换为列表视图")?;
+    app.wait_for("label:切换为卡片网格")?;
+    assert_square_hit_target(&app, "label:切换为卡片网格")?;
+    assert_no_ui_icon_glyphs(&app, "KnowledgeBaseShelfList");
+
+    // Book home & catalog sidebar: home row, tree chevrons, doc/folder icons, locate, expand/collapse all.
+    app.press("打开知识库 手册")?;
+    app.wait_for("id:catalog-tree")?;
+    app.wait_for("label:收起目录")?;
+    app.wait_for("label:全部展开")?;
+    app.wait_for("label:新建文档")?;
+    assert_square_hit_target(&app, "label:收起目录")?;
+    assert_square_hit_target(&app, "label:全部展开")?;
+    assert_no_ui_icon_glyphs(&app, "BookHome");
+
+    // Document reading view: new tab, history clock, favorite, overflow, outline rail, checklist.
+    app.press("id:catalog-tree >> text:架构设计")?;
+    app.wait_for("label:在新标签页打开")?;
+    app.wait_for("label:本地历史版本")?;
+    app.wait_for("label:定位当前文档")?;
+    assert_square_hit_target(&app, "label:在新标签页打开")?;
+    assert_square_hit_target(&app, "label:本地历史版本")?;
+    assert_square_hit_target(&app, "label:定位当前文档")?;
+    assert_no_ui_icon_glyphs(&app, "DocumentReading");
+
+    // History drawer close button.
+    app.press("label:本地历史版本")?;
+    app.wait_for("label:关闭历史")?;
+    assert_square_hit_target(&app, "label:关闭历史")?;
+    assert_no_ui_icon_glyphs(&app, "DocumentHistory");
+    app.press("label:关闭历史")?;
+
+    // Outline rail when context panel is collapsed on Document route.
+    app.wait_for("label:文档大纲")?;
+    assert_square_hit_target(&app, "label:文档大纲")?;
+    assert_no_ui_icon_glyphs(&app, "DocumentOutlineRail");
+
+    // Project view: favorite, menu, scope chip, milestones, board card overflow.
+    app.press("text:发布计划")?;
+    app.wait_for("id:project-view")?;
+    app.wait_for("label:收藏项目")?;
+    app.wait_for("label:项目菜单")?;
+    app.wait_for("label:切换里程碑任务清单")?;
+    app.wait_for("label:删除里程碑")?;
+    assert_square_hit_target(&app, "label:收藏项目")?;
+    assert_square_hit_target(&app, "label:项目菜单")?;
+    assert_no_ui_icon_glyphs(&app, "ProjectOverview");
+    app.press("label:看板")?;
+    app.wait_for("label:移动 准备发布")?;
+    assert_square_hit_target(&app, "label:移动 准备发布")?;
+    assert_no_ui_icon_glyphs(&app, "ProjectBoard");
+
+    // Settings Appearance: accent swatches checkmark.
+    app.press("id:nav-设置")?;
+    app.press("label:外观")?;
+    app.wait_for("label:珊瑚红")?;
+    assert_no_ui_icon_glyphs(&app, "SettingsAppearance");
+
     drop(app);
     let _ = std::fs::remove_file(path);
     Ok(())

@@ -957,10 +957,7 @@ fn accent_choices(store: Store, failed: Signal<bool>) -> View {
                 .transition_colors()
                 .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
                 .child(when(selected, move || {
-                    text("✓")
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(preset.on_marker_color())
+                    icon(Icon::Check, px(13.0)).text_color(move || preset.on_marker_color())
                 }))
         }))
 }

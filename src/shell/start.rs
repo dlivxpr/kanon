@@ -269,7 +269,13 @@ fn recent_section(store: Store) -> impl IntoElement {
                     )
                     .child(
                         crate::ui::chrome::chrome_button(
-                            || Icon::Star,
+                            move || {
+                                if row.with(|row| row.favorited) {
+                                    Icon::StarFilled
+                                } else {
+                                    Icon::Star
+                                }
+                            },
                             || "切换文档收藏".into(),
                             true,
                         )

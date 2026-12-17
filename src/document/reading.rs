@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::shell::Store;
 use crate::shell::store::{EditOutcome, PREF_OUTLINE, PREF_WORD_COUNT};
-use crate::ui::chrome::{Icon, chrome_button};
+use crate::ui::chrome::{Icon, chrome_button, icon};
 use crate::ui::controls::{
     ButtonKind, app_button, app_button_with, empty_state, panel_icon_button,
 };
@@ -326,7 +326,7 @@ fn reading_header(
             .and_then(|doc| store.knowledge_base(doc.book_id))
             .map(|book| book.name)
             .unwrap_or_else(|| "知识库".to_owned());
-        format!("📕 {} /", name)
+        format!("{name} /")
     };
     let title = move || {
         store.bump.get();
@@ -345,9 +345,17 @@ fn reading_header(
         .border_b_1()
         .border_color(tokens::border_subtle())
         .child(
-            text(crumb)
-                .text_size(tokens::text_px(12.0))
-                .text_color(tokens::fg_muted()),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .text_color(tokens::fg_muted)
+                .child(icon(Icon::Book, px(13.0)))
+                .child(
+                    text(crumb)
+                        .text_size(tokens::text_px(12.0))
+                        .text_color(tokens::fg_muted()),
+                ),
         )
         .child(
             text(title)
@@ -358,7 +366,7 @@ fn reading_header(
                 .min_w(px(0.0)),
         )
         .child(panel_icon_button(
-            "▣",
+            Icon::NewTab,
             "在新标签页打开",
             move || {
                 store.open_document_in_new_tab(document_id);
@@ -367,7 +375,13 @@ fn reading_header(
         .child(super::history::history_button(history_open))
         .child(
             chrome_button(
-                || Icon::Star,
+                move || {
+                    if favorite() {
+                        Icon::StarFilled
+                    } else {
+                        Icon::Star
+                    }
+                },
                 move || {
                     if favorite() {
                         "取消收藏文档"
@@ -454,7 +468,7 @@ fn outline_rail(
                 .items_center()
                 .gap_2()
                 .pt_6()
-                .child(panel_icon_button("☰", "文档大纲", move || {
+                .child(panel_icon_button(Icon::Outline, "文档大纲", move || {
                     open.update(|value| *value = !*value)
                 }))
                 .child(when(
@@ -607,10 +621,7 @@ impl NodeView for ReadingTaskItem {
                     })
                     .indicator_style(|s| s.size(px(12.0)).items_center().justify_center())
                     .indicator(when(checked, || {
-                        text("✓")
-                            .accessibility_elements_hidden(true)
-                            .text_size(tokens::text_px(10.0))
-                            .text_color(tokens::positive_foreground)
+                        icon(Icon::Check, px(10.0)).text_color(tokens::positive_foreground)
                     }))
                     .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent())),
             )

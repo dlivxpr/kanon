@@ -6,6 +6,7 @@
 use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
+use super::chrome::{Icon, icon};
 use super::theme as tokens;
 
 /// The visual variants of the app's button (docs/ui-design.md §5.3).
@@ -46,6 +47,46 @@ pub fn app_button_with(
 ) -> nsh_base::ButtonElement {
     button_base(kind, on_press)
         .accessibility_label(move || Some(label()))
+        .child(
+            text(label)
+                .text_size(tokens::text_px(13.0))
+                .text_color(move || fg_of(kind)),
+        )
+}
+
+/// The app's button paired with a leading SVG icon.
+pub fn app_button_icon(
+    kind: ButtonKind,
+    glyph: impl IntoReactive<Icon>,
+    label: impl Into<SharedString> + Clone + 'static,
+    on_press: impl Fn() + 'static,
+) -> nsh_base::ButtonElement {
+    button_base(kind, on_press)
+        .flex_row()
+        .gap_1p5()
+        .accessibility_label(Some(label.clone().into()))
+        .text_color(move || fg_of(kind))
+        .child(icon(glyph, px(14.0)))
+        .child(
+            text(label.clone().into())
+                .text_size(tokens::text_px(13.0))
+                .text_color(move || fg_of(kind)),
+        )
+}
+
+/// The same icon-and-label button with a reactive label.
+pub fn app_button_with_icon(
+    kind: ButtonKind,
+    glyph: impl IntoReactive<Icon>,
+    label: impl Fn() -> SharedString + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> nsh_base::ButtonElement {
+    button_base(kind, on_press)
+        .flex_row()
+        .gap_1p5()
+        .accessibility_label(move || Some(label()))
+        .text_color(move || fg_of(kind))
+        .child(icon(glyph, px(14.0)))
         .child(
             text(label)
                 .text_size(tokens::text_px(13.0))
@@ -161,7 +202,7 @@ pub(crate) fn dialog_card(
 
 /// A quiet icon button that lives on a panel (not the dark shell).
 pub fn panel_icon_button(
-    glyph: impl IntoReactive<SharedString>,
+    glyph: impl IntoReactive<Icon>,
     label: &'static str,
     on_press: impl Fn() + 'static,
 ) -> nsh_base::ButtonElement {
@@ -186,7 +227,7 @@ pub fn panel_icon_button(
         .transition_colors()
         .transition_transform()
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
-        .child(text(glyph).text_size(tokens::text_px(13.0)))
+        .child(icon(glyph, px(14.0)))
 }
 
 /// The app's text field: 32 px pill on a control background.
@@ -351,11 +392,9 @@ pub fn task_circle<M>(
             }
         })
         .indicator_style(|s| s.size(px(16.0)).items_center().justify_center())
-        .indicator(
-            text(move || if checked() { "✓" } else { "" })
-                .text_size(tokens::text_px(12.0))
-                .text_color(tokens::positive_foreground),
-        )
+        .indicator(when(checked, || {
+            icon(Icon::Check, px(12.0)).text_color(tokens::positive_foreground)
+        }))
         .active(|s| {
             s.opacity(0.8)
                 .scale(if reduce_motion() { 1.0 } else { 0.9 })

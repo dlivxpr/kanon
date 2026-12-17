@@ -11,9 +11,10 @@ use nsh_core::{TouchEvent, TouchPhase};
 use crate::domain::{BookStats, CatalogEntry, KnowledgeBase, KnowledgeBasePatch};
 use crate::shell::store::Store;
 use crate::shell::tabs::Route;
+use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, app_button, empty_state, input_field, panel_icon_button, section_heading,
-    submit_field,
+    ButtonKind, app_button, app_button_icon, empty_state, input_field, panel_icon_button,
+    section_heading, submit_field,
 };
 use crate::ui::theme as tokens;
 
@@ -195,7 +196,7 @@ pub fn kb_shelf(store: Store) -> impl IntoElement {
                                     move || grid.get(),
                                     move || {
                                         panel_icon_button(
-                                            "☰",
+                                            Icon::ListView,
                                             "切换为列表视图",
                                             move || grid.set(false),
                                         )
@@ -205,15 +206,16 @@ pub fn kb_shelf(store: Store) -> impl IntoElement {
                                     move || !grid.get(),
                                     move || {
                                         panel_icon_button(
-                                            "▦",
+                                            Icon::GridView,
                                             "切换为卡片网格",
                                             move || grid.set(true),
                                         )
                                     },
                                 ))
-                                .child(app_button(
+                                .child(app_button_icon(
                                     ButtonKind::Primary,
-                                    "＋ 新建知识库",
+                                    Icon::Plus,
+                                    "新建知识库",
                                     move || {
                                         creating.set(true);
                                     },
@@ -306,7 +308,7 @@ pub fn kb_shelf(store: Store) -> impl IntoElement {
                             move || {
                                 empty_state(
                                     "书架是空的",
-                                    "点击右上角「＋ 新建知识库」创建第一本知识库",
+                                    "点击右上角「新建知识库」创建第一本知识库",
                                 )
                             },
                         ))
@@ -417,16 +419,17 @@ fn book_card(
                     }
                 })
                 .hover(|s| s.bg(tokens::control_bg()))
-                .child(
-                    text(move || {
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                .child(icon(
+                    move || {
                         if store.knowledge_base(id).is_some_and(|kb| kb.favorited) {
-                            "★"
+                            Icon::StarFilled
                         } else {
-                            "☆"
+                            Icon::Star
                         }
-                    })
-                    .text_size(px(14.0)),
-                )
+                    },
+                    px(14.0),
+                ))
                 .into_element(),
             menu()
                 .offset(px(4.0))
@@ -438,7 +441,7 @@ fn book_card(
                         .w(px(180.0))
                 })
                 .trigger(
-                    panel_icon_button("⋯", "更多", || {})
+                    panel_icon_button(Icon::More, "更多", || {})
                         .accessibility_label(Some(format!("更多 {title}").into())),
                 )
                 .child(
@@ -677,7 +680,7 @@ pub(crate) fn catalog_reopen(open: impl Fn() + 'static) -> impl IntoElement {
         .items_center()
         .px_3()
         .py_2()
-        .child(app_button(ButtonKind::Soft, "☰ 目录", open).accessibility_label("展开目录"))
+        .child(app_button_icon(ButtonKind::Soft, Icon::ListView, "目录", open).accessibility_label("展开目录"))
 }
 
 // ---------------------------------------------------------------------
@@ -748,7 +751,7 @@ pub fn catalog_sidebar(
                 .px_2()
                 .py_2()
                 .child(book_switcher(store, book_id).flex_1().min_w(px(0.0)))
-                .child(panel_icon_button("✕", "收起目录", on_close)),
+                .child(panel_icon_button(Icon::Close, "收起目录", on_close)),
         )
         .child(
             // The tool row (docs/ui-design.md §3.3): the in-book filter
@@ -822,7 +825,7 @@ pub fn catalog_sidebar(
                                         })
                                         .test_id("catalog-create"),
                                     )
-                                    .child(panel_icon_button("✕", "取消创建", move || {
+                                    .child(panel_icon_button(Icon::Close, "取消创建", move || {
                                         pending.set(None);
                                         draft.set(String::new());
                                     })),
@@ -855,7 +858,7 @@ pub fn catalog_sidebar(
                                             .w(px(200.0))
                                     })
                                     .trigger(
-                                        panel_icon_button("＋", "新建", move || {})
+                                        panel_icon_button(Icon::Plus, "新建", move || {})
                                             .test_id("catalog-new"),
                                     )
                                     .child(
@@ -931,7 +934,7 @@ pub fn catalog_sidebar(
                                 move || focus != CatalogFocus::Home,
                                 move || {
                                     view().child(panel_icon_button(
-                                        "◎",
+                                        Icon::Locate,
                                         "定位当前文档",
                                         move || {
                                             if let CatalogFocus::Document(doc_id) = focus {
@@ -963,13 +966,13 @@ pub fn catalog_sidebar(
                         .child(when(
                             move || !all_expanded(),
                             move || {
-                                panel_icon_button("⤢", "全部展开", move || {
+                                panel_icon_button(Icon::ExpandAll, "全部展开", move || {
                                     store.set_catalog_expanded_all(book_id, true)
                                 })
                             },
                         ))
                         .child(when(all_expanded, move || {
-                            panel_icon_button("⤡", "全部收起", move || {
+                            panel_icon_button(Icon::CollapseAll, "全部收起", move || {
                                 store.set_catalog_expanded_all(book_id, false)
                             })
                         })),
@@ -989,7 +992,7 @@ pub fn catalog_sidebar(
                             move || {
                                 empty_state(
                                     "这本书还没有目录",
-                                    "用上方「＋ 新建」在顶部添加第一篇文档",
+                                    "用上方「新建」在顶部添加第一篇文档",
                                 )
                             },
                         ))
@@ -1044,14 +1047,17 @@ pub fn catalog_sidebar(
                                 .px_2()
                                 .py_1()
                                 .child(
-                                    text(move || {
-                                        if node.with(|node| node.document_id.is_some()) {
-                                            "📄"
-                                        } else {
-                                            "📁"
-                                        }
-                                    })
-                                    .text_size(px(12.0)),
+                                    icon(
+                                        move || {
+                                            if node.with(|node| node.document_id.is_some()) {
+                                                Icon::Document
+                                            } else {
+                                                Icon::Folder
+                                            }
+                                        },
+                                        px(13.0),
+                                    )
+                                    .text_color(tokens::fg_muted),
                                 )
                                 .child(
                                     text(move || node.with(|node| node.title.clone()))
@@ -1355,7 +1361,7 @@ fn home_row(
             }
         })
         .hover(|s| s.bg(tokens::control_hover()))
-        .child(text("🏠").text_size(px(13.0)))
+        .child(icon(Icon::Home, px(14.0)))
         .child(text("首页").text_size(px(13.0)))
 }
 
@@ -1408,7 +1414,7 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                     .min_w(px(0.0))
                     .flex_1(),
                 )
-                .child(text("▾").text_size(px(11.0)).text_color(tokens::fg_muted())),
+                .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
         )
         .child(each(
             move || store.knowledge_bases(),
@@ -1455,9 +1461,16 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                 .rounded(tokens::radius_row())
                 .hover(|s| s.bg(tokens::control_hover()))
                 .child(
-                    text("＋ 新建知识库")
-                        .text_size(px(13.0))
-                        .text_color(tokens::accent()),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(icon(Icon::Plus, px(13.0)).text_color(tokens::accent))
+                        .child(
+                            text("新建知识库")
+                                .text_size(px(13.0))
+                                .text_color(tokens::accent()),
+                        ),
                 ),
         )
 }
@@ -1651,7 +1664,13 @@ fn catalog_row(
                 view()
                     .child(
                         panel_icon_button(
-                            move || if expanded() { "▾" } else { "▸" },
+                            move || {
+                                if expanded() {
+                                    Icon::Down
+                                } else {
+                                    Icon::Right
+                                }
+                            },
                             "切换展开",
                             move || store.set_node_expanded(node_id(), !expanded()),
                         )
@@ -1695,7 +1714,7 @@ fn catalog_row(
                             }
                         }),
                     )
-                    .child(panel_icon_button("✕", "取消重命名", move || {
+                    .child(panel_icon_button(Icon::Close, "取消重命名", move || {
                         renaming.set(None)
                     }))
             })
@@ -1726,7 +1745,17 @@ fn catalog_row(
                     .items_center()
                     .gap_2()
                     .child(
-                        text(move || if is_document() { "📄" } else { "📁" }).text_size(px(13.0)),
+                        icon(
+                            move || {
+                                if is_document() {
+                                    Icon::Document
+                                } else {
+                                    Icon::Folder
+                                }
+                            },
+                            px(14.0),
+                        )
+                        .text_color(tokens::fg_muted),
                     )
                     .child(
                         text(title)
@@ -1752,7 +1781,7 @@ fn catalog_row(
                     .rounded_full()
                     .text_color(tokens::fg_muted())
                     .hover(|s| s.bg(tokens::control_hover()).text_color(tokens::accent()))
-                    .child(text("＋").text_size(px(12.0)))
+                    .child(icon(Icon::Plus, px(12.0)))
             },
         ))
         .child(when(
@@ -1767,7 +1796,7 @@ fn catalog_row(
                             .shadow_md()
                             .w(px(180.0))
                     })
-                    .trigger(panel_icon_button("⋯", "节点菜单", || {}))
+                    .trigger(panel_icon_button(Icon::More, "节点菜单", || {}))
                     .children(menu_items())
             },
         ));
@@ -1904,10 +1933,13 @@ pub fn book_home(
                                         .h(px(32.0))
                                         .px_3()
                                         .items_center()
-                                        .gap_1()
+                                        .gap_1p5()
                                         .rounded_full()
                                         .border_1()
                                         .border_color(tokens::border_subtle())
+                                        .focus_visible(|s| {
+                                            s.outline(px(2.0)).outline_color(tokens::accent())
+                                        })
                                         .text_color(move || {
                                             if store
                                                 .knowledge_base(book_id)
@@ -1919,15 +1951,28 @@ pub fn book_home(
                                             }
                                         })
                                         .hover(|s| s.bg(tokens::control_hover()))
+                                        .child(icon(
+                                            move || {
+                                                if store
+                                                    .knowledge_base(book_id)
+                                                    .is_some_and(|kb| kb.favorited)
+                                                {
+                                                    Icon::StarFilled
+                                                } else {
+                                                    Icon::Star
+                                                }
+                                            },
+                                            px(14.0),
+                                        ))
                                         .child(
                                             text(move || {
                                                 if store
                                                     .knowledge_base(book_id)
                                                     .is_some_and(|kb| kb.favorited)
                                                 {
-                                                    "★ 已收藏"
+                                                    "已收藏"
                                                 } else {
-                                                    "☆ 收藏"
+                                                    "收藏"
                                                 }
                                             })
                                             .text_size(px(13.0)),
@@ -2053,12 +2098,12 @@ fn home_catalog(
                     // Linked Documents creation path is covered by the
                     // behavior tests).
                     CatalogNav::Project { .. } => {
-                        app_button(ButtonKind::Positive, "＋ 新建文档", create_document)
+                        app_button_icon(ButtonKind::Positive, Icon::Plus, "新建文档", create_document)
                             .test_id("project-doc-create")
                             .into_element()
                     }
                     CatalogNav::Book => {
-                        app_button(ButtonKind::Positive, "＋ 新建文档", create_document)
+                        app_button_icon(ButtonKind::Positive, Icon::Plus, "新建文档", create_document)
                             .into_element()
                     }
                 }),
@@ -2074,7 +2119,7 @@ fn home_catalog(
         ))
         .child(when(
             move || visible().is_empty(),
-            move || empty_state("这本书还没有目录", "点击上方「＋ 新建文档」开始"),
+            move || empty_state("这本书还没有目录", "点击上方「新建文档」开始"),
         ))
         .child(each(
             visible,
@@ -2130,14 +2175,17 @@ fn home_catalog(
                             .flex_1()
                             .min_w(px(0.0))
                             .child(
-                                text(move || {
-                                    if is_document() {
-                                        "📄".to_owned()
-                                    } else {
-                                        "📁".to_owned()
-                                    }
-                                })
-                                .text_size(px(13.0)),
+                                icon(
+                                    move || {
+                                        if is_document() {
+                                            Icon::Document
+                                        } else {
+                                            Icon::Folder
+                                        }
+                                    },
+                                    px(14.0),
+                                )
+                                .text_color(tokens::fg_muted),
                             )
                             .child(
                                 text(title)
@@ -2167,9 +2215,9 @@ fn home_catalog(
                             panel_icon_button(
                                 move || {
                                     if entry.with(|entry| entry.node.expanded) {
-                                        "▾"
+                                        Icon::Down
                                     } else {
-                                        "▸"
+                                        Icon::Right
                                     }
                                 },
                                 "切换展开",
@@ -2427,9 +2475,8 @@ pub fn trash_view(store: Store) -> impl IntoElement {
                                                 .border_1()
                                                 .border_color(tokens::border_subtle())
                                                 .child(
-                                                    text("☑".to_owned())
-                                                        .text_size(px(16.0))
-                                                        .text_color(tokens::fg_muted()),
+                                                    icon(Icon::Tasks, px(16.0))
+                                                        .text_color(tokens::fg_muted),
                                                 )
                                                 .child(
                                                     text(title)
@@ -2552,12 +2599,15 @@ pub fn trash_view(store: Store) -> impl IntoElement {
                                                 .border_1()
                                                 .border_color(tokens::border_subtle())
                                                 .child(
-                                                    text(if node.document_id.is_some() {
-                                                        "📄"
-                                                    } else {
-                                                        "📁"
-                                                    })
-                                                    .text_size(px(18.0)),
+                                                    icon(
+                                                        if node.document_id.is_some() {
+                                                            Icon::Document
+                                                        } else {
+                                                            Icon::Folder
+                                                        },
+                                                        px(16.0),
+                                                    )
+                                                    .text_color(tokens::fg_muted),
                                                 )
                                                 .child(
                                                     text(node.title.clone())

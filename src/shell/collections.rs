@@ -156,7 +156,7 @@ fn favorite_row(store: Store, entry: FavoriteEntry) -> impl IntoElement {
                 .hover(|s| s.bg(tokens::control_bg()))
                 .active(|s| s.opacity(0.75))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-                .child(text("★").text_size(px(14.0))),
+                .child(icon(Icon::StarFilled, px(14.0))),
         )
 }
 

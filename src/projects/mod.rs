@@ -18,9 +18,10 @@ use crate::kb::{self, CatalogFocus, CatalogNav};
 use crate::shell::store::Store;
 use crate::shell::tabs::ProjectSection;
 use crate::shell::task_row::task_row;
+use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, DATE_CORRECTION, app_button, app_button_with, empty_state, field_error, input_field,
-    panel_icon_button, section_heading, submit_field,
+    ButtonKind, DATE_CORRECTION, app_button, app_button_with_icon, empty_state, field_error,
+    input_field, panel_icon_button, section_heading, submit_field,
 };
 use crate::ui::theme as tokens;
 
@@ -155,7 +156,13 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
                 )
                 .child(
                     panel_icon_button(
-                        move || SharedString::from(if favorite.get() { "★" } else { "☆" }),
+                        move || {
+                            if favorite.get() {
+                                Icon::StarFilled
+                            } else {
+                                Icon::Star
+                            }
+                        },
                         "收藏项目",
                         move || store.set_project_favorite(project_id, !favorite.get_untracked()),
                     )
@@ -241,16 +248,16 @@ fn scope_chip(store: Store, project_id: i64) -> impl IntoElement {
                                         .catalog_node(node_id)
                                         .map(|node| node.title)
                                         .unwrap_or_default();
-                                    format!("📚 {} / {}", book, node)
+                                    format!("{} / {}", book, node)
                                 }
-                                None => format!("📚 {}", book),
+                                None => book,
                             }
                         }
                         None => String::new(),
                     }
                     .into()
                 };
-                app_button_with(ButtonKind::Ghost, label, move || {
+                app_button_with_icon(ButtonKind::Ghost, Icon::Books, label, move || {
                     if let Some(target) = target() {
                         store.open_book(target.book_id);
                     }
@@ -269,7 +276,7 @@ fn project_menu(store: Store, project_id: i64) -> impl IntoElement {
                 .shadow_md()
                 .w(px(180.0))
         })
-        .trigger(panel_icon_button("⋯", "项目菜单", || {}))
+        .trigger(panel_icon_button(Icon::More, "项目菜单", || {}))
         .child(
             menu_item()
                 .on_select(move || store.open_project_editor(Some(project_id)))
@@ -534,9 +541,11 @@ fn milestone_row(
                         .rounded(tokens::radius_row())
                         .text_color(tokens::fg_muted())
                         .hover(|s| s.bg(tokens::control_hover()))
-                        .child(
-                            text(move || if open.get() { "▾" } else { "▸" }).text_size(px(12.0)),
-                        ),
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                        .child(icon(
+                            move || if open.get() { Icon::Down } else { Icon::Right },
+                            px(12.0),
+                        )),
                 )
                 .child(
                     nsh_base::button()
@@ -613,7 +622,8 @@ fn milestone_row(
                         .rounded_full()
                         .text_color(tokens::fg_muted())
                         .hover(|s| s.bg(tokens::control_hover()).text_color(tokens::danger()))
-                        .child(text("✕").text_size(px(11.0))),
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                        .child(icon(Icon::Close, px(12.0))),
                 ),
         )
         .child(when(editing, move || {
@@ -1253,21 +1263,8 @@ fn card_move_menu(
                 .w(px(160.0))
         })
         .trigger(
-            nsh_base::button()
-                .accessibility_label(Some(format!("移动 {}", title).into()))
-                .size(px(26.0))
-                .items_center()
-                .justify_center()
-                .rounded(move || theme().radius)
-                .bg(move || theme().background.opacity(0.0))
-                .text_color(tokens::fg_muted())
-                .hover(|s| {
-                    s.bg(tokens::control_hover())
-                        .text_color(tokens::fg_primary())
-                })
-                .active(|s| s.opacity(0.7))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
-                .child(text("⋯").text_size(px(13.0))),
+            panel_icon_button(Icon::More, "移动", || {})
+                .accessibility_label(Some(format!("移动 {}", title).into())),
         )
         .children(
             targets
@@ -1388,10 +1385,7 @@ fn trashed_link_notice(store: Store, project_id: i64) -> impl IntoElement {
             .border_1()
             .border_color(tokens::warning())
             .bg(move || theme().card)
-            .child(
-                text("⚠️")
-                    .text_size(px(28.0)),
-            )
+            .child(icon(Icon::Warning, px(28.0)).text_color(tokens::warning))
             .child(
                 text(move || {
                     let Some(target) = target() else { return String::new() };
@@ -1949,7 +1943,7 @@ fn book_picker(
                     .text_color(tokens::fg_primary())
                     .hover(|s| s.bg(tokens::control_hover()))
                     .child(text(label).text_size(px(13.0)).flex_1())
-                    .child(text("▾").text_size(px(11.0)).text_color(tokens::fg_muted())),
+                    .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
             )
             .child(each(
                 move || store.knowledge_bases(),
@@ -2030,7 +2024,7 @@ fn node_picker(
                     .text_color(tokens::fg_primary())
                     .hover(|s| s.bg(tokens::control_hover()))
                     .child(text(label).text_size(px(13.0)).flex_1())
-                    .child(text("▾").text_size(px(11.0)).text_color(tokens::fg_muted())),
+                    .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
             )
             .child(when(
                 move || nodes().is_empty(),

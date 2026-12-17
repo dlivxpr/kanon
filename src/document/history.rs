@@ -6,6 +6,7 @@
 use nsh_core::prelude::*;
 
 use crate::shell::Store;
+use crate::ui::chrome::Icon;
 use crate::ui::controls::{
     ButtonKind, app_button, app_button_with, field_error, input_field, panel_icon_button,
 };
@@ -13,7 +14,7 @@ use crate::ui::theme as tokens;
 
 /// The header toggle of the docked history panel.
 pub fn history_button(open: Signal<bool>) -> impl IntoElement {
-    panel_icon_button("🕘", "本地历史版本", move || {
+    panel_icon_button(Icon::History, "本地历史版本", move || {
         open.update(|value| *value = !*value)
     })
 }
@@ -64,7 +65,7 @@ fn panel_header(open: Signal<bool>) -> impl IntoElement {
                 .text_color(tokens::fg_primary())
                 .flex_1(),
         )
-        .child(panel_icon_button("✕", "关闭历史", move || {
+        .child(panel_icon_button(Icon::Close, "关闭历史", move || {
             open.set(false)
         }))
 }

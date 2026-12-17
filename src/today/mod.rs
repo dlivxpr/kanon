@@ -7,6 +7,7 @@ use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, TaskStatus};
+use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{ButtonKind, app_button, empty_state, panel_icon_button, submit_field};
 use crate::ui::theme as tokens;
 
@@ -83,14 +84,14 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(date_nav(store, day, "‹", "前一天", -1))
+                .child(date_nav(store, day, Icon::Left, "前一天", -1))
                 .child(
                     app_button(ButtonKind::Soft, "今天", move || {
                         store.set_selected_date(store.today());
                     })
                     .test_id("goto-today"),
                 )
-                .child(date_nav(store, day, "›", "后一天", 1)),
+                .child(date_nav(store, day, Icon::Right, "后一天", 1)),
         )
 }
 
@@ -99,7 +100,7 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
 fn date_nav(
     store: Store,
     day: Memo<LocalDate>,
-    glyph: &'static str,
+    glyph: Icon,
     label: &'static str,
     offset: i64,
 ) -> impl IntoElement {
@@ -117,7 +118,7 @@ fn date_nav(
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .child(text(glyph).text_size(px(16.0)))
+        .child(icon(glyph, px(16.0)))
 }
 
 /// The horizontal strip of 16 days, from two days before the selected
@@ -331,7 +332,7 @@ fn carryover_strip(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                                 )
                                 .child(
                                     panel_icon_button(
-                                        move || if expanded.get() { "▴" } else { "▾" },
+                                        move || if expanded.get() { Icon::Up } else { Icon::Down },
                                         "展开结转任务",
                                         move || expanded.set(!expanded.get_untracked()),
                                     )

@@ -8,6 +8,7 @@ use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
 
 use crate::shell::Store;
+use crate::ui::chrome::Icon;
 use crate::ui::controls::{ButtonKind, app_button, dialog_card, panel_icon_button};
 use crate::ui::theme as tokens;
 
@@ -36,7 +37,7 @@ pub(super) fn document_overflow_menu(
                 .shadow_md()
                 .w(px(180.0))
         })
-        .trigger(panel_icon_button("⋯", "更多", || {}))
+        .trigger(panel_icon_button(Icon::More, "更多", || {}))
         .child(action_item("从模板新建…", false, move || {
             dialog.set(Some(ReadingDialog::Template));
         }))

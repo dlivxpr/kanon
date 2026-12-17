@@ -11,6 +11,7 @@ use nsh_base::{button, input, theme};
 use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, LocalTime, Priority, TaskAggregate, TaskPatch, TaskStatus};
+use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
     ButtonKind, DATE_CORRECTION, app_button, field_error, input_field, panel_icon_button,
     section_heading, task_circle,
@@ -75,7 +76,7 @@ fn detail_header(store: Store, id: i64, aggregate: Detail, title: String) -> imp
             .text_color(tokens::fg_muted()),
         )
         .child(view().flex_1())
-        .child(panel_icon_button("✕", "关闭任务详情", move || {
+        .child(panel_icon_button(Icon::Close, "关闭任务详情", move || {
             store.close_task()
         }))
 }
@@ -406,7 +407,7 @@ fn date_time_editor(
                             || !time_draft.get().trim().is_empty()
                     },
                     move || {
-                        panel_icon_button("✕", clear_label, move || {
+                        panel_icon_button(Icon::Close, clear_label, move || {
                             date_draft.set(String::new());
                             date_error.set(None);
                             time_draft.set(String::new());
@@ -644,7 +645,7 @@ fn subtask_row(store: Store, subtask: crate::domain::Subtask) -> impl IntoElemen
                     }
                 })
                 .text_color(theme().primary_foreground)
-                .child(text(move || if subtask.done { "✓" } else { "" }).text_size(px(11.0))),
+                .child(when(move || subtask.done, || icon(Icon::Check, px(11.0)))),
         )
         .child(
             text(subtask.title.clone())
@@ -654,7 +655,7 @@ fn subtask_row(store: Store, subtask: crate::domain::Subtask) -> impl IntoElemen
                 .text_color(tokens::fg_body())
                 .style_when(subtask.done, |s| s.line_through()),
         )
-        .child(panel_icon_button("✕", "删除子任务", move || {
+        .child(panel_icon_button(Icon::Close, "删除子任务", move || {
             store.remove_subtask(subtask_id);
         }))
 }
@@ -690,10 +691,16 @@ fn tags_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
                                     .accessibility_label(Some(
                                         format!("移除标签 {}", tag.name).into(),
                                     ))
+                                    .size(px(16.0))
                                     .items_center()
                                     .justify_center()
+                                    .rounded_full()
                                     .text_color(tokens::fg_muted())
-                                    .child(text("✕").text_size(px(9.0))),
+                                    .hover(|s| s.bg(tokens::control_hover()).text_color(tokens::danger()))
+                                    .focus_visible(|s| {
+                                        s.outline(px(2.0)).outline_color(tokens::accent())
+                                    })
+                                    .child(icon(Icon::Close, px(10.0))),
                             )
                             .into_element()
                     })

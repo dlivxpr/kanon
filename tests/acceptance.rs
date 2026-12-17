@@ -116,7 +116,7 @@ fn project_to_document_to_task_journey_survives_restart() -> Result<(), String> 
 
     // 1. Open the Project from the sidebar.
     open_project(&mut app)?;
-    app.wait_for("📚 发布会手册 / 第一章")?;
+    app.wait_for("发布会手册 / 第一章")?;
 
     // 2. Enter its linked Knowledge Base Document.
     open_linked_document(&mut app, "筹备清单")?;
@@ -833,7 +833,7 @@ fn restored_catalog_branch_survives_ancestor_purge_and_restart() -> Result<(), S
 
     let mut app = start_sized(&path, "2026-11-20 09:30", 1440.0);
     open_project(&mut app)?;
-    app.wait_for("📚 设计手册 / 保留分组")?;
+    app.wait_for("设计手册 / 保留分组")?;
     open_linked_document(&mut app, "设计说明")?;
     app.wait_for("定稿的设计要求")?;
     app.press("id:catalog-tree >> text:实施步骤")?;

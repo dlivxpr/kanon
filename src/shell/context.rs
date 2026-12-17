@@ -233,7 +233,7 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
                 .hover(|s| s.bg(tokens::control_hover()))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
                 .child(text(move || filter.get().label()).text_size(px(12.0)))
-                .child(text("▾").text_size(px(10.0)).text_color(tokens::fg_muted())),
+                .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
         )
         .child(each(
             move || Vec::from(OverviewFilter::all()),
@@ -266,7 +266,7 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
                                     .flex_1(),
                             )
                             .child(when(selected, || {
-                                text("✓").text_size(px(12.0)).text_color(tokens::accent())
+                                icon(Icon::Check, px(12.0)).text_color(tokens::accent)
                             })),
                     )
                     .into_element()

@@ -17,6 +17,7 @@ use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, Milestone, Project, TaskAggregate, TaskStatus};
+use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{ButtonKind, app_button, panel_icon_button, submit_field};
 use crate::ui::theme as tokens;
 
@@ -225,10 +226,10 @@ fn period_bar(
                 .flex_row()
                 .items_center()
                 .gap_1()
-                .child(panel_icon_button("‹", "上一期", move || {
+                .child(panel_icon_button(Icon::Left, "上一期", move || {
                     anchor.set(step(range.get(), anchor.get(), -1));
                 }))
-                .child(panel_icon_button("›", "下一期", move || {
+                .child(panel_icon_button(Icon::Right, "下一期", move || {
                     anchor.set(step(range.get(), anchor.get(), 1));
                 })),
         )
@@ -498,7 +499,7 @@ fn milestone_event(store: Store, project: Project, milestone: Milestone) -> impl
         .transition_colors()
         .transition_transform()
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
-        .child(text("◇").text_size(px(10.0)).text_color(tokens::info()))
+        .child(icon(Icon::Diamond, px(10.0)).text_color(tokens::info))
         .child(
             text(title)
                 .text_size(px(11.0))
@@ -548,7 +549,7 @@ fn quick_add_row(
                 .test_id("calendar-add-submit")
             },
         ))
-        .child(panel_icon_button("✕", "取消添加", move || {
+        .child(panel_icon_button(Icon::Close, "取消添加", move || {
             quick_add_day.set(None);
         }))
 }
@@ -585,14 +586,14 @@ pub(super) fn mini_calendar(store: Store) -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .gap_1()
-                        .child(panel_icon_button("‹", "上一月", move || {
+                        .child(panel_icon_button(Icon::Left, "上一月", move || {
                             let anchor_now = anchor.get();
                             anchor.set(add_months(
                                 LocalDate::new(anchor_now.year, anchor_now.month, 1),
                                 -1,
                             ));
                         }))
-                        .child(panel_icon_button("›", "下一月", move || {
+                        .child(panel_icon_button(Icon::Right, "下一月", move || {
                             let anchor_now = anchor.get();
                             anchor.set(add_months(
                                 LocalDate::new(anchor_now.year, anchor_now.month, 1),

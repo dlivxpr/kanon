@@ -352,7 +352,7 @@ test("quick create opens the intended form for each entity", async () => {
   await app.waitFor("label:标签页 验收手册");
 
   await app.press(quick);
-  await app.press("label:新建文档");
+  await app.press("role:dialog[快速新建] >> label:新建文档");
   await app.type("label:名称", "空白验收文档");
   await app.press("text:创建");
   await app.waitFor("label:标签页 空白验收文档");
@@ -469,7 +469,7 @@ test("favorites open live documents and allow removing the star", async () => {
   await app.type("label:名称", "研究手册");
   await app.press("text:创建");
   await app.press("label:快速新建");
-  await app.press("label:新建文档");
+  await app.press("role:dialog[快速新建] >> label:新建文档");
   await app.type("label:名称", "收藏验证文档");
   await app.press("text:创建");
   await app.waitFor("label:标签页 收藏验证文档");
