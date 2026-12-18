@@ -38,6 +38,7 @@ pub fn history_panel(
             view()
                 .w(px(300.0))
                 .flex_none()
+                .min_h(px(0.0))
                 .flex_col()
                 .rounded(tokens::radius_card())
                 .bg(tokens::panel_subtle())
@@ -122,45 +123,58 @@ fn revision_list(
     can_restore: bool,
     revisions: Memo<Vec<crate::domain::DocumentRevision>>,
 ) -> impl IntoElement {
-    scroll().flex_1().min_h(px(0.0)).child(
-        view()
-            .flex_col()
-            .p_2()
-            .gap_1()
-            .child(each(
-                revisions,
-                |revision: &crate::domain::DocumentRevision| revision.id,
-                move |revision, _index| revision_row(store, can_restore, revision),
-            ))
-            .child(when(
-                move || revisions.with(|list| list.is_empty()),
-                || {
-                    text("暂无历史版本")
-                        .text_size(px(12.0))
-                        .text_color(tokens::fg_muted())
-                        .px_2()
-                        .py_3()
-                },
-            )),
+    list(
+        move || revisions.with(Vec::len),
+        move |at| {
+            let revision = computed(move || revisions.with(|list| list.get(at.index()).cloned()));
+            revision_row(store, can_restore, revision)
+        },
     )
+    .flex_1()
+    .min_h(px(0.0))
+    .key_at(move |i| revisions.with(|list| list.get(i).map_or(0, |revision| revision.id)))
+    .estimated_item_size(px(56.0))
+    .content_padding(px(8.0))
+    .row_gap(px(4.0))
+    .empty(
+        text("暂无历史版本")
+            .text_size(px(12.0))
+            .text_color(tokens::fg_muted())
+            .px_2()
+            .py_3(),
+    )
+    .test_id("revision-list")
 }
 
 fn revision_row(
     store: Store,
     can_restore: bool,
-    revision: ReadSignal<crate::domain::DocumentRevision>,
+    revision: Memo<Option<crate::domain::DocumentRevision>>,
 ) -> impl IntoElement {
     let label = move || {
         revision.with(|revision| {
             revision
-                .name
-                .clone()
+                .as_ref()
+                .and_then(|revision| revision.name.clone())
                 .unwrap_or_else(|| "自动快照".to_owned())
         })
     };
-    let stamped = move || revision.with(|revision| revision.created_at.clone());
-    let title = move || revision.with(|revision| revision.title.clone());
-    let revision_id = move || revision.with(|revision| revision.id);
+    let stamped = move || {
+        revision.with(|revision| {
+            revision
+                .as_ref()
+                .map(|revision| revision.created_at.clone())
+                .unwrap_or_default()
+        })
+    };
+    let title = move || {
+        revision.with(|revision| {
+            revision
+                .as_ref()
+                .map(|revision| revision.title.clone())
+                .unwrap_or_default()
+        })
+    };
     view()
         .flex_col()
         .gap_1()
@@ -208,7 +222,11 @@ fn revision_row(
                             ButtonKind::Ghost,
                             move || format!("恢复 {}", name_for_label()).into(),
                             move || {
-                                store.restore_revision(revision_id());
+                                if let Some(id) =
+                                    revision.with_untracked(|revision| revision.as_ref().map(|r| r.id))
+                                {
+                                    store.restore_revision(id);
+                                }
                             },
                         )
                     },
