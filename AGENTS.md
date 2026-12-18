@@ -27,8 +27,8 @@ view()
 | `src/desktop.rs` | Desktop window shell integration (close-to-tray, quit guard, tray menu, `HostClock`) |
 | `src/domain/` | Pure-Rust domain: `workspace.rs` (SQLite facade, backup/restore, search, collections, quick notes), `date.rs`/`clock.rs` (floating local time), `document.rs`, `schema.rs`, `task.rs`; zero UI-crate deps |
 | `src/ui/` | Styled control layer above `nsh-base`: `theme.rs` (semantic tokens from `theme.json`), `motion.rs`, `chrome.rs` (SVG `Icon` family + window buttons + search dialog), `controls.rs`, `editor.rs`, `settings.rs` |
-| `src/shell/` | Workbench shell: `store.rs` (reactive store over `Workspace`), `tabs.rs` (routes/history), `keymap.rs` (shared `ActionKeymap`), `topbar.rs`, `sidebar.rs`, `context.rs`, `task_detail.rs`, `task_row.rs`, `create.rs`, `search.rs`, `start.rs`, `calendar.rs`, `collections.rs`, `quick_notes.rs`, `reminders.rs`, `appearance.rs` (settings, backup, text import) |
-| `src/document/` | Document reading & block editing on `RichEditor`: `reading.rs`, `editing.rs`, `insert.rs`, `mention.rs`, `task_card.rs`, `kanon.rs`, `templates.rs`, `history.rs`, `export.rs` |
+| `src/shell/` | Workbench shell: `store.rs` (reactive store over `Workspace`), `tabs.rs` (routes/history), `keymap.rs` (shared `ActionKeymap`), `desktop_menus.rs` (macOS app/Dock menus), `topbar.rs`, `sidebar.rs`, `context.rs`, `task_detail.rs`, `task_row.rs`, `create.rs`, `search.rs`, `start.rs`, `calendar.rs`, `collections.rs`, `quick_notes.rs`, `reminders.rs`, `appearance.rs` (settings, backup, text import) |
+| `src/document/` | Document reading & block editing on `RichEditor`: `reading.rs`, `editing.rs`, `find.rs`, `insert.rs`, `mention.rs`, `task_card.rs`, `kanon.rs`, `templates.rs`, `history.rs`, `export.rs` |
 | `src/today/` | The Today view (date strip, carryover, quick add, task list) |
 | `src/upcoming/` | The Upcoming view (multi-day scheduled task stream) |
 | `src/tasks/` | The Tasks view (grouped global task management) |
@@ -44,7 +44,7 @@ view()
 |---|---|
 | `nsh check` | Checks the Rust crate and type-checks `*.test.tsx` |
 | `nsh run` | Run on this machine's Windows or macOS backend |
-| `nsh package --target windows` | Package on Windows; use `--target macos` on macOS |
+| `nsh package --target windows` | Package on Windows; use `--target macos --sign -` on macOS |
 | `cargo check --all-targets` | Fastest edit loop for pure-Rust changes |
 | `cargo run` | Direct native desktop run via `src/main.rs` (Win32 or AppKit) |
 
@@ -55,7 +55,7 @@ Rust edits under `nsh run` rebuild and restart the app.
 - Edition **2024**, with `use nsh_core::prelude::*;` and `use nsh_base::theme;` at the top of UI files. Builder methods (`Styled`, `Interactive`, `Accessible`, `ParentElement`) come from the prelude.
 - Components: `#[component] pub fn Name() -> impl IntoElement`, PascalCase names, constructed by snake_case fns (`stepper()` → `Stepper`). Plain functions returning `impl IntoElement` are the default for UI pieces; `#[component]` only when it needs its own owner/events/TSX export.
 - Signals are `Copy` — capture freely in `move` closures. `.get()` inside a binding subscribes; in a body/listener it is a snapshot (use `.get_untracked()` there anyway). `.set()` skips equal values; `.update()` always notifies.
-- Conditional/list content is a region, not `.child(closure)`: `when(cond, a).otherwise(b)`, `each(items, key_fn, row_fn)`, `dynamic(..)`, `virtual_list` for unbounded lists. `.style_when(cond, |s| ..)` for state-driven styles.
+- Conditional/list content is a region, not `.child(closure)`: `when(cond, a).otherwise(b)`, `each(items, key_fn, row_fn)`, `dynamic(..)`, `list(..)` for unbounded virtualized lists. `.style_when(cond, |s| ..)` for state-driven styles.
 - Styling is typed builder methods on the Tailwind 4pt scale: `.flex_1()`, `.gap_4()`, `.px_5()`, `.py_3()`, `.rounded(px(10.0))`, `.text_size(px(28.0))`.
 - **Colors only via theme tokens**: `.bg(move || theme().primary)`, `.text_color(move || theme().foreground)`. Never `rgb(..)` in app code. Wrap `theme().*` in `move ||` so theme changes propagate.
 - Native state styles cost nothing: `.active(|s| s.opacity(0.6))`, `.hover(..)`, `.focus_visible(..)`. Never hold hover/press in a signal.

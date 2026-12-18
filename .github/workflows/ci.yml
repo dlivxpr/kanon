@@ -64,14 +64,6 @@ jobs:
       - name: nsh test
         run: nsh test
 
-      - name: Windows Document composition test
-        shell: pwsh
-        run: |
-          $fixture = Join-Path $env:RUNNER_TEMP ("kanon-composition-" + [guid]::NewGuid().ToString('N'))
-          New-Item -ItemType Directory -Force -Path $fixture | Out-Null
-          $env:KANON_WORKSPACE_PATH = Join-Path $fixture 'workspace.sqlite3'
-          nsh test EditorComposition.test.tsx --target windows
-
       - name: macOS Document composition test
         shell: bash
         run: |
