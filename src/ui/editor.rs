@@ -10,6 +10,7 @@ use nsh_core::{Checked, LineHeight, PropertyValue, StyleKey, element::Style};
 
 use super::{
     chrome::{Icon, hint, icon},
+    controls::{app_menu, app_menu_item_row, popup_fade_opacity, popup_surface},
     theme as tokens,
 };
 
@@ -77,23 +78,9 @@ pub(crate) fn format_menu(
     trigger: View,
     items: impl IntoIterator<Item = AnyElement>,
 ) -> impl IntoElement {
-    nsh_base::menu()
+    app_menu()
         .flex_none()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.w(px(196.0))
-                .p_1()
-                .rounded(tokens::radius_card())
-                .bg(tokens::panel_raised)
-                .border_1()
-                .border_color(tokens::border_default)
-                .shadow_md()
-                .transition_all()
-                .duration(tokens::ms(tokens::MOTION_FAST_MS))
-                .ease_out()
-        })
-        .popup_starting_style(|s| s.opacity(if reduce_motion() { 1.0 } else { 0.0 }))
-        .popup_ending_style(|s| s.opacity(if reduce_motion() { 1.0 } else { 0.0 }))
+        .popup_style(|s| popup_surface(s).w(px(196.0)))
         .trigger(trigger)
         .children(items)
 }
@@ -104,7 +91,7 @@ pub(crate) fn format_item(
     disabled: impl Fn() -> bool + 'static,
     select: impl Fn() + 'static,
 ) -> AnyElement {
-    nsh_base::menu_item()
+    app_menu_item_row()
         .accessibility_label(label)
         .disabled(disabled)
         .on_select(select)
@@ -114,10 +101,6 @@ pub(crate) fn format_item(
         .flex_row()
         .items_center()
         .text_color(tokens::fg_body)
-        .rounded(tokens::radius_row())
-        .hover(|s| s.bg(tokens::control_hover))
-        .focus(|s| s.bg(tokens::control_hover))
-        .active(|s| s.bg(tokens::control_bg))
         .disabled_style(|s| s.opacity(0.4))
         .child(icon(move || glyph, px(15.0)))
         .child(text(label).text_size(tokens::text_px(13.0)))
@@ -135,14 +118,9 @@ pub(crate) fn insert_popover(
         .align(Align::Start)
         .offset(px(5.0))
         .on_open(move || field.focus())
-        .popup_style(|s| {
-            insert_surface(s)
-                .transition_all()
-                .duration(tokens::ms(tokens::MOTION_FAST_MS))
-                .ease_out()
-        })
-        .popup_starting_style(|s| s.opacity(if reduce_motion() { 1.0 } else { 0.0 }))
-        .popup_ending_style(|s| s.opacity(if reduce_motion() { 1.0 } else { 0.0 }))
+        .popup_style(|s| popup_surface(s).w(px(296.0)).p_2())
+        .popup_starting_style(|s| s.opacity(popup_fade_opacity()))
+        .popup_ending_style(|s| s.opacity(popup_fade_opacity()))
         .trigger(
             tool_face(true)
                 .label("插入卡片")
@@ -150,17 +128,6 @@ pub(crate) fn insert_popover(
                 .child(icon(|| Icon::Plus, px(17.0)))
                 .child(hint("插入卡片")),
         )
-}
-
-fn insert_surface<S: Styled>(surface: S) -> S {
-    surface
-        .w(px(296.0))
-        .p_2()
-        .rounded(tokens::radius_card())
-        .border_1()
-        .border_color(tokens::border_default)
-        .bg(tokens::panel_raised)
-        .shadow_md()
 }
 
 pub(crate) fn insert_search(
@@ -264,7 +231,9 @@ pub(crate) fn insert_empty() -> impl IntoElement {
 }
 
 pub(crate) fn slash_popup(rows: impl IntoElement) -> impl IntoElement {
-    insert_surface(view())
+    popup_surface(view())
+        .w(px(296.0))
+        .p_2()
         .test_id("document-slash-menu")
         .child(rows)
 }

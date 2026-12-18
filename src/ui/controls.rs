@@ -4,9 +4,11 @@
 //! hover/press states with the motion tokens (honoring reduced motion).
 
 use nsh_base::{button, theme};
+use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
 use super::chrome::{Icon, icon};
+use super::motion::press_scale;
 use super::theme as tokens;
 
 /// The visual variants of the app's button (docs/ui-design.md §5.3).
@@ -138,10 +140,7 @@ fn button_base(kind: ButtonKind, on_press: impl Fn() + 'static) -> nsh_base::But
         .hover(move |s| s.bg(move || hover_bg_of(kind)))
         // Press feedback per docs/ui-design.md §6.2: scale to 0.97 on
         // the fast token (reduced motion: instant, wash only).
-        .active(|s| {
-            s.opacity(0.85)
-                .scale(if reduce_motion() { 1.0 } else { 0.97 })
-        })
+        .active(|s| s.opacity(0.85).scale(press_scale(0.97)))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .disabled_style(|s| s.opacity(0.5))
         .transition_colors()
@@ -149,7 +148,156 @@ fn button_base(kind: ButtonKind, on_press: impl Fn() + 'static) -> nsh_base::But
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
 }
 
-/// A themed modal card; NSH owns focus and dismissal.
+/// Shared popup surface chrome for menus, context menus, selects, and popovers.
+pub(crate) fn popup_surface<S: Styled>(s: S) -> S {
+    s.p_1()
+        .rounded(tokens::radius_card())
+        .border_1()
+        .border_color(tokens::border_default)
+        .bg(move || theme().popover)
+        .shadow_md()
+        .transition_all()
+        .duration(tokens::ms(tokens::MOTION_FAST_MS))
+        .ease_out()
+}
+
+/// Reactive starting/ending opacity for popup fade transitions under `reduce_motion()`.
+pub(crate) fn popup_fade_opacity() -> impl Fn() -> f32 + Copy + 'static {
+    move || if reduce_motion() { 1.0_f32 } else { 0.0_f32 }
+}
+
+/// The app's shared popup menu wrapper with consistent surface, shadow, and fade motion.
+pub(crate) fn app_menu() -> nsh_base::MenuElement {
+    nsh_base::menu()
+        .offset(px(4.0))
+        .popup_style(popup_surface)
+        .popup_starting_style(|s| s.opacity(popup_fade_opacity()))
+        .popup_ending_style(|s| s.opacity(popup_fade_opacity()))
+}
+
+/// The app's shared right-click context menu wrapper.
+pub(crate) fn app_context_menu() -> nsh_base::ContextMenuElement {
+    nsh_base::context_menu()
+        .offset(px(4.0))
+        .popup_style(popup_surface)
+        .popup_starting_style(|s| s.opacity(popup_fade_opacity()))
+        .popup_ending_style(|s| s.opacity(popup_fade_opacity()))
+}
+
+/// Base styled row for popup and context menu items.
+pub(crate) fn app_menu_item_row() -> nsh_base::MenuItemElement {
+    nsh_base::menu_item()
+        .px_3()
+        .py_2()
+        .rounded(tokens::radius_row())
+        .hover(|s| s.bg(tokens::control_hover))
+        .focus(|s| s.bg(tokens::control_hover))
+        .active(|s| s.bg(tokens::control_bg))
+}
+
+/// Standard text menu item on the shared popup surface.
+pub(crate) fn app_menu_item(
+    label: impl Into<SharedString>,
+    on_select: impl Fn() + 'static,
+) -> nsh_base::MenuItemElement {
+    let label = label.into();
+    app_menu_item_row().on_select(on_select).child(
+        text(label)
+            .text_size(tokens::text_px(13.0))
+            .text_color(tokens::fg_primary),
+    )
+}
+
+/// Destructive text menu item on the shared popup surface.
+pub(crate) fn app_menu_danger_item(
+    label: impl Into<SharedString>,
+    on_select: impl Fn() + 'static,
+) -> nsh_base::MenuItemElement {
+    let label = label.into();
+    app_menu_item_row().on_select(on_select).child(
+        text(label)
+            .text_size(tokens::text_px(13.0))
+            .text_color(tokens::danger),
+    )
+}
+
+/// Shared menu separator hairline.
+pub(crate) fn app_menu_separator() -> nsh_base::MenuSeparatorElement {
+    nsh_base::menu_separator()
+        .h(px(1.0))
+        .my_1()
+        .bg(tokens::border_subtle)
+}
+
+fn dialog_shell(
+    title: impl Into<SharedString>,
+    description: Option<&'static str>,
+    role: AccessibilityRole,
+    max_w: Points,
+    on_cancel: impl Fn() + 'static,
+    content: impl IntoElement,
+) -> impl IntoElement {
+    let title = title.into();
+    let enter = super::motion::dialog_enter();
+    let mut modal = nsh_base::dialog()
+        .role(role)
+        .label(title.clone())
+        .animation(move || {
+            if reduce_motion() {
+                ModalAnimation::None
+            } else {
+                ModalAnimation::Fade
+            }
+        })
+        .on_cancel(on_cancel)
+        .flex_1()
+        .p_4()
+        .items_center()
+        .justify_center()
+        .bg(tokens::overlay);
+    if let Some(desc) = description {
+        modal = modal.accessibility_description(desc);
+    }
+    let mut card = view()
+        .bind_motion(&enter)
+        .w_full()
+        .max_w(max_w)
+        .gap_3()
+        .p_5()
+        .rounded(tokens::radius_panel())
+        .border_1()
+        .border_color(tokens::border_default)
+        .bg(tokens::panel_raised)
+        .shadow_lg()
+        .child(
+            text(title)
+                .role(AccessibilityRole::Header)
+                .text_size(tokens::text_px(20.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens::fg_primary),
+        );
+    if let Some(desc) = description {
+        card = card.child(
+            text(desc)
+                .text_size(tokens::text_px(14.0))
+                .text_color(tokens::fg_muted),
+        );
+    }
+    modal.child(card.child(content))
+}
+
+/// A themed modal dialog with custom width and content; NSH owns focus and dismissal.
+pub(crate) fn app_dialog(
+    title: impl Into<SharedString>,
+    role: AccessibilityRole,
+    max_w: Points,
+    on_cancel: impl Fn() + 'static,
+    content: impl IntoElement,
+) -> impl IntoElement {
+    dialog_shell(title, None, role, max_w, on_cancel, content)
+}
+
+/// A themed modal card with description; NSH owns focus and dismissal.
 pub(crate) fn dialog_card(
     title: impl Into<SharedString>,
     description: &'static str,
@@ -157,47 +305,164 @@ pub(crate) fn dialog_card(
     on_cancel: impl Fn() + 'static,
     content: impl IntoElement,
 ) -> impl IntoElement {
-    let title = title.into();
-    nsh_base::dialog()
-        .role(role)
-        .label(title.clone())
-        .accessibility_description(description)
-        .animation(if reduce_motion() {
-            ModalAnimation::None
-        } else {
-            ModalAnimation::Fade
-        })
-        .on_cancel(on_cancel)
-        .flex_1()
-        .p_4()
-        .items_center()
-        .justify_center()
-        .bg(tokens::overlay)
-        .child(
-            view()
-                .w_full()
-                .max_w(px(420.0))
-                .gap_3()
-                .p_5()
-                .rounded(tokens::radius_panel())
+    dialog_shell(title, Some(description), role, px(420.0), on_cancel, content)
+}
+
+/// Visual treatment for [`segmented_control`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SegmentedKind {
+    /// Compact track with a sliding raised indicator.
+    Track,
+    /// Wrapping pill toggles for filters and property pickers.
+    Pills,
+}
+
+/// One option in a [`segmented_control`].
+pub(crate) struct SegmentedOption<T> {
+    pub value: T,
+    pub label: SharedString,
+    pub accessibility_label: SharedString,
+    pub icon: Option<Icon>,
+}
+
+impl<T> SegmentedOption<T> {
+    pub fn new(value: T, label: impl Into<SharedString>) -> Self {
+        let label = label.into();
+        Self {
+            value,
+            accessibility_label: label.clone(),
+            label,
+            icon: None,
+        }
+    }
+
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = label.into();
+        self
+    }
+
+    pub fn icon(mut self, glyph: Icon) -> Self {
+        self.icon = Some(glyph);
+        self
+    }
+}
+
+/// Shared segmented switcher built on `nsh_base::tabs` (`Tablist` / `Tab`, roving arrow keys).
+pub(crate) fn segmented_control<T: Copy + PartialEq + 'static>(
+    group_label: &'static str,
+    kind: SegmentedKind,
+    equal_width: bool,
+    options: Vec<SegmentedOption<T>>,
+    current: impl Fn() -> T + Copy + 'static,
+    on_select: impl Fn(T) + Copy + 'static,
+) -> nsh_base::TabsElement {
+    let list = nsh_base::tabs()
+        .orientation(Axis::Horizontal)
+        .accessibility_label(group_label)
+        .flex_row()
+        .items_center();
+
+    let list = match kind {
+        SegmentedKind::Track => list
+            .gap(px(2.0))
+            .p(px(3.0))
+            .rounded(tokens::radius_row())
+            .bg(tokens::control_bg)
+            .indicator_style(|s| {
+                s.top(px(3.0))
+                    .bottom(px(3.0))
+                    .rounded(move || theme().radius)
+                    .bg(tokens::panel_raised)
+                    .shadow_sm()
+            }),
+        SegmentedKind::Pills => list.gap_1().flex_wrap(),
+    };
+
+    list.children(options.into_iter().map(move |option| {
+        let value = option.value;
+        let selected = move || current() == value;
+        let mut item = nsh_base::tab()
+            .selected(selected)
+            .on_press(move || on_select(value))
+            .accessibility_label(Some(option.accessibility_label))
+            .flex_row()
+            .items_center()
+            .justify_center()
+            .gap_1()
+            .active(|s| s.opacity(0.85).scale(press_scale(0.97)))
+            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+            .transition_colors()
+            .transition_transform()
+            .duration(tokens::ms(tokens::MOTION_FAST_MS));
+
+        if equal_width {
+            item = item.flex_1();
+        }
+
+        item = match kind {
+            SegmentedKind::Track => item
+                .h(px(28.0))
+                .px_3()
+                .rounded(move || theme().radius)
+                .hover(|s| {
+                    s.bg(move || {
+                        if selected() {
+                            theme().background.opacity(0.0)
+                        } else {
+                            tokens::control_hover().opacity(0.45)
+                        }
+                    })
+                })
+                .text_color(move || {
+                    if selected() {
+                        tokens::fg_primary()
+                    } else {
+                        tokens::fg_muted()
+                    }
+                }),
+            SegmentedKind::Pills => item
+                .h(px(26.0))
+                .px_2p5()
+                .rounded_full()
                 .border_1()
-                .border_color(tokens::border_default)
-                .bg(tokens::panel_raised)
-                .shadow_lg()
-                .child(
-                    text(title)
-                        .role(AccessibilityRole::Header)
-                        .text_size(tokens::text_px(20.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::fg_primary),
-                )
-                .child(
-                    text(description)
-                        .text_size(tokens::text_px(14.0))
-                        .text_color(tokens::fg_muted),
-                )
-                .child(content),
-        )
+                .border_color(move || {
+                    if selected() {
+                        tokens::accent()
+                    } else {
+                        tokens::border_default()
+                    }
+                })
+                .bg(move || {
+                    if selected() {
+                        tokens::accent_soft()
+                    } else {
+                        theme().background.opacity(0.0)
+                    }
+                })
+                .hover(|s| {
+                    s.bg(move || {
+                        if selected() {
+                            tokens::accent_soft()
+                        } else {
+                            tokens::control_bg()
+                        }
+                    })
+                })
+                .text_color(move || {
+                    if selected() {
+                        tokens::accent()
+                    } else {
+                        tokens::fg_body()
+                    }
+                }),
+        };
+
+        if let Some(glyph) = option.icon {
+            item = item.child(icon(glyph, px(14.0)));
+        }
+
+        item.child(text(option.label).text_size(tokens::text_px(12.0)))
+    }))
 }
 
 /// A quiet icon button that lives on a panel (not the dark shell).
@@ -219,10 +484,7 @@ pub fn panel_icon_button(
             s.bg(tokens::control_hover)
                 .text_color(tokens::fg_primary)
         })
-        .active(|s| {
-            s.opacity(0.7)
-                .scale(if reduce_motion() { 1.0 } else { 0.95 })
-        })
+        .active(|s| s.opacity(0.7).scale(press_scale(0.95)))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .transition_transform()
@@ -395,10 +657,7 @@ pub fn task_circle<M>(
         .indicator(when(checked, || {
             icon(Icon::Check, px(12.0)).text_color(tokens::positive_foreground)
         }))
-        .active(|s| {
-            s.opacity(0.8)
-                .scale(if reduce_motion() { 1.0 } else { 0.9 })
-        })
+        .active(|s| s.opacity(0.8).scale(press_scale(0.9)))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .transition_transform()

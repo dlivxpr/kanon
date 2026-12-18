@@ -3,13 +3,15 @@
 //! 未排期（项目内或仅有截止）`, plus `已完成` and `已取消`, with
 //! status / priority / Project filtering and in-group sorting.
 
-use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
 use crate::domain::{
     Priority, ProjectFilter, TaskFilter, TaskGroups, TaskSort, TaskStatus,
 };
-use crate::ui::controls::{ButtonKind, app_button, empty_state, section_heading};
+use crate::ui::controls::{
+    ButtonKind, SegmentedKind, SegmentedOption, app_button, empty_state, section_heading,
+    segmented_control,
+};
 use crate::ui::theme as tokens;
 
 use super::shell::store::Store;
@@ -224,63 +226,34 @@ fn filter_bar(
         .rounded(tokens::radius_card())
         .bg(tokens::panel_subtle)
         .p_3()
+        .child(chip_row_owned(
+            "状态",
+            vec![
+                ("全部".to_owned(), None),
+                ("待办".to_owned(), Some(TaskStatus::Todo)),
+                ("进行中".to_owned(), Some(TaskStatus::Doing)),
+                ("已完成".to_owned(), Some(TaskStatus::Done)),
+                ("已取消".to_owned(), Some(TaskStatus::Cancelled)),
+            ],
+            "状态筛选",
+            move || filter.get().status,
+            move |status| filter.update(|f| f.status = status),
+        ))
+        .child(chip_row_owned(
+            "优先级",
+            vec![
+                ("全部".to_owned(), None),
+                ("无".to_owned(), Some(Priority::None)),
+                ("低".to_owned(), Some(Priority::Low)),
+                ("中".to_owned(), Some(Priority::Medium)),
+                ("高".to_owned(), Some(Priority::High)),
+            ],
+            "优先级筛选",
+            move || filter.get().priority,
+            move |priority| filter.update(|f| f.priority = priority),
+        ))
         .child(dynamic(move || {
-            let current = filter.get();
-            chip_row(
-                "状态",
-                &["全部", "待办", "进行中", "已完成", "已取消"],
-                &[
-                    current.status.is_none(),
-                    current.status == Some(TaskStatus::Todo),
-                    current.status == Some(TaskStatus::Doing),
-                    current.status == Some(TaskStatus::Done),
-                    current.status == Some(TaskStatus::Cancelled),
-                ],
-                "状态筛选",
-                move |index| {
-                    let status = [
-                        None,
-                        Some(TaskStatus::Todo),
-                        Some(TaskStatus::Doing),
-                        Some(TaskStatus::Done),
-                        Some(TaskStatus::Cancelled),
-                    ][index as usize];
-                    filter.update(|f| f.status = status);
-                },
-            )
-            .into_element()
-        }))
-        .child(dynamic(move || {
-            let current = filter.get();
-            chip_row(
-                "优先级",
-                &["全部", "无", "低", "中", "高"],
-                &[
-                    current.priority.is_none(),
-                    current.priority == Some(Priority::None),
-                    current.priority == Some(Priority::Low),
-                    current.priority == Some(Priority::Medium),
-                    current.priority == Some(Priority::High),
-                ],
-                "优先级筛选",
-                move |index| {
-                    let priority = [
-                        None,
-                        Some(Priority::None),
-                        Some(Priority::Low),
-                        Some(Priority::Medium),
-                        Some(Priority::High),
-                    ][index as usize];
-                    filter.update(|f| f.priority = priority);
-                },
-            )
-            .into_element()
-        }))
-        .child(dynamic(move || {
-            let current = filter.get();
-            // One typed option per chip: the two fixed scopes and every
-            // Project (was the ("全部", -1)/("无项目", -2) sentinel
-            // tuples plus parallel arrays).
+            store.bump.get();
             let options = std::iter::once(("全部".to_owned(), ProjectScope::All))
                 .chain(std::iter::once((
                     "无项目".to_owned(),
@@ -292,67 +265,36 @@ fn filter_bar(
                         .into_iter()
                         .map(|project| (project.name, ProjectScope::Project(project.id))),
                 )
-                .map(|(name, scope)| (name, scope, current.project == scope.to_filter()))
                 .collect::<Vec<_>>();
-            chip_row_owned("项目", options, "项目筛选", move |scope| {
-                filter.update(|f| f.project = scope.to_filter())
-            })
-            .into_element()
-        }))
-        .child(dynamic(move || {
-            let current = sort.get();
-            chip_row(
-                "排序",
-                &["手动", "创建时间", "截止日", "优先级"],
-                &[
-                    current == TaskSort::Manual,
-                    current == TaskSort::CreatedAt,
-                    current == TaskSort::DueDate,
-                    current == TaskSort::Priority,
-                ],
-                "排序方式",
-                move |index| {
-                    sort.set(
-                        [
-                            TaskSort::Manual,
-                            TaskSort::CreatedAt,
-                            TaskSort::DueDate,
-                            TaskSort::Priority,
-                        ][index as usize],
-                    );
-                },
+            chip_row_owned(
+                "项目",
+                options,
+                "项目筛选",
+                move || ProjectScope::from_filter(filter.get().project),
+                move |scope| filter.update(|f| f.project = scope.to_filter()),
             )
             .into_element()
         }))
+        .child(chip_row_owned(
+            "排序",
+            vec![
+                ("手动".to_owned(), TaskSort::Manual),
+                ("创建时间".to_owned(), TaskSort::CreatedAt),
+                ("截止日".to_owned(), TaskSort::DueDate),
+                ("优先级".to_owned(), TaskSort::Priority),
+            ],
+            "排序方式",
+            move || sort.get(),
+            move |next| sort.set(next),
+        ))
 }
 
-/// A labelled row of small toggle chips (the Tasks view's filters).
-fn chip_row(
+/// One chip option: its label and the scope it reports.
+fn chip_row_owned<S: Copy + PartialEq + 'static>(
     label: &'static str,
-    names: &[&str],
-    selected: &[bool],
+    options: Vec<(String, S)>,
     action: &'static str,
-    on_select: impl Fn(i64) + Copy + 'static,
-) -> impl IntoElement {
-    chip_row_owned(
-        label,
-        names
-            .iter()
-            .zip(selected)
-            .enumerate()
-            .map(|(index, (name, selected))| ((*name).to_owned(), index as i64, *selected))
-            .collect(),
-        action,
-        on_select,
-    )
-}
-
-/// One chip option: its label, the scope it reports, and whether it is
-/// selected — a single pass, no parallel arrays.
-fn chip_row_owned<S: Copy + 'static>(
-    label: &'static str,
-    options: Vec<(String, S, bool)>,
-    action: &'static str,
+    current: impl Fn() -> S + Copy + 'static,
     on_select: impl Fn(S) + Copy + 'static,
 ) -> impl IntoElement {
     view()
@@ -361,46 +303,21 @@ fn chip_row_owned<S: Copy + 'static>(
         .gap_2()
         .child(view().w(px(56.0)).child(section_heading(label)))
         .child(
-            view()
-                .flex_row()
-                .gap_1()
-                .flex_wrap()
-                .children(options.into_iter().map(|(name, scope, selected)| {
-                    button()
-                        .on_press(move |_: &()| on_select(scope))
-                        .accessibility_label(Some(format!("{action} {name}").into()))
-                        .h(px(26.0))
-                        .px_2()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(move || {
-                            if selected {
-                                tokens::accent()
-                            } else {
-                                tokens::border_default()
-                            }
-                        })
-                        .bg(move || {
-                            if selected {
-                                tokens::accent_soft()
-                            } else {
-                                theme().background.opacity(0.0)
-                            }
-                        })
-                        .text_color(move || {
-                            if selected {
-                                tokens::accent()
-                            } else {
-                                tokens::fg_body()
-                            }
-                        })
-                        .hover(|s| s.bg(tokens::control_bg))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
-                        .child(text(name).text_size(px(12.0)))
-                        .into_element()
-                })),
+            segmented_control(
+                action,
+                SegmentedKind::Pills,
+                false,
+                options
+                    .into_iter()
+                    .map(|(name, scope)| {
+                        SegmentedOption::new(scope, name.clone())
+                            .accessibility_label(format!("{action} {name}"))
+                    })
+                    .collect(),
+                current,
+                on_select,
+            )
+            .flex_1(),
         )
 }
 
@@ -413,6 +330,14 @@ enum ProjectScope {
 }
 
 impl ProjectScope {
+    fn from_filter(filter: ProjectFilter) -> Self {
+        match filter {
+            ProjectFilter::All => Self::All,
+            ProjectFilter::Unassigned => Self::Unassigned,
+            ProjectFilter::Project(id) => Self::Project(id),
+        }
+    }
+
     fn to_filter(self) -> ProjectFilter {
         match self {
             Self::All => ProjectFilter::All,

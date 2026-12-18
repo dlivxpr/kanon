@@ -4,11 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, TaskAggregate};
-use crate::ui::controls::empty_state;
+use crate::ui::controls::{SegmentedKind, SegmentedOption, empty_state, segmented_control};
 use crate::ui::theme as tokens;
 
 use super::shell::store::Store;
@@ -78,49 +77,19 @@ fn header(mode: Signal<Mode>) -> impl IntoElement {
                 .font_weight(FontWeight::BOLD)
                 .text_color(tokens::fg_primary),
         )
-        .child(dynamic(move || {
-            let current = mode.get();
-            // docs/kanon.html `.seg`: a control track, the selected
-            // option standing on the raised surface.
-            view()
-                .flex_row()
-                .gap(px(2.0))
-                .p(px(3.0))
-                .rounded(tokens::radius_row())
-                .bg(tokens::control_bg)
-                .children([Mode::List, Mode::Board].into_iter().map(|option| {
-                    let selected = current == option;
-                    button()
-                        .on_press(move |_: &()| mode.set(option))
-                        .accessibility_label(Some(format!("视图 {}", option.label()).into()))
-                        .h(px(28.0))
-                        .px_3()
-                        .items_center()
-                        .justify_center()
-                        .rounded(move || theme().radius)
-                        .bg(move || {
-                            if selected {
-                                theme().card
-                            } else {
-                                theme().background.opacity(0.0)
-                            }
-                        })
-                        .text_color(move || {
-                            if selected {
-                                tokens::fg_primary()
-                            } else {
-                                tokens::fg_muted()
-                            }
-                        })
-                        .hover(|s| s.bg(tokens::control_hover))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
-                        .transition_colors()
-                        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-                        .child(text(option.label()).text_size(px(12.0)))
-                        .into_element()
-                }))
-                .into_element()
-        }))
+        .child(segmented_control(
+            "即将到来视图",
+            SegmentedKind::Track,
+            false,
+            vec![
+                SegmentedOption::new(Mode::List, Mode::List.label())
+                    .accessibility_label("视图 列表"),
+                SegmentedOption::new(Mode::Board, Mode::Board.label())
+                    .accessibility_label("视图 看板"),
+            ],
+            move || mode.get(),
+            move |next| mode.set(next),
+        ))
 }
 
 /// The upcoming days grouped by their Scheduled Date, in date order.

@@ -5,14 +5,13 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use nsh_base::{menu, menu_item};
 use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
 
 use crate::domain::KnowledgeBase;
 use crate::shell::Store;
 use crate::ui::{
-    controls::{ButtonKind, app_button},
+    controls::{ButtonKind, app_button, app_menu, app_menu_item},
     theme as tokens,
 };
 
@@ -29,14 +28,7 @@ pub(super) fn import_control(
     view()
         .gap_2()
         .child(
-            menu()
-                .offset(px(4.0))
-                .popup_style(|s| {
-                    s.p_1()
-                        .rounded(tokens::radius_card())
-                        .bg(tokens::panel_raised)
-                        .shadow_md()
-                })
+            app_menu()
                 .trigger(
                     app_button(ButtonKind::Soft, "导入到知识库…", || {})
                         .disabled(move || busy.get() || books.with(Vec::is_empty))
@@ -46,19 +38,10 @@ pub(super) fn import_control(
                     move || books.get(),
                     |book: &KnowledgeBase| book.id,
                     move |book, _| {
-                        menu_item()
-                            .on_select(move || {
-                                let id = book.with(|book| book.id);
-                                owner.run(|| pick_document(store, id, busy, notice));
-                            })
-                            .p_2()
-                            .rounded(tokens::radius_row())
-                            .hover(|s| s.bg(tokens::control_hover))
-                            .child(
-                                text(move || book.with(|book| book.name.clone()))
-                                    .text_sm()
-                                    .text_color(tokens::fg_primary),
-                            )
+                        app_menu_item(book.with(|book| book.name.clone()), move || {
+                            let id = book.with(|book| book.id);
+                            owner.run(|| pick_document(store, id, busy, notice));
+                        })
                     },
                 )),
         )

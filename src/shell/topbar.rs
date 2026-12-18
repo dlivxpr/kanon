@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use nsh_core::{TouchEvent, TouchPhase};
 
 use crate::ui::chrome::{Icon, chrome_button, icon};
-use crate::ui::controls::task_circle;
+use crate::ui::controls::{app_menu, app_menu_item, task_circle};
 use crate::ui::theme as tokens;
 
 use super::ContextChoice;
@@ -133,13 +133,7 @@ fn panel_modes(store: Store) -> impl IntoElement {
             .on_press(move || store.choose_panel(mode))
     };
     let menu_item = move |mode: ContextChoice, label: &'static str| {
-        nsh_base::menu_item()
-            .on_select(move || store.choose_panel(mode))
-            .px_3()
-            .py_2()
-            .rounded(tokens::radius_row())
-            .hover(|s| s.bg(tokens::control_hover))
-            .child(text(label).text_sm().text_color(tokens::fg_primary))
+        app_menu_item(label, move || store.choose_panel(mode))
     };
     view()
         .flex_row()
@@ -160,15 +154,7 @@ fn panel_modes(store: Store) -> impl IntoElement {
             move || mode_button(ContextChoice::Calendar, Icon::Calendar, "迷你日历"),
         ))
         .child(when(narrow, move || {
-            nsh_base::menu()
-                .popup_style(|s| {
-                    s.p_1()
-                        .rounded(tokens::radius_card())
-                        .border_1()
-                        .border_color(tokens::border_default)
-                        .bg(tokens::panel_raised)
-                        .shadow_md()
-                })
+            app_menu()
                 .trigger(
                     view()
                         .size(px(32.0))
@@ -225,6 +211,8 @@ fn tab_strip(store: Store) -> View {
                 .min_w(px(0.0))
                 .child(
                     view()
+                        .role(AccessibilityRole::Tablist)
+                        .label("工作区标签页")
                         .flex_row()
                         .items_center()
                         .h_full()
@@ -373,6 +361,7 @@ fn tab_chip(
                 false,
             )
             .h(px(28.0))
+            .role(AccessibilityRole::Tab)
             .selected(is_active)
             .selected_style(|s| s.text_color(tokens::accent_ink))
             .on_press(move || store.activate_tab_by_id(id())),

@@ -487,6 +487,7 @@ fn save_indicator(
         .gap_2()
         .child(
             text(label)
+                .role(AccessibilityRole::Status)
                 .text_size(tokens::text_px(12.0))
                 .text_color(move || {
                     if matches!(save_state.get(), SaveState::Failed | SaveState::Conflict(_)) {

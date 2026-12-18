@@ -7,6 +7,7 @@ use nsh_core::{
     prelude::*,
 };
 
+use super::motion::press_scale;
 use super::theme as tokens;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -241,10 +242,7 @@ pub fn chrome_button(
         .rounded(tokens::radius_row())
         .text_color(tokens::shell_muted)
         .hover(|s| s.bg(tokens::shell_surface).text_color(tokens::shell_fg))
-        .active(|s| {
-            s.bg(tokens::shell_surface_active)
-                .scale(if reduce_motion() { 1.0 } else { 0.95 })
-        })
+        .active(|s| s.bg(tokens::shell_surface_active).scale(press_scale(0.95)))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .disabled_style(|s| s.opacity(0.4))
         .transition_colors()
@@ -269,7 +267,7 @@ pub fn search_dialog(
         .p_4()
         .items_center()
         .justify_center()
-        .bg(move || tokens::shell_fg().opacity(0.24))
+        .bg(tokens::overlay)
         .child(
             nsh_base::command()
                 .bind_motion(&enter)

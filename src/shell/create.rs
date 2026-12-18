@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use crate::document::templates::{TEMPLATES, Template};
 use crate::ui::{
     chrome::{Icon, icon},
-    controls::{ButtonKind, app_button, input_field},
+    controls::{ButtonKind, app_button, app_dialog, input_field},
     theme as tokens,
 };
 
@@ -66,42 +66,21 @@ pub(super) fn create_dialog(
             .into_element(),
         _ => creation_form(store, active, screen).into_element(),
     };
-    let enter = crate::ui::motion::dialog_enter();
-    nsh_base::dialog()
-        .label(title)
-        .on_cancel(close)
-        .animation(ModalAnimation::None)
-        .flex_1()
-        .p_4()
-        .items_center()
-        .justify_center()
-        .bg(tokens::overlay)
-        .child(
-            view()
-                .bind_motion(&enter)
-                .w_full()
-                .max_w(px(460.0))
-                .p_5()
-                .gap_4()
-                .rounded(tokens::radius_panel())
-                .bg(tokens::panel_raised)
-                .border_1()
-                .border_color(tokens::border_default)
-                .shadow_lg()
-                .child(
-                    text(title)
-                        .role(AccessibilityRole::Header)
-                        .text_xl()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::fg_primary),
-                )
-                .child(content)
-                .child(view().flex_row().justify_end().child(app_button(
-                    ButtonKind::Soft,
-                    "关闭",
-                    close,
-                ))),
-        )
+    app_dialog(
+        title,
+        AccessibilityRole::Dialog,
+        px(460.0),
+        close,
+        view()
+            .flex_col()
+            .gap_3()
+            .child(content)
+            .child(view().flex_row().justify_end().child(app_button(
+                ButtonKind::Soft,
+                "关闭",
+                close,
+            ))),
+    )
 }
 
 fn choice(

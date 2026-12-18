@@ -6,7 +6,7 @@
 //! The right context panel reuses [`quick_capture_box`] (its 速记小记
 //! box) and [`recent_notes`] (its 最近小记 rows).
 
-use nsh_base::{button, menu, menu_item, menu_separator, theme};
+use nsh_base::{button, theme};
 use nsh_core::EllipsizeMode;
 use nsh_core::prelude::*;
 
@@ -15,7 +15,9 @@ use crate::domain::{
 };
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, app_button, chip, empty_state, input_field, panel_icon_button, task_circle,
+    ButtonKind, SegmentedKind, SegmentedOption, app_button, app_menu, app_menu_danger_item,
+    app_menu_item, app_menu_item_row, app_menu_separator, chip, dialog_card, empty_state,
+    input_field, panel_icon_button, popup_surface, segmented_control, task_circle,
 };
 use crate::ui::theme as tokens;
 
@@ -93,62 +95,17 @@ fn stream_header(store: Store, archived: Signal<bool>, focused: bool) -> impl In
             .selected(move || archived.get())
             .selected_style(|s| s.bg(tokens::accent_soft).text_color(tokens::accent_ink)),
         )
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .p_1()
-                .rounded(tokens::radius_row())
-                .bg(tokens::control_bg)
-                .children(
-                    NotesLayout::ALL
-                        .into_iter()
-                        .map(|layout| layout_button(store, layout).into_element())
-                        .collect::<Vec<_>>(),
-                ),
-        )
-}
-
-fn layout_button(store: Store, layout: NotesLayout) -> nsh_base::ButtonElement {
-    let active = move || store.quick_notes_layout() == layout;
-    button()
-        .on_press(move || store.set_quick_notes_layout(layout))
-        .accessibility_label(Some(layout.label().into()))
-        .selected(active)
-        .h(px(26.0))
-        .px_3()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.0))
-        .bg(move || {
-            if active() {
-                tokens::panel_bg()
-            } else {
-                theme().background.opacity(0.0)
-            }
-        })
-        .text_color(move || {
-            if active() {
-                tokens::fg_primary()
-            } else {
-                tokens::fg_muted()
-            }
-        })
-        .style_when(active, |s| s.shadow_sm())
-        .hover(move |s| {
-            s.bg(move || {
-                if active() {
-                    tokens::panel_bg()
-                } else {
-                    tokens::control_hover()
-                }
-            })
-        })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
-        .transition_colors()
-        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .child(text(layout.label()).text_size(px(12.0)))
+        .child(segmented_control(
+            "小记视图",
+            SegmentedKind::Track,
+            false,
+            NotesLayout::ALL
+                .into_iter()
+                .map(|layout| SegmentedOption::new(layout, layout.label()))
+                .collect(),
+            move || store.quick_notes_layout(),
+            move |layout| store.set_quick_notes_layout(layout),
+        ))
 }
 
 /// The sticky composer: the fragment, its tags, and 发布.
@@ -530,96 +487,44 @@ fn note_menu(
     pinned: impl Fn() -> bool + Copy + 'static,
     converting: Signal<Option<i64>>,
 ) -> nsh_base::MenuElement {
-    menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(move || theme().popover)
-                .shadow_md()
-                .w(px(180.0))
-        })
+    app_menu()
+        .popup_style(|s| popup_surface(s).w(px(180.0)))
         .trigger(
             panel_icon_button(Icon::More, "小记操作", || {}).accessibility_label(move || {
                 Some(format!("小记操作 {}", note_id().unwrap_or_default()).into())
             }),
         )
         .child(
-            menu_item()
+            app_menu_item_row()
                 .on_select(move || {
                     if let Some(id) = note_id() {
                         store.set_quick_note_pinned(id, !pinned());
                     }
                 })
-                .px_3()
-                .py_2()
-                .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover))
                 .child(
                     text(move || if pinned() { "取消置顶" } else { "置顶" })
-                        .text_size(px(13.0))
+                        .text_size(tokens::text_px(13.0))
                         .text_color(tokens::fg_primary),
                 ),
         )
-        .child(
-            menu_item()
-                .on_select(move || {
-                    if let Some(id) = note_id() {
-                        converting.set(Some(id));
-                    }
-                })
-                .px_3()
-                .py_2()
-                .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover))
-                .child(
-                    text("转为知识库文档")
-                        .text_size(px(13.0))
-                        .text_color(tokens::fg_primary),
-                ),
-        )
-        .child(
-            menu_item()
-                .on_select(move || {
-                    if let Some(id) = note_id()
-                        && let Some(task_id) = store.extract_quick_note_task(id)
-                    {
-                        store.open_task(task_id);
-                    }
-                })
-                .px_3()
-                .py_2()
-                .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover))
-                .child(
-                    text("提取为任务")
-                        .text_size(px(13.0))
-                        .text_color(tokens::fg_primary),
-                ),
-        )
-        .child(
-            menu_separator()
-                .h(px(1.0))
-                .my_1()
-                .bg(tokens::border_subtle),
-        )
-        .child(
-            menu_item()
-                .on_select(move || {
-                    if let Some(id) = note_id() {
-                        store.trash_quick_note(id);
-                    }
-                })
-                .px_3()
-                .py_2()
-                .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover))
-                .child(
-                    text("移入回收站")
-                        .text_size(px(13.0))
-                        .text_color(tokens::danger),
-                ),
-        )
+        .child(app_menu_item("转为知识库文档", move || {
+            if let Some(id) = note_id() {
+                converting.set(Some(id));
+            }
+        }))
+        .child(app_menu_item("提取为任务", move || {
+            if let Some(id) = note_id()
+                && let Some(task_id) = store.extract_quick_note_task(id)
+            {
+                store.open_task(task_id);
+            }
+        }))
+        .child(app_menu_separator())
+        .child(app_menu_danger_item("移入回收站", move || {
+            if let Some(id) = note_id() {
+                store.trash_quick_note(id);
+            }
+        }))
 }
 
 /// The content of one note: headings, checklist items, and inline
@@ -702,85 +607,71 @@ fn convert_dialog(store: Store, converting: Signal<Option<i64>>) -> impl IntoEle
         move || {
             let note_id = converting.get().unwrap_or_default();
             let books = store.knowledge_bases();
-            nsh_base::dialog()
-                .label("转为知识库文档")
-                .on_cancel(move || converting.set(None))
-                .flex_1()
-                .p_4()
-                .items_center()
-                .justify_center()
-                .bg(move || tokens::shell_fg().opacity(0.24))
-                .child(
-                    view()
-                        .w(px(340.0))
-                        .flex_col()
-                        .gap_2()
-                        .p_4()
-                        .rounded(tokens::radius_card())
-                        .bg(move || theme().popover)
-                        .border_1()
-                        .border_color(tokens::border_default)
-                        .shadow_lg()
-                        .child(
-                            text("选择目标知识库")
-                                .text_size(px(14.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens::fg_primary),
-                        )
-                        .child(if books.is_empty() {
-                            empty_state("还没有知识库", "先在「知识库」标签页创建一本。")
-                                .into_element()
-                        } else {
-                            view()
-                                .flex_col()
-                                .gap_1()
-                                .children(
-                                    books
-                                        .into_iter()
-                                        .map(|book| {
-                                            button()
-                                                .on_press(move || {
-                                                    converting.set(None);
-                                                    if let Some(document) = store
-                                                        .convert_quick_note_to_document(
-                                                            note_id, book.id,
-                                                        )
-                                                    {
-                                                        store.open_document(document);
-                                                    }
-                                                })
-                                                .accessibility_label(Some(book.name.clone().into()))
-                                                .flex_row()
-                                                .items_center()
-                                                .gap_2()
-                                                .px_3()
-                                                .py_2()
-                                                .w_full()
-                                                .min_w(px(0.0))
-                                                .rounded(tokens::radius_row())
-                                                .justify_start()
-                                                .bg(move || theme().background.opacity(0.0))
-                                                .hover(|s| s.bg(tokens::control_hover))
-                                                .focus_visible(|s| {
-                                                    s.outline(px(2.0))
-                                                        .outline_color(tokens::accent)
-                                                })
-                                                .child(icon(|| Icon::Book, px(15.0)))
-                                                .child(
-                                                    text(book.name)
-                                                        .text_size(px(13.0))
-                                                        .text_color(tokens::fg_primary),
-                                                )
-                                                .into_element()
-                                        })
-                                        .collect::<Vec<_>>(),
-                                )
-                                .into_element()
-                        })
-                        .child(app_button(ButtonKind::Ghost, "取消", move || {
-                            converting.set(None);
-                        })),
-                )
+            let close = move || converting.set(None);
+            dialog_card(
+                "转为知识库文档",
+                "选择目标知识库",
+                AccessibilityRole::Dialog,
+                close,
+                view()
+                    .flex_col()
+                    .gap_2()
+                    .child(if books.is_empty() {
+                        empty_state("还没有知识库", "先在「知识库」标签页创建一本。")
+                            .into_element()
+                    } else {
+                        view()
+                            .flex_col()
+                            .gap_1()
+                            .children(
+                                books
+                                    .into_iter()
+                                    .map(|book| {
+                                        button()
+                                            .on_press(move || {
+                                                converting.set(None);
+                                                if let Some(document) = store
+                                                    .convert_quick_note_to_document(
+                                                        note_id, book.id,
+                                                    )
+                                                {
+                                                    store.open_document(document);
+                                                }
+                                            })
+                                            .accessibility_label(Some(book.name.clone().into()))
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2()
+                                            .px_3()
+                                            .py_2()
+                                            .w_full()
+                                            .min_w(px(0.0))
+                                            .rounded(tokens::radius_row())
+                                            .justify_start()
+                                            .bg(move || theme().background.opacity(0.0))
+                                            .hover(|s| s.bg(tokens::control_hover))
+                                            .focus_visible(|s| {
+                                                s.outline(px(2.0)).outline_color(tokens::accent)
+                                            })
+                                            .child(icon(|| Icon::Book, px(15.0)))
+                                            .child(
+                                                text(book.name)
+                                                    .text_size(px(13.0))
+                                                    .text_color(tokens::fg_primary),
+                                            )
+                                            .into_element()
+                                    })
+                                    .collect::<Vec<_>>(),
+                            )
+                            .into_element()
+                    })
+                    .child(
+                        view()
+                            .flex_row()
+                            .justify_end()
+                            .child(app_button(ButtonKind::Ghost, "取消", close)),
+                    ),
+            )
         },
     )
 }

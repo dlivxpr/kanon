@@ -2,6 +2,7 @@
 use nsh_core::prelude::*;
 
 use super::chrome::{Icon, icon};
+use super::controls::{popup_fade_opacity, popup_surface};
 use super::theme as tokens;
 
 pub(crate) fn setting_select(
@@ -25,19 +26,9 @@ pub(crate) fn setting_select(
             }
         })
         .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .border_1()
-                .border_color(tokens::border_default)
-                .bg(tokens::panel_raised)
-                .shadow_md()
-                .transition_all()
-                .duration(tokens::ms(tokens::MOTION_FAST_MS))
-                .ease_out()
-        })
-        .popup_starting_style(|s| s.opacity(if reduce_motion() { 1.0 } else { 0.0 }))
-        .popup_ending_style(|s| s.opacity(if reduce_motion() { 1.0 } else { 0.0 }))
+        .popup_style(popup_surface)
+        .popup_starting_style(|s| s.opacity(popup_fade_opacity()))
+        .popup_ending_style(|s| s.opacity(popup_fade_opacity()))
         .item_class("rounded-md focus:bg-secondary selected:bg-secondary active:bg-accent-soft")
         .render_item(|entry: &nsh_base::SelectEntry| {
             text(entry.title.clone())

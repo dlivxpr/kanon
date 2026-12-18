@@ -8,6 +8,7 @@ use nsh_core::{platform::Appearance, prelude::*};
 use crate::ui::{
     chrome::{Icon, icon},
     controls::{ButtonKind, app_button, section_heading},
+    motion::press_scale,
     theme as tokens,
 };
 
@@ -90,14 +91,16 @@ pub fn settings_view(store: Store) -> impl IntoElement {
                 .gap_6()
                 .style_when(compact, |s| s.flex_col().items_stretch())
                 .child(
-                    view()
+                    nsh_base::tabs()
+                        .accessibility_label("设置分类")
                         .flex_col()
                         .gap_1()
                         .w(px(176.0))
                         .flex_shrink(0.0)
                         .style_when(compact, |s| s.w_full().flex_row().flex_wrap())
                         .children(PAGES.map(|(item, title, glyph)| {
-                            button()
+                            let selected = move || page.get() == item;
+                            nsh_base::tab()
                                 .h(px(32.0))
                                 .px_2()
                                 .rounded(tokens::radius_row())
@@ -109,14 +112,15 @@ pub fn settings_view(store: Store) -> impl IntoElement {
                                     failed.set(false);
                                     page.set(item);
                                 })
-                                .selected(move || page.get() == item)
+                                .selected(selected)
                                 .selected_style(|s| {
                                     s.bg(tokens::control_bg).text_color(tokens::accent_ink)
                                 })
                                 .text_color(tokens::fg_body)
                                 .hover(|s| s.bg(tokens::control_hover))
-                                .active(|s| s.opacity(0.75))
+                                .active(|s| s.opacity(0.75).scale(press_scale(0.97)))
                                 .transition_colors()
+                                .transition_transform()
                                 .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
                                 .focus_visible(|s| {
                                     s.outline(px(2.0)).outline_color(tokens::accent_ink)
@@ -138,6 +142,7 @@ pub fn settings_view(store: Store) -> impl IntoElement {
                             )
                             .child(when(failed, || {
                                 text("无法保存设置。请检查工作区是否可写，然后重试。")
+                                    .role(AccessibilityRole::Status)
                                     .text_sm()
                                     .text_color(tokens::danger)
                             })),
@@ -730,13 +735,16 @@ fn data_page(store: Store, content: View) -> View {
         ))
         .child(dynamic(move || {
             notice.get().map(|(success, message)| {
-                text(message).text_sm().text_color(move || {
-                    if success {
-                        tokens::positive()
-                    } else {
-                        tokens::danger()
-                    }
-                })
+                text(message)
+                    .role(AccessibilityRole::Status)
+                    .text_sm()
+                    .text_color(move || {
+                        if success {
+                            tokens::positive()
+                        } else {
+                            tokens::danger()
+                        }
+                    })
             })
         }))
 }
@@ -883,6 +891,7 @@ fn launch_at_login_control() -> impl IntoElement {
             move || !notice.get().is_empty(),
             move || {
                 text(move || notice.get())
+                    .role(AccessibilityRole::Status)
                     .text_sm()
                     .text_color(tokens::fg_muted)
             },
@@ -952,9 +961,10 @@ fn accent_choices(store: Store, failed: Signal<bool>) -> View {
                     }
                 })
                 .hover(|s| s.opacity(0.85))
-                .active(|s| s.scale(0.94))
+                .active(|s| s.scale(press_scale(0.94)))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                 .transition_colors()
+                .transition_transform()
                 .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
                 .child(when(selected, move || {
                     icon(Icon::Check, px(13.0)).text_color(move || preset.on_marker_color())

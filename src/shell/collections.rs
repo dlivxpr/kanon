@@ -11,8 +11,8 @@ use nsh_core::prelude::*;
 use crate::domain::{FavoriteEntry, FavoriteKind, TagUsage};
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, app_button, chip, empty_state, input_field,
-    section_heading,
+    ButtonKind, SegmentedKind, SegmentedOption, app_button, chip, dialog_card, empty_state,
+    input_field, section_heading, segmented_control,
 };
 use crate::ui::theme as tokens;
 
@@ -40,24 +40,22 @@ pub(super) fn favorites_view(store: Store) -> impl IntoElement {
                         .font_weight(FontWeight::BOLD)
                         .text_color(tokens::fg_primary),
                 )
-                .child(
-                    view().flex_row().flex_wrap().gap_2().children(
-                        [
-                            (None, "全部"),
-                            (Some(FavoriteKind::Book), "知识库"),
-                            (Some(FavoriteKind::Document), "文档"),
-                            (Some(FavoriteKind::Project), "项目"),
-                        ]
-                        .map(|(kind, title)| {
-                            app_button(ButtonKind::Soft, title, move || filter.set(kind))
-                                .accessibility_label(format!("筛选收藏：{title}"))
-                                .selected(move || filter.get() == kind)
-                                .selected_style(|s| {
-                                    s.bg(tokens::accent_soft).border_color(tokens::accent_ink)
-                                })
-                        }),
-                    ),
-                )
+                .child(segmented_control(
+                    "收藏筛选",
+                    SegmentedKind::Pills,
+                    false,
+                    vec![
+                        SegmentedOption::new(None, "全部").accessibility_label("筛选收藏：全部"),
+                        SegmentedOption::new(Some(FavoriteKind::Book), "知识库")
+                            .accessibility_label("筛选收藏：知识库"),
+                        SegmentedOption::new(Some(FavoriteKind::Document), "文档")
+                            .accessibility_label("筛选收藏：文档"),
+                        SegmentedOption::new(Some(FavoriteKind::Project), "项目")
+                            .accessibility_label("筛选收藏：项目"),
+                    ],
+                    move || filter.get(),
+                    move |kind| filter.set(kind),
+                ))
                 .child(dynamic(move || {
                     let filter = filter.get();
                     let rows = favorites.with(|entries| {
@@ -268,64 +266,47 @@ fn rename_tag_dialog(
         field_ref.commit_composition();
         save(proposed);
     };
-    nsh_base::dialog()
-        .label("重命名标签")
-        .on_cancel(close)
-        .flex_1()
-        .p_4()
-        .items_center()
-        .justify_center()
-        .bg(tokens::overlay)
-        .child(
-            view()
-                .w_full()
-                .max_w(px(420.0))
-                .p_5()
-                .gap_3()
-                .rounded(tokens::radius_panel())
-                .bg(tokens::panel_raised)
-                .border_1()
-                .border_color(tokens::border_default)
-                .shadow_lg()
-                .child(section_heading("重命名标签"))
-                .child(
-                    text("若新名称已存在，会合并标签并保留所有关联内容。")
-                        .text_sm()
-                        .text_color(tokens::fg_muted),
+    dialog_card(
+        "重命名标签",
+        "若新名称已存在，会合并标签并保留所有关联内容。",
+        AccessibilityRole::Dialog,
+        close,
+        view()
+            .flex_col()
+            .gap_3()
+            .child(
+                input_field(
+                    "新名称",
+                    move || draft.get(),
+                    move |value| {
+                        draft.set(value.to_owned());
+                        failed.set(false);
+                    },
                 )
-                .child(
-                    input_field(
-                        "新名称",
-                        move || draft.get(),
-                        move |value| {
-                            draft.set(value.to_owned());
-                            failed.set(false);
-                        },
-                    )
-                    .label("新名称")
-                    .auto_focus(true)
-                    .element_ref(&field_ref)
-                    .on_submit(commit_and_save),
-                )
-                .child(when(failed, || {
-                    text("标签未能保存，请重试。")
-                        .text_sm()
-                        .text_color(tokens::danger)
-                }))
-                .child(
-                    view()
-                        .flex_row()
-                        .justify_end()
-                        .gap_2()
-                        .child(app_button(ButtonKind::Ghost, "取消", close))
-                        .child(
-                            app_button(ButtonKind::Primary, "保存标签", move || {
-                                draft.with_untracked(|name| commit_and_save(name))
-                            })
-                            .disabled(move || draft.with(|name| name.trim().is_empty())),
-                        ),
-                ),
-        )
+                .label("新名称")
+                .auto_focus(true)
+                .element_ref(&field_ref)
+                .on_submit(commit_and_save),
+            )
+            .child(when(failed, || {
+                text("标签未能保存，请重试。")
+                    .text_sm()
+                    .text_color(tokens::danger)
+            }))
+            .child(
+                view()
+                    .flex_row()
+                    .justify_end()
+                    .gap_2()
+                    .child(app_button(ButtonKind::Ghost, "取消", close))
+                    .child(
+                        app_button(ButtonKind::Primary, "保存标签", move || {
+                            draft.with_untracked(|name| commit_and_save(name))
+                        })
+                        .disabled(move || draft.with(|name| name.trim().is_empty())),
+                    ),
+            ),
+    )
 }
 
 /// One cloud chip (`#设计`): selecting it shows its 相关内容;

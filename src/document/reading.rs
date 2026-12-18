@@ -295,6 +295,7 @@ fn lock_banner(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement 
             .bg(tokens::info_soft)
             .child(
                 text("此文档正在其他标签页编辑 · 清单项已锁定")
+                    .role(AccessibilityRole::Status)
                     .text_size(tokens::text_px(12.0))
                     .text_color(tokens::info),
             )
@@ -325,6 +326,7 @@ fn export_notice_banner(notice: Signal<Option<String>>) -> impl IntoElement {
                 .bg(tokens::warning_soft)
                 .child(
                     text(move || notice.get().unwrap_or_default())
+                        .role(AccessibilityRole::Status)
                         .text_size(tokens::text_px(12.0))
                         .text_color(tokens::danger),
                 )

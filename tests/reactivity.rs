@@ -254,41 +254,35 @@ fn hover_styles_follow_live_selection_in_today_and_quick_notes() -> Result<(), S
         "hovering a newly-unselected Today date cell applies control_bg hover"
     );
 
-    // 2. Quick Notes layout switch: 列表流 starts active, 网格 starts inactive.
+    // 2. Quick Notes layout switch (`segmented_control` Track): 时间流 starts active, 网格 starts inactive.
     app.press("id:nav-小记")?;
     app.wait_for("label:网格")?;
-    let panel_bg = 0xfdfdfbff_u32;
-    let control_hover = 0xe5e8dfff_u32;
 
     app.press("label:网格")?;
     app.wait_until(
-        "网格 layout button becomes active",
+        "网格 layout tab becomes selected",
         std::time::Duration::from_secs(2),
         |screen| {
             screen
-                .view_style("label:网格")
-                .ok()
-                .flatten()
-                .and_then(|s| s.background_color)
-                == Some(panel_bg)
+                .accessibility_state("label:网格")
+                .is_ok_and(|s| s.selected)
         },
     )?;
 
     app.hover("label:网格")?;
-    assert_eq!(
-        app.screen()
-            .view_style("label:网格")?
-            .and_then(|s| s.background_color),
-        Some(panel_bg),
-        "hovering active 网格 layout button preserves panel_bg"
+    let active_hover_bg = app.screen().view_style("label:网格")?.and_then(|s| s.background_color);
+    assert!(
+        active_hover_bg.is_none_or(|c| c & 0xff == 0),
+        "hovering active 网格 layout tab must not apply inactive hover wash (got {active_hover_bg:?})"
     );
     app.hover("label:时间流")?;
-    assert_eq!(
-        app.screen()
-            .view_style("label:时间流")?
-            .and_then(|s| s.background_color),
-        Some(control_hover),
-        "hovering newly-inactive 时间流 layout button applies control_hover"
+    let inactive_hover_bg = app
+        .screen()
+        .view_style("label:时间流")?
+        .and_then(|s| s.background_color);
+    assert!(
+        inactive_hover_bg.is_some_and(|c| (c >> 8) == 0xe5e8df && (c & 0xff) > 0),
+        "hovering newly-inactive 时间流 layout tab applies control_hover wash (got {inactive_hover_bg:?})"
     );
 
     Ok(())

@@ -9,7 +9,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use nsh_base::{menu, menu_item, menu_separator, theme};
+use nsh_base::theme;
+use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 use nsh_core::{TouchEvent, TouchPhase};
 
@@ -22,9 +23,12 @@ use crate::shell::tabs::ProjectSection;
 use crate::shell::task_row::{task_row, task_row_reactive};
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, DATE_CORRECTION, app_button, app_button_with_icon, empty_state, field_error,
-    input_field, panel_icon_button, section_heading, submit_field,
+    ButtonKind, DATE_CORRECTION, SegmentedKind, SegmentedOption, app_button, app_button_with_icon,
+    app_menu, app_menu_danger_item, app_menu_item, app_menu_item_row, app_menu_separator,
+    empty_state, field_error, input_field, panel_icon_button, popup_surface, section_heading,
+    segmented_control, submit_field,
 };
+use crate::ui::motion::press_scale;
 use crate::ui::theme as tokens;
 
 /// The inner catalog sidebar's narrow breakpoint (docs/ui-design.md §3.4),
@@ -269,48 +273,16 @@ fn scope_chip(store: Store, project_id: i64) -> impl IntoElement {
 }
 
 fn project_menu(store: Store, project_id: i64) -> impl IntoElement {
-    menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(move || theme().popover)
-                .shadow_md()
-                .w(px(180.0))
-        })
+    app_menu()
+        .popup_style(|s| popup_surface(s).w(px(180.0)))
         .trigger(panel_icon_button(Icon::More, "项目菜单", || {}))
-        .child(
-            menu_item()
-                .on_select(move || store.open_project_editor(Some(project_id)))
-                .px_3()
-                .py_2()
-                .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover))
-                .child(
-                    text("编辑与关联")
-                        .text_size(px(13.0))
-                        .text_color(tokens::fg_primary),
-                ),
-        )
-        .child(
-            menu_separator()
-                .h(px(1.0))
-                .my_1()
-                .bg(tokens::border_subtle),
-        )
-        .child(
-            menu_item()
-                .on_select(move || store.trash_project(project_id))
-                .px_3()
-                .py_2()
-                .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover))
-                .child(
-                    text("移入回收站")
-                        .text_size(px(13.0))
-                        .text_color(tokens::danger),
-                ),
-        )
+        .child(app_menu_item("编辑与关联", move || {
+            store.open_project_editor(Some(project_id))
+        }))
+        .child(app_menu_separator())
+        .child(app_menu_danger_item("移入回收站", move || {
+            store.trash_project(project_id)
+        }))
 }
 
 /// The four sub-view pills (docs/ui-design.md §4.3).
@@ -318,7 +290,9 @@ fn sub_view_switch(
     store: Store,
     section: impl Fn() -> ProjectSection + Copy + 'static,
 ) -> impl IntoElement {
-    view()
+    nsh_base::tabs()
+        .orientation(Axis::Horizontal)
+        .accessibility_label("项目视图")
         .flex_row()
         .items_center()
         .gap_1()
@@ -326,6 +300,7 @@ fn sub_view_switch(
         .py_2()
         .border_b_1()
         .border_color(tokens::border_subtle)
+        .indicator_style(|s| s.bottom(px(0.0)).h(px(2.0)).bg(tokens::accent))
         .children(
             [
                 ProjectSection::Overview,
@@ -333,51 +308,41 @@ fn sub_view_switch(
                 ProjectSection::Board,
                 ProjectSection::Documents,
             ]
-            .iter()
+            .into_iter()
             .map(|candidate| {
-                let candidate = *candidate;
                 let active = move || section() == candidate;
-                view()
-                    .child(
-                        nsh_base::button()
-                            .on_press(move || store.set_project_section(candidate))
-                            .accessibility_label(candidate.label())
-                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
-                            .h(px(32.0))
-                            .px_3()
-                            .items_center()
-                            .justify_center()
-                            .border_b_1()
-                            .border_color(move || {
-                                if active() {
-                                    tokens::accent()
-                                } else {
-                                    theme().background.opacity(0.0)
-                                }
-                            })
-                            .text_color(move || {
-                                if active() {
-                                    tokens::fg_primary()
-                                } else {
-                                    tokens::fg_muted()
-                                }
-                            })
-                            .hover(|s| s.bg(tokens::control_hover))
-                            .child(dynamic(move || {
-                                if active() {
-                                    text(candidate.label())
-                                        .text_size(px(13.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .into_element()
-                                } else {
-                                    text(candidate.label()).text_size(px(13.0)).into_element()
-                                }
-                            })),
-                    )
-                    .accessibility_state(move || nsh_core::AccessibilityState {
-                        selected: active(),
-                        ..Default::default()
+                nsh_base::tab()
+                    .selected(active)
+                    .on_press(move || store.set_project_section(candidate))
+                    .accessibility_label(candidate.label())
+                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+                    .h(px(32.0))
+                    .px_3()
+                    .items_center()
+                    .justify_center()
+                    .rounded(tokens::radius_row())
+                    .text_color(move || {
+                        if active() {
+                            tokens::fg_primary()
+                        } else {
+                            tokens::fg_muted()
+                        }
                     })
+                    .hover(|s| s.bg(tokens::control_hover))
+                    .active(|s| s.opacity(0.8).scale(press_scale(0.97)))
+                    .transition_colors()
+                    .transition_transform()
+                    .duration(tokens::ms(tokens::MOTION_FAST_MS))
+                    .child(dynamic(move || {
+                        if active() {
+                            text(candidate.label())
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .into_element()
+                        } else {
+                            text(candidate.label()).text_size(px(13.0)).into_element()
+                        }
+                    }))
                     .into_element()
             })
             .collect::<Vec<_>>(),
@@ -1086,25 +1051,32 @@ fn task_list(store: Store, project_id: i64) -> impl IntoElement {
                     .test_id("project-quick-add"),
                 ),
         )
-        .child(view().flex_row().flex_wrap().gap_1().children(
-            [None].into_iter().chain(states.map(Some)).map(|status| {
-                let label = status.map_or("全部", TaskStatus::label);
-                app_button(ButtonKind::Soft, label, move || filter.set(status))
-                    .accessibility_label(format!("筛选项目任务 {label}"))
-                    .selected(move || filter.get() == status)
-                    .selected_style(|s| {
-                        s.bg(tokens::accent_soft).text_color(tokens::accent_ink)
-                    })
-            }),
+        .child(segmented_control(
+            "筛选项目任务",
+            SegmentedKind::Pills,
+            false,
+            [None]
+                .into_iter()
+                .chain(states.map(Some))
+                .map(|status| {
+                    let label = status.map_or("全部", TaskStatus::label);
+                    SegmentedOption::new(status, label)
+                        .accessibility_label(format!("筛选项目任务 {label}"))
+                })
+                .collect(),
+            move || filter.get(),
+            move |status| filter.set(status),
         ))
-        .child(view().flex_row().flex_wrap().gap_1().children(
-            [(false, "按状态分组"), (true, "按里程碑分组")].map(|(choice, label)| {
-                app_button(ButtonKind::Soft, label, move || by_milestone.set(choice))
-                    .selected(move || by_milestone.get() == choice)
-                    .selected_style(|s| {
-                        s.bg(tokens::accent_soft).text_color(tokens::accent_ink)
-                    })
-            }),
+        .child(segmented_control(
+            "项目任务分组",
+            SegmentedKind::Pills,
+            false,
+            vec![
+                SegmentedOption::new(false, "按状态分组"),
+                SegmentedOption::new(true, "按里程碑分组"),
+            ],
+            move || by_milestone.get(),
+            move |choice| by_milestone.set(choice),
         ));
 
     view().flex_1().min_h(px(0.0)).flex_col().child(
@@ -1418,6 +1390,10 @@ fn board_card(
                 .filter(|_| !event.cancelled);
             match released.and_then(|at| lane_at(&drag.rects.get(), at)) {
                 Some(status) if status != current => store.set_task_status(id, status),
+                _ if reduce_motion() => {
+                    drag_x.set(0.0);
+                    drag_y.set(0.0);
+                }
                 _ => {
                     drag_x.spring(0.0, Spring::default());
                     drag_y.spring(0.0, Spring::default());
@@ -1512,15 +1488,8 @@ fn card_move_menu(
     .into_iter()
     .filter(|status| *status != current)
     .collect::<Vec<_>>();
-    menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(move || theme().popover)
-                .shadow_md()
-                .w(px(160.0))
-        })
+    app_menu()
+        .popup_style(|s| popup_surface(s).w(px(160.0)))
         .trigger(
             panel_icon_button(Icon::More, "移动", || {})
                 .accessibility_label(Some(format!("移动 {}", title).into())),
@@ -1529,17 +1498,10 @@ fn card_move_menu(
             targets
                 .into_iter()
                 .map(|status| {
-                    menu_item()
-                        .on_select(move || store.set_task_status(task_id, status))
-                        .px_3()
-                        .py_2()
-                        .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover))
-                        .child(
-                            text(format!("移到{}", status.label()))
-                                .text_size(px(13.0))
-                                .text_color(tokens::fg_primary),
-                        )
+                    app_menu_item(format!("移到{}", status.label()), move || {
+                        store.set_task_status(task_id, status)
+                    })
+                    .into_element()
                 })
                 .collect::<Vec<_>>(),
         )
@@ -1792,6 +1754,14 @@ fn linked_documents(store: Store, tab_id: u64, project_id: i64) -> impl IntoElem
                 .child(when(
                     move || narrow() && drawer.get(),
                     move || {
+                        on_key_with(
+                            "escape",
+                            nsh_core::element::KeyOptions {
+                                when: nsh_core::keymap::When::Always,
+                                ..Default::default()
+                            },
+                            move |_| drawer.set(false),
+                        );
                         view()
                             .absolute()
                             .inset_0()
@@ -2178,15 +2148,8 @@ fn book_picker(
             .unwrap_or_else(|| "选择知识库".to_owned())
     };
     view().flex_col().gap_1().child(
-        menu()
-            .offset(px(4.0))
-            .popup_style(|s| {
-                s.p_1()
-                    .rounded(tokens::radius_card())
-                    .bg(move || theme().popover)
-                    .shadow_md()
-                    .w(px(240.0))
-            })
+        app_menu()
+            .popup_style(|s| popup_surface(s).w(px(240.0)))
             .trigger(
                 nsh_base::button()
                     .accessibility_label("选择知识库")
@@ -2208,7 +2171,7 @@ fn book_picker(
                 move || store.knowledge_bases(),
                 |kb: &crate::domain::KnowledgeBase| kb.id,
                 move |kb, _index| {
-                    menu_item()
+                    app_menu_item_row()
                         .test_id(&format!("project-bind-book-{}", kb.with(|kb| kb.id)))
                         .on_select(move || {
                             let book = Some(kb.with(|kb| kb.id));
@@ -2217,10 +2180,6 @@ fn book_picker(
                                 book_sel.set(book);
                             }
                         })
-                        .px_3()
-                        .py_2()
-                        .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover))
                         .child(
                             text(move || kb.with(|kb| kb.name.clone()))
                                 .text_size(px(13.0))
@@ -2259,15 +2218,8 @@ fn node_picker(
             .unwrap_or_else(|| "选择目录分组".to_owned())
     };
     view().flex_col().gap_1().child(
-        menu()
-            .offset(px(4.0))
-            .popup_style(|s| {
-                s.p_1()
-                    .rounded(tokens::radius_card())
-                    .bg(move || theme().popover)
-                    .shadow_md()
-                    .w(px(240.0))
-            })
+        app_menu()
+            .popup_style(|s| popup_surface(s).w(px(240.0)))
             .trigger(
                 nsh_base::button()
                     .accessibility_label("选择目录分组")
@@ -2299,16 +2251,12 @@ fn node_picker(
                 nodes,
                 |entry: &crate::domain::CatalogEntry| entry.node.id,
                 move |entry, _index| {
-                    menu_item()
+                    app_menu_item_row()
                         .test_id(&format!(
                             "project-bind-node-{}",
                             entry.with(|entry| entry.node.id)
                         ))
                         .on_select(move || node_sel.set(Some(entry.with(|entry| entry.node.id))))
-                        .px_3()
-                        .py_2()
-                        .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover))
                         .child(
                             view()
                                 .flex_row()

@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use nsh_base::{context_menu, menu, menu_item, menu_separator, theme};
+use nsh_base::theme;
 use nsh_core::prelude::*;
 use nsh_core::{TouchEvent, TouchPhase};
 
@@ -15,8 +15,9 @@ use crate::shell::store::Store;
 use crate::shell::tabs::Route;
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, app_button, app_button_icon, empty_state, input_field, panel_icon_button,
-    section_heading, submit_field,
+    ButtonKind, app_button, app_button_icon, app_context_menu, app_menu, app_menu_danger_item,
+    app_menu_item, app_menu_item_row, app_menu_separator, dialog_card, empty_state, input_field,
+    panel_icon_button, popup_surface, section_heading, submit_field,
 };
 use crate::ui::theme as tokens;
 
@@ -433,45 +434,16 @@ fn book_card(
                     px(14.0),
                 ))
                 .into_element(),
-            menu()
-                .offset(px(4.0))
-                .popup_style(|s| {
-                    s.p_1()
-                        .rounded(tokens::radius_card())
-                        .bg(move || theme().popover)
-                        .shadow_md()
-                        .w(px(180.0))
-                })
+            app_menu()
+                .popup_style(|s| popup_surface(s).w(px(180.0)))
                 .trigger(
                     panel_icon_button(Icon::More, "更多", || {})
                         .accessibility_label(Some(format!("更多 {title}").into())),
                 )
-                .child(
-                    menu_item()
-                        .on_select(move || editing.set(Some(id)))
-                        .px_3()
-                        .py_2()
-                        .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover))
-                        .child(
-                            text("编辑信息")
-                                .text_size(px(13.0))
-                                .text_color(tokens::fg_primary),
-                        ),
-                )
-                .child(
-                    menu_item()
-                        .on_select(move || store.trash_knowledge_base(id))
-                        .px_3()
-                        .py_2()
-                        .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover))
-                        .child(
-                            text("移入回收站")
-                                .text_size(px(13.0))
-                                .text_color(tokens::danger),
-                        ),
-                )
+                .child(app_menu_item("编辑信息", move || editing.set(Some(id))))
+                .child(app_menu_danger_item("移入回收站", move || {
+                    store.trash_knowledge_base(id)
+                }))
                 .into_element(),
         ]
     };
@@ -658,6 +630,14 @@ pub fn book_shell(
                 .child(when(
                     move || narrow() && drawer.get(),
                     move || {
+                        on_key_with(
+                            "escape",
+                            nsh_core::element::KeyOptions {
+                                when: nsh_core::keymap::When::Always,
+                                ..Default::default()
+                            },
+                            move |_| drawer.set(false),
+                        );
                         view()
                             .absolute()
                             .inset_0()
@@ -877,53 +857,18 @@ pub fn catalog_sidebar(
                                 .test_id("catalog-filter"),
                             )
                             .child(
-                                menu()
-                                    .offset(px(4.0))
-                                    .popup_style(|s| {
-                                        s.p_1()
-                                            .rounded(tokens::radius_card())
-                                            .bg(move || theme().popover)
-                                            .shadow_md()
-                                            .w(px(200.0))
-                                    })
+                                app_menu()
+                                    .popup_style(|s| popup_surface(s).w(px(200.0)))
                                     .trigger(
                                         panel_icon_button(Icon::Plus, "新建", move || {})
                                             .test_id("catalog-new"),
                                     )
-                                    .child(
-                                        menu_item()
-                                            .on_select(move || {
-                                                pending.set(Some(PendingCreate::Document {
-                                                    parent: None,
-                                                }));
-                                            })
-                                            .px_3()
-                                            .py_2()
-                                            .rounded(tokens::radius_row())
-                                            .hover(|s| s.bg(tokens::control_hover))
-                                            .child(
-                                                text("在顶部新建文档")
-                                                    .text_size(px(13.0))
-                                                    .text_color(tokens::fg_primary),
-                                            ),
-                                    )
-                                    .child(
-                                        menu_item()
-                                            .on_select(move || {
-                                                pending.set(Some(PendingCreate::Group {
-                                                    parent: None,
-                                                }));
-                                            })
-                                            .px_3()
-                                            .py_2()
-                                            .rounded(tokens::radius_row())
-                                            .hover(|s| s.bg(tokens::control_hover))
-                                            .child(
-                                                text("在顶部新建分组")
-                                                    .text_size(px(13.0))
-                                                    .text_color(tokens::fg_primary),
-                                            ),
-                                    ),
+                                    .child(app_menu_item("在顶部新建文档", move || {
+                                        pending.set(Some(PendingCreate::Document { parent: None }));
+                                    }))
+                                    .child(app_menu_item("在顶部新建分组", move || {
+                                        pending.set(Some(PendingCreate::Group { parent: None }));
+                                    })),
                             )
                     },
                 )),
@@ -1030,6 +975,8 @@ pub fn catalog_sidebar(
                     )
                 },
             )
+            .role(AccessibilityRole::Tree)
+            .label("知识库目录")
             .element_ref(&tree_ref)
             .key_at(move |i| {
                 visible.with(|rows| rows.get(i).map_or(0, |entry| entry.node.id))
@@ -1295,22 +1242,12 @@ fn catalog_node_menu_items(
         color: fn() -> AdaptiveColor,
         on_select: impl Fn() + 'static,
     ) -> AnyElement {
-        menu_item()
+        app_menu_item_row()
             .on_select(on_select)
-            .px_3()
-            .py_2()
-            .rounded(tokens::radius_row())
-            .hover(|s| s.bg(tokens::control_hover))
             .child(text(label).text_size(px(13.0)).text_color(color()))
             .into_element()
     }
-    let separator = || {
-        menu_separator()
-            .h(px(1.0))
-            .my_1()
-            .bg(tokens::border_subtle)
-            .into_element()
-    };
+    let separator = || app_menu_separator().into_element();
     vec![
         item("新建子分组", tokens::fg_primary, move || {
             let id = node_id();
@@ -1319,29 +1256,19 @@ fn catalog_node_menu_items(
             }
         }),
         separator(),
-        menu_item()
-            .disabled(rename_locked)
-            .on_select(move || {
-                let id = node_id();
-                if id == 0 {
-                    return;
-                }
-                let current_title = title();
-                rename_drafts.update(|drafts| {
-                    drafts.insert(id, current_title);
-                });
-                renaming.set(Some(id));
-            })
-            .px_3()
-            .py_2()
-            .rounded(tokens::radius_row())
-            .hover(|s| s.bg(tokens::control_hover))
-            .child(
-                text("重命名")
-                    .text_size(px(13.0))
-                    .text_color(tokens::fg_primary),
-            )
-            .into_element(),
+        app_menu_item("重命名", move || {
+            let id = node_id();
+            if id == 0 {
+                return;
+            }
+            let current_title = title();
+            rename_drafts.update(|drafts| {
+                drafts.insert(id, current_title);
+            });
+            renaming.set(Some(id));
+        })
+        .disabled(rename_locked)
+        .into_element(),
         item("上移", tokens::fg_primary, move || {
             move_catalog_node_rel(store, node_id(), -1)
         }),
@@ -1404,15 +1331,8 @@ fn home_row(
 }
 
 fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
-    menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(move || theme().popover)
-                .shadow_md()
-                .max_w(px(260.0))
-        })
+    app_menu()
+        .popup_style(|s| popup_surface(s).max_w(px(260.0)))
         .trigger(
             nsh_base::button()
                 .accessibility_label("切换知识库")
@@ -1458,7 +1378,7 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
             move || store.knowledge_bases(),
             |kb: &KnowledgeBase| kb.id,
             move |kb, _index| {
-                menu_item()
+                app_menu_item_row()
                     .on_select(move || {
                         let id = kb.with(|kb| kb.id);
                         if id != book_id {
@@ -1468,10 +1388,6 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                     .accessibility_label(move || {
                         Some(format!("切换到 {}", kb.with(|kb| kb.name.clone())).into())
                     })
-                    .px_3()
-                    .py_2()
-                    .rounded(tokens::radius_row())
-                    .hover(|s| s.bg(tokens::control_hover))
                     .child(
                         text(move || {
                             format!(
@@ -1485,19 +1401,10 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                     )
             },
         ))
+        .child(app_menu_separator())
         .child(
-            menu_separator()
-                .h(px(1.0))
-                .my_1()
-                .bg(tokens::border_subtle),
-        )
-        .child(
-            menu_item()
+            app_menu_item_row()
                 .on_select(move || store.open_or_focus(Route::KnowledgeBases))
-                .px_3()
-                .py_2()
-                .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover))
                 .child(
                     view()
                         .flex_row()
@@ -1630,6 +1537,13 @@ fn catalog_row(
     let row = view()
         .element_ref(&row_ref)
         .test_id("catalog-row")
+        .role(AccessibilityRole::TreeItem)
+        .accessibility_level(move || depth() as u32 + 1)
+        .accessibility_state(move || nsh_core::AccessibilityState {
+            selected: is_current(),
+            expanded: (has_children() && !filtering()).then(expanded),
+            ..Default::default()
+        })
         .flex_row()
         .items_center()
         .gap_1()
@@ -1898,15 +1812,8 @@ fn catalog_row(
         .child(when(
             move || !renaming_this(),
             move || {
-                menu()
-                    .offset(px(4.0))
-                    .popup_style(|s| {
-                        s.p_1()
-                            .rounded(tokens::radius_card())
-                            .bg(move || theme().popover)
-                            .shadow_md()
-                            .w(px(180.0))
-                    })
+                app_menu()
+                    .popup_style(|s| popup_surface(s).w(px(180.0)))
                     .trigger(panel_icon_button(Icon::More, "节点菜单", || {}))
                     .children(menu_items())
             },
@@ -1915,15 +1822,8 @@ fn catalog_row(
     // The right-click menu (docs/kanon.html's `nodeMenu`): the same
     // actions at the pointer, the row its trigger; the ⋯ menu above
     // stays as the explicit overflow path.
-    context_menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(move || theme().popover)
-                .shadow_md()
-                .w(px(180.0))
-        })
+    app_context_menu()
+        .popup_style(|s| popup_surface(s).w(px(180.0)))
         .trigger(row)
         .children(menu_items())
 }
@@ -2238,6 +2138,8 @@ fn home_catalog(
                     home_catalog_row(store, nav, entry)
                 },
             )
+            .role(AccessibilityRole::Tree)
+            .label("书目目录")
             .viewport(ListViewport::Parent)
             .key_at(move |i| {
                 visible.with(|rows| rows.get(i).map_or(0, |entry| entry.node.id))
@@ -2290,6 +2192,12 @@ fn home_catalog_row(
         })
     };
     view()
+        .role(AccessibilityRole::TreeItem)
+        .accessibility_level(move || depth() as u32 + 1)
+        .accessibility_state(move || nsh_core::AccessibilityState {
+            expanded: (!is_document()).then(expanded),
+            ..Default::default()
+        })
         .flex_row()
         .items_end()
         .gap_2()
@@ -2670,44 +2578,34 @@ pub fn trash_view(store: Store) -> impl IntoElement {
         .child(dynamic(move || {
             purge.get().map(|target| {
                 let (title, warning) = target.warning();
-                nsh_base::dialog()
-                    .label(title)
-                    .on_cancel(close_purge)
-                    .flex_1()
-                    .p_4()
-                    .items_center()
-                    .justify_center()
-                    .bg(tokens::overlay)
-                    .child(
-                        view()
-                            .w_full()
-                            .max_w(px(420.0))
-                            .gap_3()
-                            .p_5()
-                            .rounded(tokens::radius_card())
-                            .bg(tokens::panel_raised)
-                            .child(section_heading(title))
-                            .child(text(warning).text_sm().text_color(tokens::fg_muted))
-                            .child(when(purge_failed, || {
-                                text("删除未完成。内容仍在回收站中。")
-                                    .text_sm()
-                                    .text_color(tokens::danger)
-                            }))
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .justify_end()
-                                    .gap_2()
-                                    .child(app_button(ButtonKind::Ghost, "取消", close_purge))
-                                    .child(app_button(ButtonKind::Danger, "确认删除", move || {
-                                        if target.confirm(store) {
-                                            close_purge();
-                                        } else {
-                                            purge_failed.set(true);
-                                        }
-                                    })),
-                            ),
-                    )
+                dialog_card(
+                    title,
+                    warning,
+                    AccessibilityRole::AlertDialog,
+                    close_purge,
+                    view()
+                        .flex_col()
+                        .gap_3()
+                        .child(when(purge_failed, || {
+                            text("删除未完成。内容仍在回收站中。")
+                                .text_sm()
+                                .text_color(tokens::danger)
+                        }))
+                        .child(
+                            view()
+                                .flex_row()
+                                .justify_end()
+                                .gap_2()
+                                .child(app_button(ButtonKind::Ghost, "取消", close_purge))
+                                .child(app_button(ButtonKind::Danger, "确认删除", move || {
+                                    if target.confirm(store) {
+                                        close_purge();
+                                    } else {
+                                        purge_failed.set(true);
+                                    }
+                                })),
+                        ),
+                )
             })
         }))
 }

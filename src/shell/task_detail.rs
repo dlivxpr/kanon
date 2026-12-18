@@ -14,8 +14,8 @@ use nsh_core::prelude::*;
 use crate::domain::{LocalDate, LocalTime, Priority, TaskAggregate, TaskPatch, TaskStatus};
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, DATE_CORRECTION, app_button, field_error, input_field, panel_icon_button,
-    section_heading, task_circle,
+    ButtonKind, DATE_CORRECTION, SegmentedKind, SegmentedOption, app_button, field_error,
+    input_field, panel_icon_button, section_heading, segmented_control, task_circle,
 };
 use crate::ui::theme as tokens;
 
@@ -110,121 +110,76 @@ fn title_field(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
 }
 
 fn status_segmented(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
-    dynamic(move || {
-        let current = aggregate.get().map(|a| a.task.status).unwrap_or_default();
-        segmented(
-            "状态",
-            vec![
-                (TaskStatus::Todo.label(), current == TaskStatus::Todo),
-                (TaskStatus::Doing.label(), current == TaskStatus::Doing),
-                (TaskStatus::Done.label(), current == TaskStatus::Done),
-                (
-                    TaskStatus::Cancelled.label(),
-                    current == TaskStatus::Cancelled,
-                ),
-            ],
-            move |index| {
-                let status = [
-                    TaskStatus::Todo,
-                    TaskStatus::Doing,
-                    TaskStatus::Done,
-                    TaskStatus::Cancelled,
-                ][index];
-                store.update_task(
-                    id,
-                    &TaskPatch {
-                        status: Some(status),
-                        ..Default::default()
-                    },
-                );
-            },
-        )
-        .into_element()
-    })
+    let options = [
+        TaskStatus::Todo,
+        TaskStatus::Doing,
+        TaskStatus::Done,
+        TaskStatus::Cancelled,
+    ];
+    segmented(
+        "状态",
+        options
+            .into_iter()
+            .map(|status| SegmentedOption::new(status, status.label()))
+            .collect(),
+        move || aggregate.get().map(|a| a.task.status).unwrap_or_default(),
+        move |status| {
+            store.update_task(
+                id,
+                &TaskPatch {
+                    status: Some(status),
+                    ..Default::default()
+                },
+            );
+        },
+    )
 }
 
 fn priority_segmented(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
-    dynamic(move || {
-        let current = aggregate.get().map(|a| a.task.priority).unwrap_or_default();
-        segmented(
-            "优先级",
-            vec![
-                (Priority::None.label(), current == Priority::None),
-                (Priority::Low.label(), current == Priority::Low),
-                (Priority::Medium.label(), current == Priority::Medium),
-                (Priority::High.label(), current == Priority::High),
-            ],
-            move |index| {
-                let priority = [
-                    Priority::None,
-                    Priority::Low,
-                    Priority::Medium,
-                    Priority::High,
-                ][index];
-                store.update_task(
-                    id,
-                    &TaskPatch {
-                        priority: Some(priority),
-                        ..Default::default()
-                    },
-                );
-            },
-        )
-        .into_element()
-    })
+    let options = [
+        Priority::None,
+        Priority::Low,
+        Priority::Medium,
+        Priority::High,
+    ];
+    segmented(
+        "优先级",
+        options
+            .into_iter()
+            .map(|priority| SegmentedOption::new(priority, priority.label()))
+            .collect(),
+        move || aggregate.get().map(|a| a.task.priority).unwrap_or_default(),
+        move |priority| {
+            store.update_task(
+                id,
+                &TaskPatch {
+                    priority: Some(priority),
+                    ..Default::default()
+                },
+            );
+        },
+    )
 }
 
 /// A labelled row of small toggle buttons (a segmented control).
-fn segmented(
+fn segmented<T: Copy + PartialEq + 'static>(
     label: &'static str,
-    options: Vec<(&'static str, bool)>,
-    on_select: impl Fn(usize) + Copy + 'static,
+    options: Vec<SegmentedOption<T>>,
+    current: impl Fn() -> T + Copy + 'static,
+    on_select: impl Fn(T) + Copy + 'static,
 ) -> impl IntoElement {
     view()
         .flex_col()
         .gap_1()
         .child(section_heading(label))
-        .child(
-            view()
-                .flex_row()
-                .gap_1()
-                .children(options.iter().enumerate().map(|(index, (name, selected))| {
-                    let selected = *selected;
-                    button()
-                        .on_press(move |_: &()| on_select(index))
-                        .accessibility_label(Some((*name).into()))
-                        .h(px(26.0))
-                        .px_2()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(move || {
-                            if selected {
-                                tokens::accent()
-                            } else {
-                                tokens::border_default()
-                            }
-                        })
-                        .bg(move || {
-                            if selected {
-                                tokens::accent_soft()
-                            } else {
-                                theme().background.opacity(0.0)
-                            }
-                        })
-                        .text_color(move || {
-                            if selected {
-                                tokens::accent()
-                            } else {
-                                tokens::fg_body()
-                            }
-                        })
-                        .hover(|s| s.bg(tokens::control_bg))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
-                        .child(text(*name).text_size(px(12.0)))
-                })),
-        )
+        .child(segmented_control(
+            label,
+            SegmentedKind::Pills,
+            false,
+            options,
+            current,
+            on_select,
+        ))
 }
 
 /// Scheduled and Due editors: independent date and optional time fields.

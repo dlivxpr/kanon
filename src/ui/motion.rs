@@ -42,6 +42,10 @@ pub fn dialog_enter() -> Motion {
     )
 }
 
+pub fn press_scale(scale: f32) -> impl Fn() -> f32 + Copy + 'static {
+    move || if reduce_motion() { 1.0 } else { scale }
+}
+
 pub fn tab_change() {
     if !reduce_motion() {
         animate_layout(LayoutAnimation::all(LayoutTransition::new(

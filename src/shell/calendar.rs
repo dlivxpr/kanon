@@ -18,7 +18,11 @@ use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, Milestone, Project, TaskAggregate, TaskStatus};
 use crate::ui::chrome::{Icon, icon};
-use crate::ui::controls::{ButtonKind, app_button, panel_icon_button, submit_field};
+use crate::ui::controls::{
+    ButtonKind, SegmentedKind, SegmentedOption, app_button, panel_icon_button, segmented_control,
+    submit_field,
+};
+use crate::ui::motion::press_scale;
 use crate::ui::theme as tokens;
 
 use super::store::{PREF_CALENDAR_RANGE, Store};
@@ -148,47 +152,21 @@ pub(super) fn calendar_view(store: Store) -> impl IntoElement {
 /// The native `3 天 / 周 / 月` switch: the Upcoming view's mode-switch
 /// pattern, standing in for the prototype's `seg` control.
 fn range_switch(range: Signal<Range>) -> impl IntoElement {
-    view()
-        .test_id("calendar-range")
-        .flex_row()
-        .gap_1()
-        .children(Range::all().into_iter().map(|option| {
-            let selected = move || range.get() == option;
-            button()
-                .on_press(move |_: &()| range.set(option))
-                .accessibility_label(Some(format!("范围 {}", option.label()).into()))
-                .h(px(28.0))
-                .px_3()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .border_1()
-                .border_color(move || {
-                    if selected() {
-                        tokens::accent()
-                    } else {
-                        tokens::border_default()
-                    }
-                })
-                .bg(move || {
-                    if selected() {
-                        tokens::accent_soft()
-                    } else {
-                        theme().background.opacity(0.0)
-                    }
-                })
-                .text_color(move || {
-                    if selected() {
-                        tokens::accent()
-                    } else {
-                        tokens::fg_body()
-                    }
-                })
-                .hover(|s| s.bg(tokens::control_bg))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
-                .child(text(option.label()).text_size(px(12.0)))
-                .into_element()
-        }))
+    segmented_control(
+        "日历范围",
+        SegmentedKind::Pills,
+        false,
+        Range::all()
+            .into_iter()
+            .map(|option| {
+                SegmentedOption::new(option, option.label())
+                    .accessibility_label(format!("范围 {}", option.label()))
+            })
+            .collect(),
+        move || range.get(),
+        move |option| range.set(option),
+    )
+    .test_id("calendar-range")
 }
 
 /// The period label (`2026年11月` / `11月16日 — 11月22日`) with the
@@ -439,7 +417,7 @@ fn task_event(store: Store, aggregate: TaskAggregate, due_flag: bool) -> impl In
                 }
             })
         })
-        .active(move |s| s.opacity(0.8).scale(0.98))
+        .active(|s| s.opacity(0.8).scale(press_scale(0.98)))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .transition_transform()
@@ -496,7 +474,7 @@ fn milestone_event(store: Store, project: Project, milestone: Milestone) -> impl
         .rounded(px(4.0))
         .bg(tokens::info_soft)
         .hover(|s| s.bg(tokens::control_hover))
-        .active(|s| s.opacity(0.8).scale(0.98))
+        .active(|s| s.opacity(0.8).scale(press_scale(0.98)))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .transition_transform()

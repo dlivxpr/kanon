@@ -3,14 +3,15 @@
 
 use std::time::Duration;
 
-use nsh_base::{menu, menu_item, menu_separator, theme};
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
 
 use crate::shell::Store;
 use crate::ui::chrome::Icon;
-use crate::ui::controls::{ButtonKind, app_button, dialog_card, panel_icon_button};
-use crate::ui::theme as tokens;
+use crate::ui::controls::{
+    ButtonKind, app_button, app_menu, app_menu_danger_item, app_menu_item, app_menu_separator,
+    dialog_card, panel_icon_button, popup_surface,
+};
 
 use super::templates::{TEMPLATES, Template};
 
@@ -28,45 +29,18 @@ pub(super) fn document_overflow_menu(
     dialog: Signal<Option<ReadingDialog>>,
     owner: Owner,
 ) -> impl IntoElement {
-    menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(move || theme().popover)
-                .shadow_md()
-                .w(px(180.0))
-        })
+    app_menu()
+        .popup_style(|s| popup_surface(s).w(px(180.0)))
         .trigger(panel_icon_button(Icon::More, "更多", || {}))
-        .child(action_item("从模板新建…", false, move || {
+        .child(app_menu_item("从模板新建…", move || {
             dialog.set(Some(ReadingDialog::Template));
         }))
-        .child(action_item("导出 Markdown", false, move || {
+        .child(app_menu_item("导出 Markdown", move || {
             owner.run(|| export_markdown(store, document_id, notice));
         }))
-        .child(menu_separator().h(px(1.0)).my_1().bg(tokens::border_subtle))
-        .child(action_item("移入回收站", true, move || {
+        .child(app_menu_separator())
+        .child(app_menu_danger_item("移入回收站", move || {
             dialog.set(Some(ReadingDialog::Trash));
-        }))
-}
-
-fn action_item(
-    label: &'static str,
-    danger: bool,
-    on_select: impl Fn() + 'static,
-) -> impl IntoElement {
-    menu_item()
-        .on_select(on_select)
-        .px_3()
-        .py_2()
-        .rounded(tokens::radius_row())
-        .hover(|s| s.bg(tokens::control_hover))
-        .child(text(label).text_sm().text_color(move || {
-            if danger {
-                tokens::danger()
-            } else {
-                tokens::fg_primary()
-            }
         }))
 }
 

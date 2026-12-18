@@ -139,6 +139,20 @@ pub fn workbench(store: Store) -> View {
                 .child(when(
                     move || window().width.0 < 680.0 && store.sidebar_temp_expand.get(),
                     move || {
+                        on_key_with(
+                            "escape",
+                            nsh_core::element::KeyOptions {
+                                when: nsh_core::keymap::When::Always,
+                                ..Default::default()
+                            },
+                            move |_| {
+                                if !search_open.get_untracked()
+                                    && create_open.with_untracked(Option::is_none)
+                                {
+                                    store.sidebar_temp_expand.set(false);
+                                }
+                            },
+                        );
                         view()
                             .absolute()
                             .inset_0()

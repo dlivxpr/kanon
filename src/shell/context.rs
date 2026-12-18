@@ -9,12 +9,15 @@
 //! `task_detail` module — and `context_panel()` as the
 //! selection-driven fallback until the shell wires its mode switch.
 
-use nsh_base::{button, menu, menu_item, theme};
+use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use crate::domain::{Priority, outline};
 use crate::ui::chrome::{Icon, icon};
-use crate::ui::controls::{ButtonKind, app_button, panel, section_heading, submit_field};
+use crate::ui::controls::{
+    ButtonKind, SegmentedKind, SegmentedOption, app_button, app_menu, app_menu_item_row, panel,
+    popup_surface, section_heading, segmented_control, submit_field,
+};
 use crate::ui::theme as tokens;
 
 use super::quick_notes::{quick_capture_box, recent_notes};
@@ -209,15 +212,8 @@ pub(super) fn overview_heading(
 
 /// The capture filter dropdown (docs/kanon.html `.inbox-filter`).
 fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
-    menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(move || theme().popover)
-                .shadow_md()
-                .min_w(px(150.0))
-        })
+    app_menu()
+        .popup_style(|s| popup_surface(s).min_w(px(150.0)))
         .trigger(
             nsh_base::button()
                 .accessibility_label("筛选收件箱任务")
@@ -241,13 +237,9 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
             move |option, _index| {
                 let value = option.with(|option| *option);
                 let selected = move || filter.get() == value;
-                menu_item()
+                app_menu_item_row()
                     .on_select(move || filter.set(value))
                     .accessibility_label(move || Some(format!("筛选 {}", value.label()).into()))
-                    .px_3()
-                    .py_2()
-                    .rounded(tokens::radius_row())
-                    .hover(|s| s.bg(tokens::control_hover))
                     .child(
                         view()
                             .flex_row()
@@ -728,66 +720,17 @@ pub(super) fn overview(
 /// The 速记待办 / 速记小记 switch above the capture box
 /// (docs/kanon.html `.capture-switch`): a two-option segmented track.
 fn capture_switch(capture: Signal<CaptureMode>) -> impl IntoElement {
-    view()
-        .flex_row()
-        .gap(px(3.0))
-        .p(px(3.0))
-        .rounded(tokens::radius_row())
-        .bg(tokens::control_bg)
-        .child(capture_option(
-            Icon::Tasks,
-            "速记待办",
-            CaptureMode::Task,
-            capture,
-        ))
-        .child(capture_option(
-            Icon::Note,
-            "速记小记",
-            CaptureMode::Note,
-            capture,
-        ))
-}
-
-/// One option of the capture switch: icon + label, the selected mode
-/// standing on the raised surface.
-fn capture_option(
-    glyph: Icon,
-    label: &'static str,
-    value: CaptureMode,
-    capture: Signal<CaptureMode>,
-) -> impl IntoElement {
-    let selected = move || capture.get() == value;
-    button()
-        .on_press(move |_: &()| capture.set(value))
-        .accessibility_label(Some(label.into()))
-        .selected(selected)
-        .h(px(29.0))
-        .flex_1()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap_1()
-        .rounded(move || theme().radius)
-        .bg(move || {
-            if selected() {
-                theme().card
-            } else {
-                theme().background.opacity(0.0)
-            }
-        })
-        .text_color(move || {
-            if selected() {
-                tokens::fg_primary()
-            } else {
-                tokens::fg_muted()
-            }
-        })
-        .hover(|s| s.bg(tokens::control_hover))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
-        .transition_colors()
-        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .child(icon(move || glyph, px(14.0)))
-        .child(text(label).text_size(px(12.0)))
+    segmented_control(
+        "速记模式",
+        SegmentedKind::Track,
+        true,
+        vec![
+            SegmentedOption::new(CaptureMode::Task, "速记待办").icon(Icon::Tasks),
+            SegmentedOption::new(CaptureMode::Note, "速记小记").icon(Icon::Note),
+        ],
+        move || capture.get(),
+        move |value| capture.set(value),
+    )
 }
 
 /// The capture box (docs/kanon.html `.capture-box`): the quick entry
