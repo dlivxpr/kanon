@@ -323,8 +323,8 @@ fn project_row(
                 theme().background.opacity(0.0)
             }
         })
-        .hover(|s| s.bg(tokens::shell_surface_active()))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .hover(|s| s.bg(tokens::shell_surface_active))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .child(
             text(move || project.with(|p| p.emoji.clone()))
                 .text_size(px(15.0))
@@ -338,7 +338,7 @@ fn project_row(
                     .text_size(px(13.0))
                     .number_of_lines(1)
                     .flex_1()
-                    .text_color(tokens::shell_fg())
+                    .text_color(tokens::shell_fg)
             },
         ))
         .child(when(
@@ -347,10 +347,10 @@ fn project_row(
                 text(move || format!("{}", open_count()))
                     .text_size(px(10.0))
                     .tabular_nums()
-                    .text_color(tokens::shell_muted())
+                    .text_color(tokens::shell_muted)
                     .px_1()
                     .rounded_full()
-                    .bg(tokens::shell_surface_active())
+                    .bg(tokens::shell_surface_active)
             },
         ))
 }
@@ -416,8 +416,8 @@ fn nav_row(store: Store, route: &'static Route) -> impl IntoElement {
                 theme().background.opacity(0.0)
             }
         })
-        .hover(|s| s.bg(tokens::shell_surface_active()))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .hover(|s| s.bg(tokens::shell_surface_active))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(icon(move || glyph, px(16.0)).text_color(move || {

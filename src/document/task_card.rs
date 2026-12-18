@@ -101,7 +101,7 @@ impl NodeView for TaskCardView {
                         .child(
                             text("关联任务")
                                 .text_size(tokens::text_px(11.0))
-                                .text_color(tokens::fg_muted()),
+                                .text_color(tokens::fg_muted),
                         )
                         .child(when(
                             move || {
@@ -118,12 +118,12 @@ impl NodeView for TaskCardView {
                     .child(
                         text("任务已移除")
                             .text_size(tokens::text_px(12.0))
-                            .text_color(tokens::fg_muted()),
+                            .text_color(tokens::fg_muted),
                     )
                     .child(
                         text(placeholder_title())
                             .text_size(tokens::text_px(13.0))
-                            .text_color(tokens::fg_muted())
+                            .text_color(tokens::fg_muted)
                             .number_of_lines(1),
                     )
                     .into_element(),

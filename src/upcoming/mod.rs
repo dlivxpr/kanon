@@ -76,7 +76,7 @@ fn header(mode: Signal<Mode>) -> impl IntoElement {
             text("即将到来")
                 .text_size(px(28.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(tokens::fg_primary()),
+                .text_color(tokens::fg_primary),
         )
         .child(dynamic(move || {
             let current = mode.get();
@@ -87,7 +87,7 @@ fn header(mode: Signal<Mode>) -> impl IntoElement {
                 .gap(px(2.0))
                 .p(px(3.0))
                 .rounded(tokens::radius_row())
-                .bg(tokens::control_bg())
+                .bg(tokens::control_bg)
                 .children([Mode::List, Mode::Board].into_iter().map(|option| {
                     let selected = current == option;
                     button()
@@ -112,8 +112,8 @@ fn header(mode: Signal<Mode>) -> impl IntoElement {
                                 tokens::fg_muted()
                             }
                         })
-                        .hover(|s| s.bg(tokens::control_hover()))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                        .hover(|s| s.bg(tokens::control_hover))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                         .transition_colors()
                         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
                         .child(text(option.label()).text_size(px(12.0)))
@@ -177,13 +177,13 @@ fn day_section(store: Store, date: LocalDate, items: Vec<TaskAggregate>) -> impl
                     text(date.long_label())
                         .text_size(px(18.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 )
                 .child(
                     text(format!("{count} 项"))
                         .text_size(px(12.0))
                         .tabular_nums()
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 ),
         )
         .child(
@@ -236,7 +236,7 @@ fn board_column(store: Store, date: LocalDate, items: Vec<TaskAggregate>) -> imp
         .flex_col()
         .gap_1()
         .rounded(tokens::radius_card())
-        .bg(tokens::panel_subtle())
+        .bg(tokens::panel_subtle)
         .px(px(10.0))
         .py(px(10.0))
         .child(
@@ -250,13 +250,13 @@ fn board_column(store: Store, date: LocalDate, items: Vec<TaskAggregate>) -> imp
                     text(date.long_label())
                         .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 )
                 .child(
                     text(format!("{count}"))
                         .text_size(px(12.0))
                         .tabular_nums()
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 ),
         )
         .child(

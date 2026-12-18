@@ -41,9 +41,9 @@ pub fn history_panel(
                 .min_h(px(0.0))
                 .flex_col()
                 .rounded(tokens::radius_card())
-                .bg(tokens::panel_subtle())
+                .bg(tokens::panel_subtle)
                 .border_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .child(panel_header(open))
                 .child(save_named_row(store, tab_id, document_id, shown_version))
                 .child(revision_list(store, can_restore, revisions))
@@ -58,12 +58,12 @@ fn panel_header(open: Signal<bool>) -> impl IntoElement {
         .px_3()
         .py_2()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             text("本地历史版本")
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens::fg_primary())
+                .text_color(tokens::fg_primary)
                 .flex_1(),
         )
         .child(panel_icon_button(Icon::Close, "关闭历史", move || {
@@ -83,7 +83,7 @@ fn save_named_row(
         .gap_2()
         .p_3()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view()
                 .flex_row()
@@ -139,7 +139,7 @@ fn revision_list(
     .empty(
         text("暂无历史版本")
             .text_size(px(12.0))
-            .text_color(tokens::fg_muted())
+            .text_color(tokens::fg_muted)
             .px_2()
             .py_3(),
     )
@@ -181,7 +181,7 @@ fn revision_row(
         .px_2()
         .py_2()
         .rounded(tokens::radius_row())
-        .hover(|s| s.bg(tokens::control_bg()))
+        .hover(|s| s.bg(tokens::control_bg))
         .child(
             view()
                 .flex_row()
@@ -191,7 +191,7 @@ fn revision_row(
                     text(label)
                         .text_size(px(12.0))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(tokens::fg_primary())
+                        .text_color(tokens::fg_primary)
                         .flex_1()
                         .min_w(px(0.0)),
                 )
@@ -199,7 +199,7 @@ fn revision_row(
                     text(stamped)
                         .text_size(px(11.0))
                         .tabular_nums()
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 ),
         )
         .child(
@@ -210,7 +210,7 @@ fn revision_row(
                 .child(
                     text(title)
                         .text_size(px(11.0))
-                        .text_color(tokens::fg_muted())
+                        .text_color(tokens::fg_muted)
                         .flex_1()
                         .min_w(px(0.0)),
                 )
@@ -236,7 +236,7 @@ fn revision_row(
                     || {
                         text("退出编辑后可恢复")
                             .text_size(px(11.0))
-                            .text_color(tokens::fg_muted())
+                            .text_color(tokens::fg_muted)
                     },
                 )),
         )

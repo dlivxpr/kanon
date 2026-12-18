@@ -134,15 +134,15 @@ fn button_base(kind: ButtonKind, on_press: impl Fn() + 'static) -> nsh_base::But
         .rounded_full()
         .bg(move || bg_of(kind))
         .border_1()
-        .border_color(theme().background.opacity(0.0))
-        .hover(move |s| s.bg(hover_bg_of(kind)))
+        .border_color(move || theme().background.opacity(0.0))
+        .hover(move |s| s.bg(move || hover_bg_of(kind)))
         // Press feedback per docs/ui-design.md §6.2: scale to 0.97 on
         // the fast token (reduced motion: instant, wash only).
         .active(|s| {
             s.opacity(0.85)
                 .scale(if reduce_motion() { 1.0 } else { 0.97 })
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .disabled_style(|s| s.opacity(0.5))
         .transition_colors()
         .transition_transform()
@@ -216,14 +216,14 @@ pub fn panel_icon_button(
         .bg(move || theme().background.opacity(0.0))
         .text_color(tokens::fg_muted)
         .hover(|s| {
-            s.bg(tokens::control_hover())
-                .text_color(tokens::fg_primary())
+            s.bg(tokens::control_hover)
+                .text_color(tokens::fg_primary)
         })
         .active(|s| {
             s.opacity(0.7)
                 .scale(if reduce_motion() { 1.0 } else { 0.95 })
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .transition_transform()
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
@@ -249,8 +249,8 @@ pub fn input_field(
         .bg(tokens::control_bg)
         .border_1()
         .border_color(move || theme().background.opacity(0.0))
-        .focus(|s| s.border_color(tokens::accent()))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus(|s| s.border_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .flex_1()
@@ -310,8 +310,8 @@ pub fn submit_field(
         .bg(tokens::control_bg)
         .border_1()
         .border_color(move || theme().background.opacity(0.0))
-        .focus(|s| s.border_color(tokens::accent()))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus(|s| s.border_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .flex_1()
@@ -326,7 +326,7 @@ pub fn panel() -> View {
         .border_1()
         .border_color(tokens::border_subtle)
         .overflow_hidden()
-        .bg(tokens::panel_bg())
+        .bg(tokens::panel_bg)
         .min_w(px(0.0))
         .min_h(px(0.0))
 }
@@ -337,11 +337,11 @@ pub fn chip(label: impl IntoReactive<SharedString>) -> impl IntoElement {
         .px_2()
         .py(px(1.0))
         .rounded(px(6.0))
-        .bg(tokens::info_soft())
+        .bg(tokens::info_soft)
         .child(
             text(label)
                 .text_size(tokens::text_px(11.0))
-                .text_color(tokens::info()),
+                .text_color(tokens::info),
         )
 }
 
@@ -351,11 +351,11 @@ pub fn overdue_badge() -> impl IntoElement {
         .px_1p5()
         .py(px(1.0))
         .rounded(px(6.0))
-        .bg(tokens::accent_soft())
+        .bg(tokens::accent_soft)
         .child(
             text("逾期")
                 .text_size(tokens::text_px(11.0))
-                .text_color(tokens::accent()),
+                .text_color(tokens::accent),
         )
 }
 
@@ -399,7 +399,7 @@ pub fn task_circle<M>(
             s.opacity(0.8)
                 .scale(if reduce_motion() { 1.0 } else { 0.9 })
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .transition_transform()
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
@@ -415,7 +415,7 @@ pub fn list_row() -> View {
         .py_2()
         .min_h(tokens::row_min_h())
         .rounded(tokens::radius_row())
-        .hover(|s| s.bg(tokens::control_bg()))
+        .hover(|s| s.bg(tokens::control_bg))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
 }
@@ -425,7 +425,7 @@ pub fn section_heading(label: impl IntoReactive<SharedString>) -> impl IntoEleme
     text(label)
         .text_size(tokens::text_px(13.0))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(tokens::fg_muted())
+        .text_color(tokens::fg_muted)
 }
 
 /// The centered empty state of an unused surface or unreleased view.
@@ -442,11 +442,11 @@ pub fn empty_state(
             text(title)
                 .text_size(tokens::text_px(16.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens::fg_muted()),
+                .text_color(tokens::fg_muted),
         )
         .child(
             text(hint)
                 .text_size(tokens::text_px(13.0))
-                .text_color(tokens::fg_muted()),
+                .text_color(tokens::fg_muted),
         )
 }

@@ -399,7 +399,7 @@ pub fn mini_task_row(
         .px_2()
         .py_1p5()
         .rounded(tokens::radius_row())
-        .hover(|s| s.bg(tokens::control_bg()))
+        .hover(|s| s.bg(tokens::control_bg))
         .child(task_circle(
             move || row.with(|row| row.task.status == crate::domain::TaskStatus::Done),
             move || Some(format!("完成 {}", row.with(|row| row.task.title.clone())).into()),
@@ -424,7 +424,7 @@ pub fn mini_task_row(
                         .child(
                             text(move || row.with(|row| row.task.title.clone()))
                                 .text_size(px(13.0))
-                                .text_color(tokens::fg_primary())
+                                .text_color(tokens::fg_primary)
                                 .number_of_lines(1),
                         )
                         .child(when(overdue, crate::ui::controls::overdue_badge)),

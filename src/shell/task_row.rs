@@ -93,11 +93,11 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
                                     .px_1p5()
                                     .py(px(1.0))
                                     .rounded(px(6.0))
-                                    .bg(tokens::info_soft())
+                                    .bg(tokens::info_soft)
                                     .child(
                                         text("进行中")
                                             .text_size(tokens::text_px(11.0))
-                                            .text_color(tokens::info()),
+                                            .text_color(tokens::info),
                                     )
                             },
                         )),
@@ -136,7 +136,7 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
                         .child(when(high_priority, || {
                             text("高优先级")
                                 .text_size(px(11.0))
-                                .text_color(tokens::warning())
+                                .text_color(tokens::warning)
                         }))
                         .child(dynamic(move || {
                             view().flex_row().items_center().gap_1().children(
@@ -158,7 +158,7 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
                 })
                 .text_size(tokens::text_px(12.0))
                 .tabular_nums()
-                .text_color(tokens::fg_muted())
+                .text_color(tokens::fg_muted)
             },
         ))
 }
@@ -208,9 +208,9 @@ pub fn board_card(store: Store, aggregate: TaskAggregate) -> impl IntoElement {
         .px(px(10.0))
         .py(px(10.0))
         .rounded(tokens::radius_row())
-        .bg(theme().card)
+        .bg(move || theme().card)
         .border_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view()
                 .flex_row()
@@ -241,7 +241,7 @@ pub fn board_card(store: Store, aggregate: TaskAggregate) -> impl IntoElement {
                 .child(when(high_priority, || {
                     text("高优先级")
                         .text_size(px(11.0))
-                        .text_color(tokens::warning())
+                        .text_color(tokens::warning)
                 })),
         )
 }
@@ -317,7 +317,7 @@ fn project_meta(project: impl Fn() -> Option<ProjectRef> + Copy + 'static) -> im
         .child(
             text(move || project().map(|project| project.name).unwrap_or_default())
                 .text_size(px(11.0))
-                .text_color(tokens::fg_muted()),
+                .text_color(tokens::fg_muted),
         )
 }
 
@@ -330,5 +330,5 @@ fn subtask_progress(subtasks: impl Fn() -> Vec<Subtask> + Copy + 'static) -> imp
     })
     .text_size(px(11.0))
     .tabular_nums()
-    .text_color(tokens::fg_muted())
+    .text_color(tokens::fg_muted)
 }

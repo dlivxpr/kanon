@@ -164,7 +164,7 @@ pub(super) fn mode_heading(title: &'static str) -> impl IntoElement {
             text(title)
                 .text_size(px(21.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(tokens::fg_primary()),
+                .text_color(tokens::fg_primary),
         )
 }
 
@@ -192,12 +192,12 @@ pub(super) fn overview_heading(
                     text("任务速览")
                         .text_size(px(21.0))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 )
                 .child(
                     text("Inbox")
                         .text_size(px(15.0))
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 ),
         )
         // docs/kanon.html shows `.inbox-filter` only for 速记待办.
@@ -214,7 +214,7 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
         .popup_style(|s| {
             s.p_1()
                 .rounded(tokens::radius_card())
-                .bg(theme().popover)
+                .bg(move || theme().popover)
                 .shadow_md()
                 .min_w(px(150.0))
         })
@@ -230,8 +230,8 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
                 .rounded_full()
                 .bg(tokens::control_bg)
                 .text_color(tokens::fg_body)
-                .hover(|s| s.bg(tokens::control_hover()))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                .hover(|s| s.bg(tokens::control_hover))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                 .child(text(move || filter.get().label()).text_size(px(12.0)))
                 .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
         )
@@ -247,7 +247,7 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
                     .px_3()
                     .py_2()
                     .rounded(tokens::radius_row())
-                    .hover(|s| s.bg(tokens::control_hover()))
+                    .hover(|s| s.bg(tokens::control_hover))
                     .child(
                         view()
                             .flex_row()
@@ -296,7 +296,7 @@ pub(super) fn outline_panel(store: Store, tab_id: u64, document_id: i64) -> impl
                 move || {
                     text("添加标题后会显示大纲。")
                         .text_size(px(11.0))
-                        .text_color(tokens::fg_muted())
+                        .text_color(tokens::fg_muted)
                 },
             ))
             .child(each(
@@ -315,8 +315,8 @@ pub(super) fn outline_panel(store: Store, tab_id: u64, document_id: i64) -> impl
                         .py_1()
                         .rounded(tokens::radius_row())
                         .bg(move || nsh_base::theme().background.opacity(0.0))
-                        .hover(|s| s.bg(tokens::control_bg()))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                        .hover(|s| s.bg(tokens::control_bg))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                         .child(
                             view()
                                 .flex_row()
@@ -326,7 +326,7 @@ pub(super) fn outline_panel(store: Store, tab_id: u64, document_id: i64) -> impl
                                 .child(
                                     text(text_label)
                                         .text_size(px(12.0))
-                                        .text_color(tokens::fg_body()),
+                                        .text_color(tokens::fg_body),
                                 ),
                         )
                 },
@@ -382,7 +382,7 @@ fn linked_tasks_section(store: Store, document_id: i64) -> impl IntoElement {
             move || {
                 text("正文中的关联任务卡片会出现在这里")
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
             },
         ))
         .child(dynamic(move || {
@@ -418,7 +418,7 @@ fn linked_tasks_section(store: Store, document_id: i64) -> impl IntoElement {
                                 move || {
                                     text(format!("任务已移除 · {}", title()))
                                         .text_size(px(12.0))
-                                        .text_color(tokens::fg_muted())
+                                        .text_color(tokens::fg_muted)
                                         .flex_1()
                                         .number_of_lines(1)
                                         .into_element()
@@ -444,7 +444,7 @@ fn backlinks_section(store: Store, document_id: i64) -> impl IntoElement {
             move || {
                 text("其它文档用 @ 提及本文档后会出现在这里")
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
             },
         ))
         .child(dynamic(move || {
@@ -478,11 +478,11 @@ fn backlinks_section(store: Store, document_id: i64) -> impl IntoElement {
                                         .py(px(1.0))
                                         .rounded(tokens::radius_row())
                                         .bg(move || nsh_base::theme().background.opacity(0.0))
-                                        .hover(|s| s.bg(tokens::control_bg()))
+                                        .hover(|s| s.bg(tokens::control_bg))
                                         .child(
                                             text(title.clone())
                                                 .text_size(px(12.0))
-                                                .text_color(tokens::fg_body())
+                                                .text_color(tokens::fg_body)
                                                 .number_of_lines(1),
                                         )
                                         .into_element()
@@ -493,7 +493,7 @@ fn backlinks_section(store: Store, document_id: i64) -> impl IntoElement {
                                 move || {
                                     text(format!("{title}（源文档已删除）"))
                                         .text_size(px(12.0))
-                                        .text_color(tokens::fg_muted())
+                                        .text_color(tokens::fg_muted)
                                         .number_of_lines(1)
                                         .into_element()
                                 }
@@ -536,7 +536,7 @@ fn task_circle_row(store: Store, task_id: i64, title: String) -> impl IntoElemen
                 .child(
                     text(label.clone())
                         .text_size(px(13.0))
-                        .text_color(tokens::fg_body())
+                        .text_color(tokens::fg_body)
                         .number_of_lines(1),
                 ),
         )
@@ -579,7 +579,7 @@ pub(super) fn overview(
                                         text("最近小记")
                                             .text_size(px(13.0))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(tokens::fg_body()),
+                                            .text_color(tokens::fg_body),
                                     )
                                     .child(
                                         nsh_base::button()
@@ -592,13 +592,13 @@ pub(super) fn overview(
                                             .py(px(1.0))
                                             .rounded(tokens::radius_row())
                                             .bg(move || theme().background.opacity(0.0))
-                                            .text_color(tokens::fg_muted())
+                                            .text_color(tokens::fg_muted)
                                             .hover(|s| {
-                                                s.bg(tokens::control_bg())
-                                                    .text_color(tokens::fg_primary())
+                                                s.bg(tokens::control_bg)
+                                                    .text_color(tokens::fg_primary)
                                             })
                                             .focus_visible(|s| {
-                                                s.outline(px(2.0)).outline_color(tokens::accent())
+                                                s.outline(px(2.0)).outline_color(tokens::accent)
                                             })
                                             .child(text("查看全部").text_size(px(12.0))),
                                     ),
@@ -638,7 +638,7 @@ pub(super) fn overview(
                                 || {
                                     text("暂无符合条件的任务。")
                                         .text_size(px(13.0))
-                                        .text_color(tokens::fg_muted())
+                                        .text_color(tokens::fg_muted)
                                 },
                             ))
                             .into_element()
@@ -705,8 +705,8 @@ fn capture_option(
                 tokens::fg_muted()
             }
         })
-        .hover(|s| s.bg(tokens::control_hover()))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .hover(|s| s.bg(tokens::control_hover))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(icon(move || glyph, px(14.0)))
@@ -730,7 +730,7 @@ fn capture_box(store: Store, capture: Signal<String>) -> impl IntoElement {
         .rounded(tokens::radius_card())
         .bg(move || theme().card)
         .border_1()
-        .border_color(tokens::border_default())
+        .border_color(tokens::border_default)
         .child(submit_field(
             "速记待办，回车保存",
             &field_ref,
@@ -745,11 +745,11 @@ fn capture_box(store: Store, capture: Signal<String>) -> impl IntoElement {
                 .justify_between()
                 .pt_2()
                 .border_t_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .child(
                     text("未排期 · 无项目")
                         .text_size(px(11.0))
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 )
                 .child(app_button(ButtonKind::Primary, "添加任务", move || {
                     field_ref.commit_composition();
@@ -806,13 +806,13 @@ fn overview_group(
                         text(title)
                             .text_size(px(13.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(tokens::fg_body()),
+                            .text_color(tokens::fg_body),
                     )
                     .child(
                         text(move || format!("{}", items().len()))
                             .text_size(px(11.0))
                             .tabular_nums()
-                            .text_color(tokens::fg_muted()),
+                            .text_color(tokens::fg_muted),
                     )
             },
         ))

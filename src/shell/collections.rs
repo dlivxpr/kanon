@@ -38,7 +38,7 @@ pub(super) fn favorites_view(store: Store) -> impl IntoElement {
                         .test_id("favorites-heading")
                         .text_size(px(28.0))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 )
                 .child(
                     view().flex_row().flex_wrap().gap_2().children(
@@ -100,7 +100,7 @@ fn favorite_row(store: Store, entry: FavoriteEntry) -> impl IntoElement {
         .min_h(px(40.0))
         .py(px(9.0))
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view().flex_1().min_w(px(0.0)).child(
                 button()
@@ -130,7 +130,7 @@ fn favorite_row(store: Store, entry: FavoriteEntry) -> impl IntoElement {
                     .child(
                         text(title.clone())
                             .text_size(px(14.0))
-                            .text_color(tokens::fg_primary())
+                            .text_color(tokens::fg_primary)
                             .number_of_lines(1),
                     ),
             ),
@@ -138,7 +138,7 @@ fn favorite_row(store: Store, entry: FavoriteEntry) -> impl IntoElement {
         .child(
             text(kind.label())
                 .text_size(px(11.0))
-                .text_color(tokens::fg_muted()),
+                .text_color(tokens::fg_muted),
         )
         .child(
             button()
@@ -152,8 +152,8 @@ fn favorite_row(store: Store, entry: FavoriteEntry) -> impl IntoElement {
                 .items_center()
                 .justify_center()
                 .rounded(tokens::radius_row())
-                .text_color(tokens::warning())
-                .hover(|s| s.bg(tokens::control_bg()))
+                .text_color(tokens::warning)
+                .hover(|s| s.bg(tokens::control_bg))
                 .active(|s| s.opacity(0.75))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                 .child(icon(Icon::StarFilled, px(14.0))),
@@ -195,7 +195,7 @@ pub(super) fn tags_view(store: Store, selected: Option<i64>) -> impl IntoElement
                                 .test_id("tags-heading")
                                 .text_size(px(28.0))
                                 .font_weight(FontWeight::BOLD)
-                                .text_color(tokens::fg_primary()),
+                                .text_color(tokens::fg_primary),
                             )
                             .child(when(
                                 move || selected_name.with(Option::is_some),
@@ -417,7 +417,7 @@ fn related_row(
         .min_h(px(40.0))
         .py(px(9.0))
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view().flex_1().min_w(px(0.0)).child(
                 button()
@@ -436,7 +436,7 @@ fn related_row(
                     .child(
                         text(label.clone())
                             .text_size(px(14.0))
-                            .text_color(tokens::fg_primary())
+                            .text_color(tokens::fg_primary)
                             .number_of_lines(1),
                     ),
             ),
@@ -444,7 +444,7 @@ fn related_row(
         .child(
             text(kind_label)
                 .text_size(px(11.0))
-                .text_color(tokens::fg_muted()),
+                .text_color(tokens::fg_muted),
         )
 }
 

@@ -163,14 +163,12 @@ fn insert_surface<S: Styled>(surface: S) -> S {
 pub(crate) fn insert_search(
     field: ElementRef,
     query: Signal<String>,
-    selected: Signal<usize>,
     accept: impl Fn() + 'static,
 ) -> impl IntoElement {
     super::controls::input_field(
         "搜索插入内容",
         move || query.get(),
         move |value| {
-            selected.set(0);
             query.set(value.to_owned());
         },
     )

@@ -187,7 +187,7 @@ pub fn kb_shelf(store: Store) -> impl IntoElement {
                             text("知识库")
                                 .text_size(px(28.0))
                                 .font_weight(FontWeight::BOLD)
-                                .text_color(tokens::fg_primary()),
+                                .text_color(tokens::fg_primary),
                         )
                         .child(
                             view()
@@ -385,7 +385,7 @@ fn book_card(
                             text(title.clone())
                                 .text_size(px(14.0))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens::fg_primary())
+                                .text_color(tokens::fg_primary)
                                 .number_of_lines(1),
                         ),
                 )
@@ -398,7 +398,7 @@ fn book_card(
                             .unwrap_or_else(|| "这本知识库还没有简介".to_owned())
                     })
                     .text_size(px(12.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
                     .number_of_lines(1),
                 )
                 .child(stats_line(store, id))
@@ -420,8 +420,8 @@ fn book_card(
                         tokens::fg_muted()
                     }
                 })
-                .hover(|s| s.bg(tokens::control_bg()))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                .hover(|s| s.bg(tokens::control_bg))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                 .child(icon(
                     move || {
                         if store.knowledge_base(id).is_some_and(|kb| kb.favorited) {
@@ -438,7 +438,7 @@ fn book_card(
                 .popup_style(|s| {
                     s.p_1()
                         .rounded(tokens::radius_card())
-                        .bg(theme().popover)
+                        .bg(move || theme().popover)
                         .shadow_md()
                         .w(px(180.0))
                 })
@@ -452,11 +452,11 @@ fn book_card(
                         .px_3()
                         .py_2()
                         .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover()))
+                        .hover(|s| s.bg(tokens::control_hover))
                         .child(
                             text("编辑信息")
                                 .text_size(px(13.0))
-                                .text_color(tokens::fg_primary()),
+                                .text_color(tokens::fg_primary),
                         ),
                 )
                 .child(
@@ -465,11 +465,11 @@ fn book_card(
                         .px_3()
                         .py_2()
                         .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover()))
+                        .hover(|s| s.bg(tokens::control_hover))
                         .child(
                             text("移入回收站")
                                 .text_size(px(13.0))
-                                .text_color(tokens::danger()),
+                                .text_color(tokens::danger),
                         ),
                 )
                 .into_element(),
@@ -486,17 +486,21 @@ fn book_card(
             .py(if tile { px(10.0) } else { px(6.0) })
             .rounded(tokens::radius_card())
             .border_1()
-            .border_color(if tile {
-                tokens::border_subtle()
-            } else {
-                theme().background.opacity(0.0)
+            .border_color(move || {
+                if tile {
+                    tokens::border_subtle()
+                } else {
+                    theme().background.opacity(0.0)
+                }
             })
-            .bg(if tile {
-                theme().card
-            } else {
-                theme().background.opacity(0.0)
+            .bg(move || {
+                if tile {
+                    theme().card
+                } else {
+                    theme().background.opacity(0.0)
+                }
             })
-            .hover(|s| s.bg(tokens::control_hover()))
+            .hover(|s| s.bg(tokens::control_hover))
             .children(card_children());
         if tile {
             row.w(px(216.0)).flex_none().into_element()
@@ -522,7 +526,7 @@ fn stats_line(store: Store, book_id: i64) -> impl IntoElement {
     })
     .text_size(px(11.0))
     .tabular_nums()
-    .text_color(tokens::fg_muted())
+    .text_color(tokens::fg_muted)
 }
 
 /// The inline edit form of one shelf book: name and description.
@@ -548,7 +552,7 @@ fn book_edit_form(store: Store, id: i64, editing: Signal<Option<i64>>) -> impl I
         .py_3()
         .rounded(tokens::radius_card())
         .border_1()
-        .border_color(tokens::accent())
+        .border_color(tokens::accent)
         .bg(move || theme().card)
         .child(submit_field(
             "名称",
@@ -662,7 +666,7 @@ pub fn book_shell(
                                 nsh_base::button()
                                     .on_press(on_close)
                                     .flex_1()
-                                    .bg(theme().background.opacity(0.35))
+                                    .bg(move || theme().background.opacity(0.35))
                                     .accessibility_label("关闭目录"),
                             )
                             .child(
@@ -764,9 +768,9 @@ pub fn catalog_sidebar(
         .h_full()
         .min_h(px(0.0))
         .flex_col()
-        .bg(tokens::panel_subtle())
+        .bg(tokens::panel_subtle)
         .border_r_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             // The close action folds the inline panel or dismisses the drawer.
             view()
@@ -829,7 +833,7 @@ pub fn catalog_sidebar(
                             .child(
                                 text(label)
                                     .text_size(px(11.0))
-                                    .text_color(tokens::fg_muted()),
+                                    .text_color(tokens::fg_muted),
                             )
                             .child(
                                 view()
@@ -878,7 +882,7 @@ pub fn catalog_sidebar(
                                     .popup_style(|s| {
                                         s.p_1()
                                             .rounded(tokens::radius_card())
-                                            .bg(theme().popover)
+                                            .bg(move || theme().popover)
                                             .shadow_md()
                                             .w(px(200.0))
                                     })
@@ -896,11 +900,11 @@ pub fn catalog_sidebar(
                                             .px_3()
                                             .py_2()
                                             .rounded(tokens::radius_row())
-                                            .hover(|s| s.bg(tokens::control_hover()))
+                                            .hover(|s| s.bg(tokens::control_hover))
                                             .child(
                                                 text("在顶部新建文档")
                                                     .text_size(px(13.0))
-                                                    .text_color(tokens::fg_primary()),
+                                                    .text_color(tokens::fg_primary),
                                             ),
                                     )
                                     .child(
@@ -913,11 +917,11 @@ pub fn catalog_sidebar(
                                             .px_3()
                                             .py_2()
                                             .rounded(tokens::radius_row())
-                                            .hover(|s| s.bg(tokens::control_hover()))
+                                            .hover(|s| s.bg(tokens::control_hover))
                                             .child(
                                                 text("在顶部新建分组")
                                                     .text_size(px(13.0))
-                                                    .text_color(tokens::fg_primary()),
+                                                    .text_color(tokens::fg_primary),
                                             ),
                                     ),
                             )
@@ -950,7 +954,7 @@ pub fn catalog_sidebar(
                                 _ => "目录".to_owned(),
                             })
                             .text_size(px(11.0))
-                            .text_color(tokens::fg_muted())
+                            .text_color(tokens::fg_muted)
                             .flex_1()
                             .min_w(px(0.0)),
                         )
@@ -1054,12 +1058,12 @@ pub fn catalog_sidebar(
                     .gap_1()
                     .p_2()
                     .border_t_1()
-                    .border_color(tokens::border_subtle())
+                    .border_color(tokens::border_subtle)
                     .child(section_heading("最近删除"))
                     .child(
                         text("恢复会带回它的整个子树")
                             .text_size(px(11.0))
-                            .text_color(tokens::fg_muted()),
+                            .text_color(tokens::fg_muted),
                     )
                     .child(each(
                         move || store.trashed_catalog_nodes(book_id),
@@ -1087,7 +1091,7 @@ pub fn catalog_sidebar(
                                 .child(
                                     text(move || node.with(|node| node.title.clone()))
                                         .text_size(px(12.0))
-                                        .text_color(tokens::fg_muted())
+                                        .text_color(tokens::fg_muted)
                                         .number_of_lines(1)
                                         .flex_1(),
                                 )
@@ -1107,13 +1111,13 @@ pub fn catalog_sidebar(
                                             )
                                         })
                                         .focus_visible(|s| {
-                                            s.outline(px(2.0)).outline_color(tokens::accent())
+                                            s.outline(px(2.0)).outline_color(tokens::accent)
                                         })
                                         .px_2()
                                         .py_1()
                                         .rounded(tokens::radius_row())
-                                        .text_color(tokens::info())
-                                        .hover(|s| s.bg(tokens::control_hover()))
+                                        .text_color(tokens::info)
+                                        .hover(|s| s.bg(tokens::control_hover))
                                         .child(text("恢复").text_size(px(12.0))),
                                 )
                         },
@@ -1296,7 +1300,7 @@ fn catalog_node_menu_items(
             .px_3()
             .py_2()
             .rounded(tokens::radius_row())
-            .hover(|s| s.bg(tokens::control_hover()))
+            .hover(|s| s.bg(tokens::control_hover))
             .child(text(label).text_size(px(13.0)).text_color(color()))
             .into_element()
     }
@@ -1304,7 +1308,7 @@ fn catalog_node_menu_items(
         menu_separator()
             .h(px(1.0))
             .my_1()
-            .bg(tokens::border_subtle())
+            .bg(tokens::border_subtle)
             .into_element()
     };
     vec![
@@ -1331,11 +1335,11 @@ fn catalog_node_menu_items(
             .px_3()
             .py_2()
             .rounded(tokens::radius_row())
-            .hover(|s| s.bg(tokens::control_hover()))
+            .hover(|s| s.bg(tokens::control_hover))
             .child(
                 text("重命名")
                     .text_size(px(13.0))
-                    .text_color(tokens::fg_primary()),
+                    .text_color(tokens::fg_primary),
             )
             .into_element(),
         item("上移", tokens::fg_primary, move || {
@@ -1371,7 +1375,7 @@ fn home_row(
             }
         })
         .accessibility_label("首页")
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .h(px(30.0))
         .w_full()
         .flex_row()
@@ -1394,7 +1398,7 @@ fn home_row(
                 tokens::fg_muted()
             }
         })
-        .hover(|s| s.bg(tokens::control_hover()))
+        .hover(|s| s.bg(tokens::control_hover))
         .child(icon(Icon::Home, px(14.0)))
         .child(text("首页").text_size(px(13.0)))
 }
@@ -1405,7 +1409,7 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
         .popup_style(|s| {
             s.p_1()
                 .rounded(tokens::radius_card())
-                .bg(theme().popover)
+                .bg(move || theme().popover)
                 .shadow_md()
                 .max_w(px(260.0))
         })
@@ -1413,7 +1417,7 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
             nsh_base::button()
                 .accessibility_label("切换知识库")
                 .test_id("book-switcher")
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                 .h(px(30.0))
                 .w_full()
                 .flex_row()
@@ -1424,8 +1428,8 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                 .px_2()
                 .rounded(tokens::radius_row())
                 .bg(move || theme().background.opacity(0.0))
-                .text_color(tokens::fg_primary())
-                .hover(|s| s.bg(tokens::control_hover()))
+                .text_color(tokens::fg_primary)
+                .hover(|s| s.bg(tokens::control_hover))
                 .child(
                     text(move || {
                         store
@@ -1467,7 +1471,7 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                     .px_3()
                     .py_2()
                     .rounded(tokens::radius_row())
-                    .hover(|s| s.bg(tokens::control_hover()))
+                    .hover(|s| s.bg(tokens::control_hover))
                     .child(
                         text(move || {
                             format!(
@@ -1477,7 +1481,7 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                             )
                         })
                         .text_size(px(13.0))
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                     )
             },
         ))
@@ -1485,7 +1489,7 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
             menu_separator()
                 .h(px(1.0))
                 .my_1()
-                .bg(tokens::border_subtle()),
+                .bg(tokens::border_subtle),
         )
         .child(
             menu_item()
@@ -1493,7 +1497,7 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                 .px_3()
                 .py_2()
                 .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover()))
+                .hover(|s| s.bg(tokens::control_hover))
                 .child(
                     view()
                         .flex_row()
@@ -1503,7 +1507,7 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                         .child(
                             text("新建知识库")
                                 .text_size(px(13.0))
-                                .text_color(tokens::accent()),
+                                .text_color(tokens::accent),
                         ),
                 ),
         )
@@ -1725,7 +1729,7 @@ fn catalog_row(
             Some(DropZone::Before) | Some(DropZone::After) => tokens::accent(),
             _ => tokens::border_subtle(),
         })
-        .hover(|s| s.bg(tokens::control_hover()))
+        .hover(|s| s.bg(tokens::control_hover))
         .child(view().w(px(26.0)).child(when(
             move || has_children() && !filtering(),
             move || {
@@ -1841,7 +1845,7 @@ fn catalog_row(
                         }
                     })
                     .accessibility_label(move || Some(title().into()))
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                     .flex_1()
                     .min_w(px(0.0))
                     .flex_row()
@@ -1865,7 +1869,7 @@ fn catalog_row(
                         text(title)
                             .text_size(px(13.0))
                             .number_of_lines(1)
-                            .text_color(tokens::fg_primary()),
+                            .text_color(tokens::fg_primary),
                     )
             }),
         )
@@ -1881,13 +1885,13 @@ fn catalog_row(
                         }
                     })
                     .accessibility_label("新建子文档")
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                     .size(px(22.0))
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .text_color(tokens::fg_muted())
-                    .hover(|s| s.bg(tokens::control_hover()).text_color(tokens::accent()))
+                    .text_color(tokens::fg_muted)
+                    .hover(|s| s.bg(tokens::control_hover).text_color(tokens::accent))
                     .child(icon(Icon::Plus, px(12.0)))
             },
         ))
@@ -1899,7 +1903,7 @@ fn catalog_row(
                     .popup_style(|s| {
                         s.p_1()
                             .rounded(tokens::radius_card())
-                            .bg(theme().popover)
+                            .bg(move || theme().popover)
                             .shadow_md()
                             .w(px(180.0))
                     })
@@ -1916,7 +1920,7 @@ fn catalog_row(
         .popup_style(|s| {
             s.p_1()
                 .rounded(tokens::radius_card())
-                .bg(theme().popover)
+                .bg(move || theme().popover)
                 .shadow_md()
                 .w(px(180.0))
         })
@@ -1974,7 +1978,7 @@ pub fn book_home(
     };
     view().flex_1().min_h(px(0.0)).child(
         // The book-page canvas (docs/kanon.html `.book-page`).
-        scroll().flex_1().bg(tokens::panel_subtle()).child(
+        scroll().flex_1().bg(tokens::panel_subtle).child(
             view()
                 .flex_col()
                 .gap_4()
@@ -1990,7 +1994,7 @@ pub fn book_home(
                         .w_full()
                         .rounded(tokens::radius_card())
                         .border_1()
-                        .border_color(tokens::border_subtle())
+                        .border_color(tokens::border_subtle)
                         .bg(move || theme().card)
                         .p_6()
                         .child(
@@ -2016,7 +2020,7 @@ pub fn book_home(
                                             text(title)
                                                 .text_size(px(28.0))
                                                 .font_weight(FontWeight::BOLD)
-                                                .text_color(tokens::fg_primary()),
+                                                .text_color(tokens::fg_primary),
                                         )
                                         .child(
                                             text(move || {
@@ -2025,7 +2029,7 @@ pub fn book_home(
                                             })
                                             .text_size(px(13.0))
                                             .tabular_nums()
-                                            .text_color(tokens::fg_muted()),
+                                            .text_color(tokens::fg_muted),
                                         ),
                                 )
                                 .child(
@@ -2043,9 +2047,9 @@ pub fn book_home(
                                         .gap_1p5()
                                         .rounded_full()
                                         .border_1()
-                                        .border_color(tokens::border_subtle())
+                                        .border_color(tokens::border_subtle)
                                         .focus_visible(|s| {
-                                            s.outline(px(2.0)).outline_color(tokens::accent())
+                                            s.outline(px(2.0)).outline_color(tokens::accent)
                                         })
                                         .text_color(move || {
                                             if store
@@ -2057,7 +2061,7 @@ pub fn book_home(
                                                 tokens::fg_muted()
                                             }
                                         })
-                                        .hover(|s| s.bg(tokens::control_hover()))
+                                        .hover(|s| s.bg(tokens::control_hover))
                                         .child(icon(
                                             move || {
                                                 if store
@@ -2199,7 +2203,7 @@ fn home_catalog(
                 .justify_between()
                 .pb_2()
                 .border_b_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .child(section_heading("目录"))
                 .child(match nav {
                     // The Project sub-view keeps its own selector (the
@@ -2221,7 +2225,7 @@ fn home_catalog(
             move || {
                 text(scope_hint)
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
                     .px_1()
             },
         ))
@@ -2311,7 +2315,7 @@ fn home_catalog_row(
                     }
                 })
                 .accessibility_label(move || Some(title().into()))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                 .flex_row()
                 .items_center()
                 .justify_start()
@@ -2334,7 +2338,7 @@ fn home_catalog_row(
                 .child(
                     text(title)
                         .text_size(px(14.0))
-                        .text_color(tokens::fg_primary())
+                        .text_color(tokens::fg_primary)
                         .min_w(px(0.0))
                         .number_of_lines(1),
                 )
@@ -2344,13 +2348,13 @@ fn home_catalog_row(
                         .min_w(px(12.0))
                         .border_b_1()
                         .border_dotted()
-                        .border_color(tokens::border_default()),
+                        .border_color(tokens::border_default),
                 )
                 .child(
                     text(updated)
                         .text_size(px(11.0))
                         .flex_none()
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 ),
         )
         .child(when(
@@ -2648,7 +2652,7 @@ pub fn trash_view(store: Store) -> impl IntoElement {
                         text("回收站")
                             .text_size(px(28.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(tokens::fg_primary()),
+                            .text_color(tokens::fg_primary),
                     ),
             )
             .empty(
@@ -2757,7 +2761,7 @@ fn trash_row(
                                     .to_owned()
                             })
                             .text_size(px(11.0))
-                            .text_color(tokens::fg_muted())
+                            .text_color(tokens::fg_muted)
                         },
                     ))
             },
@@ -2773,7 +2777,7 @@ fn trash_row(
                     .py_2()
                     .rounded(tokens::radius_row())
                     .border_1()
-                    .border_color(tokens::border_subtle())
+                    .border_color(tokens::border_subtle)
                     .child(when(
                         move || {
                             item.with(|item| {
@@ -2818,7 +2822,7 @@ fn trash_row(
                             })
                         })
                         .text_size(px(14.0))
-                        .text_color(tokens::fg_primary())
+                        .text_color(tokens::fg_primary)
                         .flex_1()
                         .min_w(px(0.0))
                         .number_of_lines(1),

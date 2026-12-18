@@ -402,7 +402,7 @@ fn editing_header(
         .px_4()
         .py_2()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view()
                 .flex_1()
@@ -811,14 +811,14 @@ fn promote_panel(
                 .gap_1()
                 .flex_wrap()
                 .rounded(tokens::radius_card())
-                .bg(tokens::panel_subtle())
+                .bg(tokens::panel_subtle)
                 .border_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .p_2()
                 .child(
                     text("新任务存入")
                         .text_size(tokens::text_px(12.0))
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 )
                 .child(app_button(ButtonKind::Positive, "收件箱", move || {
                     promote_open.set(false);
@@ -997,9 +997,9 @@ fn task_card_picker(
                 .flex_col()
                 .gap_1()
                 .rounded(tokens::radius_card())
-                .bg(tokens::panel_subtle())
+                .bg(tokens::panel_subtle)
                 .border_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .p_2()
                 .child(
                     nsh_base::input()
@@ -1012,7 +1012,7 @@ fn task_card_picker(
                         .px_2()
                         .text_size(tokens::text_px(13.0))
                         .rounded(tokens::radius_row())
-                        .bg(tokens::control_bg())
+                        .bg(tokens::control_bg)
                         .label("搜索任务"),
                 )
                 .child({
@@ -1221,9 +1221,9 @@ fn mention_panel(
                 .gap_1()
                 .flex_wrap()
                 .rounded(tokens::radius_card())
-                .bg(tokens::panel_subtle())
+                .bg(tokens::panel_subtle)
                 .border_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .p_2()
                 .child({
                     let pick = session.clone();

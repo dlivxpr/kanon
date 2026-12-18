@@ -76,7 +76,7 @@ fn stream_header(store: Store, archived: Signal<bool>, focused: bool) -> impl In
                 .test_id("quick-notes-heading")
                 .text_size(px(24.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(tokens::fg_primary()),
+                .text_color(tokens::fg_primary),
         );
     if focused {
         return header.child(app_button(
@@ -100,7 +100,7 @@ fn stream_header(store: Store, archived: Signal<bool>, focused: bool) -> impl In
                 .gap_1()
                 .p_1()
                 .rounded(tokens::radius_row())
-                .bg(tokens::control_bg())
+                .bg(tokens::control_bg)
                 .children(
                     NotesLayout::ALL
                         .into_iter()
@@ -137,13 +137,15 @@ fn layout_button(store: Store, layout: NotesLayout) -> nsh_base::ButtonElement {
         })
         .style_when(active, |s| s.shadow_sm())
         .hover(move |s| {
-            if active() {
-                s
-            } else {
-                s.bg(tokens::control_hover())
-            }
+            s.bg(move || {
+                if active() {
+                    tokens::panel_bg()
+                } else {
+                    tokens::control_hover()
+                }
+            })
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(text(layout.label()).text_size(px(12.0)))
@@ -206,7 +208,7 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
         .rounded(tokens::radius_card())
         .bg(move || theme().card)
         .border_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view()
                 .flex_row()
@@ -217,7 +219,7 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
                     text("写小记")
                         .text_size(px(14.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 ),
         )
         .child(
@@ -234,11 +236,11 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
                 .p_3()
                 .text_size(px(13.0))
                 .rounded(tokens::radius_row())
-                .bg(tokens::control_bg())
+                .bg(tokens::control_bg)
                 .border_1()
                 .border_color(move || theme().background.opacity(0.0))
-                .focus(|s| s.border_color(tokens::accent()))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                .focus(|s| s.border_color(tokens::accent))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                 .transition_colors()
                 .duration(tokens::ms(tokens::MOTION_INSTANT_MS)),
         )
@@ -259,7 +261,7 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
                 .child(
                     text("Ctrl / ⌘ ↵")
                         .text_size(px(11.0))
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 )
                 .child(
                     app_button(ButtonKind::Primary, "发布", publish)
@@ -373,7 +375,7 @@ fn note_card(
         .p_4()
         .rounded(tokens::radius_card())
         .border_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .bg(move || theme().card)
         .child(
             view()
@@ -391,7 +393,7 @@ fn note_card(
                             .child(
                                 text("已置顶")
                                     .text_size(px(11.0))
-                                    .text_color(tokens::accent()),
+                                    .text_color(tokens::accent),
                             )
                     },
                 ))
@@ -399,7 +401,7 @@ fn note_card(
                     text(date)
                         .text_size(px(11.0))
                         .tabular_nums()
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 )
                 .child(view().flex_1())
                 .child((!note.archived).then(|| note_menu(store, id, pinned, converting))),
@@ -432,7 +434,7 @@ fn note_menu(
         .popup_style(|s| {
             s.p_1()
                 .rounded(tokens::radius_card())
-                .bg(theme().popover)
+                .bg(move || theme().popover)
                 .shadow_md()
                 .w(px(180.0))
         })
@@ -446,11 +448,11 @@ fn note_menu(
                 .px_3()
                 .py_2()
                 .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover()))
+                .hover(|s| s.bg(tokens::control_hover))
                 .child(
                     text(if pinned { "取消置顶" } else { "置顶" })
                         .text_size(px(13.0))
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 ),
         )
         .child(
@@ -459,11 +461,11 @@ fn note_menu(
                 .px_3()
                 .py_2()
                 .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover()))
+                .hover(|s| s.bg(tokens::control_hover))
                 .child(
                     text("转为知识库文档")
                         .text_size(px(13.0))
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 ),
         )
         .child(
@@ -476,18 +478,18 @@ fn note_menu(
                 .px_3()
                 .py_2()
                 .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover()))
+                .hover(|s| s.bg(tokens::control_hover))
                 .child(
                     text("提取为任务")
                         .text_size(px(13.0))
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 ),
         )
         .child(
             menu_separator()
                 .h(px(1.0))
                 .my_1()
-                .bg(tokens::border_subtle()),
+                .bg(tokens::border_subtle),
         )
         .child(
             menu_item()
@@ -495,11 +497,11 @@ fn note_menu(
                 .px_3()
                 .py_2()
                 .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover()))
+                .hover(|s| s.bg(tokens::control_hover))
                 .child(
                     text("移入回收站")
                         .text_size(px(13.0))
-                        .text_color(tokens::danger()),
+                        .text_color(tokens::danger),
                 ),
         )
 }
@@ -529,7 +531,7 @@ fn note_line(
         NoteLine::Check { done, label } if archived => {
             text(format!("{} {label}", if done { "☑" } else { "☐" }))
                 .text_size(px(13.0))
-                .text_color(tokens::fg_body())
+                .text_color(tokens::fg_body)
                 .into_element()
         }
         NoteLine::Check { done, label } => view()
@@ -546,7 +548,7 @@ fn note_line(
             .child(
                 text(label)
                     .text_size(px(13.0))
-                    .text_color(tokens::fg_body()),
+                    .text_color(tokens::fg_body),
             )
             .into_element(),
         NoteLine::Heading(segments) => segment_row(segments, true).into_element(),
@@ -561,14 +563,14 @@ fn segment_row(segments: Vec<NoteSegment>, heading: bool) -> View {
             .map(|segment| {
                 let mut part = text(segment.text)
                     .text_size(px(if heading { 14.0 } else { 13.0 }))
-                    .text_color(tokens::fg_body());
+                    .text_color(tokens::fg_body);
                 if heading || segment.bold {
                     part = part
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::fg_primary());
+                        .text_color(tokens::fg_primary);
                 }
                 if segment.code {
-                    part = part.bg(tokens::control_bg()).rounded(px(4.0)).px_1();
+                    part = part.bg(tokens::control_bg).rounded(px(4.0)).px_1();
                 }
                 part.into_element()
             })
@@ -607,7 +609,7 @@ fn convert_dialog(store: Store, converting: Signal<Option<i64>>) -> impl IntoEle
                             text("选择目标知识库")
                                 .text_size(px(14.0))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens::fg_primary()),
+                                .text_color(tokens::fg_primary),
                         )
                         .child(if books.is_empty() {
                             empty_state("还没有知识库", "先在「知识库」标签页创建一本。")
@@ -642,16 +644,16 @@ fn convert_dialog(store: Store, converting: Signal<Option<i64>>) -> impl IntoEle
                                                 .rounded(tokens::radius_row())
                                                 .justify_start()
                                                 .bg(move || theme().background.opacity(0.0))
-                                                .hover(|s| s.bg(tokens::control_hover()))
+                                                .hover(|s| s.bg(tokens::control_hover))
                                                 .focus_visible(|s| {
                                                     s.outline(px(2.0))
-                                                        .outline_color(tokens::accent())
+                                                        .outline_color(tokens::accent)
                                                 })
                                                 .child(icon(|| Icon::Book, px(15.0)))
                                                 .child(
                                                     text(book.name)
                                                         .text_size(px(13.0))
-                                                        .text_color(tokens::fg_primary()),
+                                                        .text_color(tokens::fg_primary),
                                                 )
                                                 .into_element()
                                         })
@@ -689,11 +691,11 @@ pub(super) fn quick_capture_box(store: Store) -> impl IntoElement {
                 .p_3()
                 .text_size(px(13.0))
                 .rounded(tokens::radius_row())
-                .bg(tokens::control_bg())
+                .bg(tokens::control_bg)
                 .border_1()
                 .border_color(move || theme().background.opacity(0.0))
-                .focus(|s| s.border_color(tokens::accent()))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent())),
+                .focus(|s| s.border_color(tokens::accent))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent)),
         )
         .child(
             view()
@@ -703,7 +705,7 @@ pub(super) fn quick_capture_box(store: Store) -> impl IntoElement {
                 .child(
                     text("保存到小记")
                         .text_size(px(11.0))
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 )
                 .child(
                     app_button(ButtonKind::Primary, "保存小记", move || {
@@ -759,21 +761,21 @@ pub(super) fn recent_notes(store: Store, limit: u32) -> impl IntoElement {
                             .min_w(px(0.0))
                             .rounded(tokens::radius_row())
                             .border_1()
-                            .border_color(tokens::border_subtle())
+                            .border_color(tokens::border_subtle)
                             .bg(move || theme().card)
-                            .hover(|s| s.bg(tokens::control_hover()))
-                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                            .hover(|s| s.bg(tokens::control_hover))
+                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                             .child(
                                 text(preview)
                                     .text_size(px(12.0))
-                                    .text_color(tokens::fg_body())
+                                    .text_color(tokens::fg_body)
                                     .text_overflow(EllipsizeMode::Tail),
                             )
                             .child(
                                 text(meta)
                                     .text_size(px(11.0))
                                     .tabular_nums()
-                                    .text_color(tokens::fg_muted()),
+                                    .text_color(tokens::fg_muted),
                             )
                             .into_element()
                     })

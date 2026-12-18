@@ -6,6 +6,7 @@ use nsh_base::rich_editor::{
     model::Fragment,
     view::EditorSession,
 };
+use nsh_core::element::{LinkedSignal, linked_signal};
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
@@ -112,7 +113,10 @@ pub(super) fn toolbar_panel(
 ) -> impl IntoElement {
     let open = signal(false);
     let query = signal(String::new());
-    let selected = signal(0_usize);
+    let selected = linked_signal(move || {
+        open.get();
+        query.with(|_| 0_usize)
+    });
     let focus = element_ref();
     let matches = computed(move || {
         let query = query.with(|q| q.trim().to_ascii_lowercase());
@@ -155,11 +159,10 @@ pub(super) fn toolbar_panel(
             };
             if *next {
                 query.set(String::new());
-                selected.set(0);
             }
             open.set(*next);
         })
-        .child(ui::insert_search(focus, query, selected, move || {
+        .child(ui::insert_search(focus, query, move || {
             if let Some(block) = matches.with(|rows| rows.get(selected.get_untracked()).copied()) {
                 apply.with(|run| run(block));
             }
@@ -202,7 +205,7 @@ enum Choice {
     Task(i64, String),
 }
 
-fn step(selected: Signal<usize>, len: usize, forward: bool) {
+fn step(selected: LinkedSignal<usize>, len: usize, forward: bool) {
     if len > 0 {
         let index = selected.get_untracked().min(len - 1);
         selected.set(if forward {
@@ -258,7 +261,7 @@ pub(super) fn caret_menu(
         });
         rows
     });
-    let selected = signal(0_usize);
+    let selected = linked_signal(move || query.with(|_| 0_usize));
     let show = computed(move || focused.get() && !composing.get() && !matches.with(Vec::is_empty));
     let choose = {
         let session = session.clone();
@@ -274,10 +277,6 @@ pub(super) fn caret_menu(
     let choose = stored(choose);
     let last_key = stored(0_u64);
     let set_open = session.clone();
-    effect(move || {
-        query.get();
-        selected.set(0);
-    });
     effect(move || {
         let showing = show.get();
         let Some(event) = suggestion.get() else {

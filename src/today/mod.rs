@@ -61,7 +61,7 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                     text(move || day.get().long_label())
                         .text_size(px(12.0))
                         .tabular_nums()
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 )
                 .child(
                     text(move || {
@@ -76,7 +76,7 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                     .text_size(px(28.0))
                     .tabular_nums()
                     .font_weight(FontWeight::BOLD)
-                    .text_color(tokens::fg_primary()),
+                    .text_color(tokens::fg_primary),
                 ),
         )
         .child(
@@ -112,10 +112,10 @@ fn date_nav(
         .justify_center()
         .rounded(move || theme().radius)
         .bg(move || theme().background.opacity(0.0))
-        .text_color(tokens::fg_body())
-        .hover(|s| s.bg(tokens::control_bg()))
+        .text_color(tokens::fg_body)
+        .hover(|s| s.bg(tokens::control_bg))
         .active(|s| s.opacity(0.7))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(icon(glyph, px(16.0)))
@@ -162,13 +162,15 @@ fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElemen
             }
         })
         .hover(move |s| {
-            if is_selected() {
-                s
-            } else {
-                s.bg(tokens::control_bg())
-            }
+            s.bg(move || {
+                if is_selected() {
+                    tokens::accent()
+                } else {
+                    tokens::control_bg()
+                }
+            })
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(
@@ -373,12 +375,12 @@ fn stat(label: &'static str, value: impl Fn() -> usize + 'static) -> impl IntoEl
                 .text_size(px(16.0))
                 .tabular_nums()
                 .font_weight(FontWeight::BOLD)
-                .text_color(tokens::fg_primary()),
+                .text_color(tokens::fg_primary),
         )
         .child(
             text(label)
                 .text_size(px(12.0))
-                .text_color(tokens::fg_muted()),
+                .text_color(tokens::fg_muted),
         )
 }
 

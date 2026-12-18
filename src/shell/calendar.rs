@@ -115,7 +115,7 @@ pub(super) fn calendar_view(store: Store) -> impl IntoElement {
                     text("日历")
                         .text_size(px(28.0))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 )
                 .child(range_switch(range)),
         )
@@ -184,8 +184,8 @@ fn range_switch(range: Signal<Range>) -> impl IntoElement {
                         tokens::fg_body()
                     }
                 })
-                .hover(|s| s.bg(tokens::control_bg()))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                .hover(|s| s.bg(tokens::control_bg))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                 .child(text(option.label()).text_size(px(12.0)))
                 .into_element()
         }))
@@ -219,7 +219,7 @@ fn period_bar(
             })
             .text_size(px(15.0))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(tokens::fg_primary()),
+            .text_color(tokens::fg_primary),
         )
         .child(
             view()
@@ -315,7 +315,7 @@ fn day_cell(
         .min_h(px(76.0))
         .rounded(tokens::radius_row())
         .border_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .bg(move || {
             if is_selected() {
                 tokens::accent_soft()
@@ -395,7 +395,7 @@ fn date_number(
             })
         })
         .active(move |s| s.opacity(0.8))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(text(date.day.to_string()).text_size(px(12.0)).tabular_nums())
@@ -431,14 +431,16 @@ fn task_event(store: Store, aggregate: TaskAggregate, due_flag: bool) -> impl In
             }
         })
         .hover(move |s| {
-            s.bg(if due_flag {
-                tokens::warning_soft()
-            } else {
-                tokens::control_hover()
+            s.bg(move || {
+                if due_flag {
+                    tokens::warning_soft()
+                } else {
+                    tokens::control_hover()
+                }
             })
         })
         .active(move |s| s.opacity(0.8).scale(0.98))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .transition_transform()
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
@@ -447,7 +449,7 @@ fn task_event(store: Store, aggregate: TaskAggregate, due_flag: bool) -> impl In
             move || {
                 text("截止 ")
                     .text_size(px(10.0))
-                    .text_color(tokens::warning())
+                    .text_color(tokens::warning)
                     .into_element()
             },
         ))
@@ -472,7 +474,7 @@ fn task_event(store: Store, aggregate: TaskAggregate, due_flag: bool) -> impl In
                 text(time.map(|time| store.format_time(time)).unwrap_or_default())
                     .text_size(px(10.0))
                     .tabular_nums()
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
                     .into_element()
             },
         ))
@@ -492,10 +494,10 @@ fn milestone_event(store: Store, project: Project, milestone: Milestone) -> impl
         .px_1()
         .py(px(2.0))
         .rounded(px(4.0))
-        .bg(tokens::info_soft())
-        .hover(|s| s.bg(tokens::control_hover()))
+        .bg(tokens::info_soft)
+        .hover(|s| s.bg(tokens::control_hover))
         .active(|s| s.opacity(0.8).scale(0.98))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .transition_transform()
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
@@ -506,7 +508,7 @@ fn milestone_event(store: Store, project: Project, milestone: Milestone) -> impl
                 .flex_1()
                 .min_w(px(0.0))
                 .number_of_lines(1)
-                .text_color(tokens::fg_body()),
+                .text_color(tokens::fg_body),
         )
 }
 
@@ -579,7 +581,7 @@ pub(super) fn mini_calendar(store: Store) -> impl IntoElement {
                     })
                     .text_size(px(13.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tokens::fg_primary()),
+                    .text_color(tokens::fg_primary),
                 )
                 .child(
                     view()
@@ -645,9 +647,9 @@ fn mini_day(store: Store, plan: &Plan, date: LocalDate, month_of: (i32, u8)) -> 
                 theme().background.opacity(0.0)
             }
         })
-        .hover(|s| s.bg(tokens::control_bg()))
+        .hover(|s| s.bg(tokens::control_bg))
         .active(|s| s.opacity(0.8))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(

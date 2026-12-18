@@ -97,7 +97,7 @@ fn header(
             text("待办")
                 .text_size(px(28.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(tokens::fg_primary()),
+                .text_color(tokens::fg_primary),
         )
         .child(
             text(move || match data.with(|(_, _, active)| *active) {
@@ -106,7 +106,7 @@ fn header(
             })
             .text_size(px(13.0))
             .tabular_nums()
-            .text_color(tokens::fg_muted()),
+            .text_color(tokens::fg_muted),
         )
         .child(view().flex_1())
         .child(app_button(ButtonKind::Primary, "新建任务", create_task))
@@ -124,7 +124,7 @@ fn filter_bar(
         .flex_col()
         .gap_2()
         .rounded(tokens::radius_card())
-        .bg(tokens::panel_subtle())
+        .bg(tokens::panel_subtle)
         .p_3()
         .child(dynamic(move || {
             let current = filter.get();
@@ -298,8 +298,8 @@ fn chip_row_owned<S: Copy + 'static>(
                                 tokens::fg_body()
                             }
                         })
-                        .hover(|s| s.bg(tokens::control_bg()))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                        .hover(|s| s.bg(tokens::control_bg))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                         .child(text(name).text_size(px(12.0)))
                         .into_element()
                 })),
@@ -348,13 +348,13 @@ fn group_section(
                             text(title)
                                 .text_size(px(18.0))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens::fg_primary()),
+                                .text_color(tokens::fg_primary),
                         )
                         .child(
                             text(move || format!("{}", items().len()))
                                 .text_size(px(12.0))
                                 .tabular_nums()
-                                .text_color(tokens::fg_muted()),
+                                .text_color(tokens::fg_muted),
                         ),
                 )
                 .child(each(

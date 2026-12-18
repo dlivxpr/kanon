@@ -110,7 +110,7 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
         .pt_4()
         .pb_3()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view()
                 .flex_row()
@@ -139,7 +139,7 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
                             })
                             .text_size(px(22.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(tokens::fg_primary()),
+                            .text_color(tokens::fg_primary),
                         )
                         .child(
                             text(move || {
@@ -150,7 +150,7 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
                                     .unwrap_or_else(|| "这个项目还没有简介。".to_owned())
                             })
                             .text_size(px(12.0))
-                            .text_color(tokens::fg_muted())
+                            .text_color(tokens::fg_muted)
                             .number_of_lines(2),
                         ),
                 )
@@ -188,14 +188,14 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
                         .flex_row()
                         .overflow_hidden()
                         .rounded_full()
-                        .bg(tokens::control_bg())
+                        .bg(tokens::control_bg)
                         .child(when(
                             move || done > 0,
                             move || {
                                 view()
                                     .h_full()
                                     .rounded_full()
-                                    .bg(tokens::positive())
+                                    .bg(tokens::positive)
                                     .flex_grow(done as f32)
                             },
                         ))
@@ -213,7 +213,7 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
                     })
                     .text_size(px(12.0))
                     .tabular_nums()
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
                 )
                 .child(scope_chip(store, project_id)),
         )
@@ -272,7 +272,7 @@ fn project_menu(store: Store, project_id: i64) -> impl IntoElement {
         .popup_style(|s| {
             s.p_1()
                 .rounded(tokens::radius_card())
-                .bg(theme().popover)
+                .bg(move || theme().popover)
                 .shadow_md()
                 .w(px(180.0))
         })
@@ -283,18 +283,18 @@ fn project_menu(store: Store, project_id: i64) -> impl IntoElement {
                 .px_3()
                 .py_2()
                 .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover()))
+                .hover(|s| s.bg(tokens::control_hover))
                 .child(
                     text("编辑与关联")
                         .text_size(px(13.0))
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 ),
         )
         .child(
             menu_separator()
                 .h(px(1.0))
                 .my_1()
-                .bg(tokens::border_subtle()),
+                .bg(tokens::border_subtle),
         )
         .child(
             menu_item()
@@ -302,11 +302,11 @@ fn project_menu(store: Store, project_id: i64) -> impl IntoElement {
                 .px_3()
                 .py_2()
                 .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover()))
+                .hover(|s| s.bg(tokens::control_hover))
                 .child(
                     text("移入回收站")
                         .text_size(px(13.0))
-                        .text_color(tokens::danger()),
+                        .text_color(tokens::danger),
                 ),
         )
 }
@@ -323,7 +323,7 @@ fn sub_view_switch(
         .px_5()
         .py_2()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .children(
             [
                 ProjectSection::Overview,
@@ -340,7 +340,7 @@ fn sub_view_switch(
                         nsh_base::button()
                             .on_press(move || store.set_project_section(candidate))
                             .accessibility_label(candidate.label())
-                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                             .h(px(32.0))
                             .px_3()
                             .items_center()
@@ -360,7 +360,7 @@ fn sub_view_switch(
                                     tokens::fg_muted()
                                 }
                             })
-                            .hover(|s| s.bg(tokens::control_hover()))
+                            .hover(|s| s.bg(tokens::control_hover))
                             .child(dynamic(move || {
                                 if active() {
                                     text(candidate.label())
@@ -411,19 +411,19 @@ fn metric(
 ) -> impl IntoElement {
     let mut stat = view().flex_col().gap_1().pr(px(20.0));
     if !last {
-        stat = stat.border_r_1().border_color(tokens::border_subtle());
+        stat = stat.border_r_1().border_color(tokens::border_subtle);
     }
     stat.child(
         text(move || format!("{}", value()))
             .text_size(px(23.0))
             .tabular_nums()
             .font_weight(FontWeight::BOLD)
-            .text_color(tokens::fg_primary()),
+            .text_color(tokens::fg_primary),
     )
     .child(
         text(label)
             .text_size(px(11.0))
-            .text_color(tokens::fg_muted()),
+            .text_color(tokens::fg_muted),
     )
 }
 
@@ -480,7 +480,7 @@ fn milestones(store: Store, project_id: i64) -> impl IntoElement {
                 .child(
                     text(move || list.with(Vec::len).to_string())
                         .text_size(px(11.0))
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 ),
         )
         .child(when(
@@ -525,7 +525,7 @@ fn milestone_row(
         .gap_1()
         .py_2()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view()
                 .flex_row()
@@ -539,9 +539,9 @@ fn milestone_row(
                         .items_center()
                         .justify_center()
                         .rounded(tokens::radius_row())
-                        .text_color(tokens::fg_muted())
-                        .hover(|s| s.bg(tokens::control_hover()))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                        .text_color(tokens::fg_muted)
+                        .hover(|s| s.bg(tokens::control_hover))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                         .child(icon(
                             move || if open.get() { Icon::Down } else { Icon::Right },
                             px(12.0),
@@ -558,7 +558,7 @@ fn milestone_row(
                             text(move || milestone.with(|milestone| milestone.title.clone()))
                                 .text_size(px(14.0))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens::fg_primary())
+                                .text_color(tokens::fg_primary)
                                 .number_of_lines(1),
                         ),
                 )
@@ -571,7 +571,7 @@ fn milestone_row(
                     })
                     .text_size(px(11.0))
                     .tabular_nums()
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
                 )
                 .child(dynamic(move || {
                     let (done, total) = progress();
@@ -581,14 +581,14 @@ fn milestone_row(
                         .flex_row()
                         .overflow_hidden()
                         .rounded_full()
-                        .bg(tokens::control_bg())
+                        .bg(tokens::control_bg)
                         .child(when(
                             move || done > 0,
                             move || {
                                 view()
                                     .h_full()
                                     .rounded_full()
-                                    .bg(tokens::positive())
+                                    .bg(tokens::positive)
                                     .flex_grow(done as f32)
                             },
                         ))
@@ -604,7 +604,7 @@ fn milestone_row(
                     })
                     .text_size(px(11.0))
                     .tabular_nums()
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
                 )
                 .child(
                     app_button(ButtonKind::Ghost, "编辑日期", move || editing.set(true))
@@ -620,9 +620,9 @@ fn milestone_row(
                         .items_center()
                         .justify_center()
                         .rounded_full()
-                        .text_color(tokens::fg_muted())
-                        .hover(|s| s.bg(tokens::control_hover()).text_color(tokens::danger()))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                        .text_color(tokens::fg_muted)
+                        .hover(|s| s.bg(tokens::control_hover).text_color(tokens::danger))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                         .child(icon(Icon::Close, px(12.0))),
                 ),
         )
@@ -634,7 +634,7 @@ fn milestone_row(
             move || {
                 text("在任务详情中为任务选择此里程碑。")
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
             },
         ))
         .child(when(
@@ -908,7 +908,7 @@ fn project_task_group<T: Into<SharedString> + 'static>(
                         .child(
                             text(move || items.with(|rows| rows.len().to_string()))
                                 .text_size(px(11.0))
-                                .text_color(tokens::fg_muted()),
+                                .text_color(tokens::fg_muted),
                         ),
                 )
                 .child(each(
@@ -1066,13 +1066,13 @@ fn lane_column(
                     text(title)
                         .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 )
                 .child(
                     text(move || format!("{}", items().len()))
                         .text_size(px(11.0))
                         .tabular_nums()
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 ),
         )
         .child(
@@ -1082,7 +1082,7 @@ fn lane_column(
                 .min_h(px(240.0))
                 .p_2()
                 .rounded(tokens::radius_card())
-                .bg(tokens::panel_subtle())
+                .bg(tokens::panel_subtle)
                 .element_ref(&lane_ref)
                 .test_id(&format!("kanban-{}", status.as_str()))
                 .child(when(
@@ -1090,7 +1090,7 @@ fn lane_column(
                     move || {
                         text("暂无任务")
                             .text_size(px(12.0))
-                            .text_color(tokens::fg_muted())
+                            .text_color(tokens::fg_muted)
                             .p_2()
                     },
                 ))
@@ -1136,7 +1136,7 @@ fn board_card(
         .p_2()
         .rounded(tokens::radius_row())
         .border_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .bg(move || theme().card)
         .bind_translate_x(&drag_x)
         .bind_translate_y(&drag_y)
@@ -1180,7 +1180,7 @@ fn board_card(
                         .child(
                             text(title.clone())
                                 .text_size(px(13.0))
-                                .text_color(tokens::fg_primary())
+                                .text_color(tokens::fg_primary)
                                 .number_of_lines(2),
                         ),
                 )
@@ -1211,7 +1211,7 @@ fn board_card(
                     || {
                         text("高优先级")
                             .text_size(px(11.0))
-                            .text_color(tokens::warning())
+                            .text_color(tokens::warning)
                     },
                 ))
                 .child(when(
@@ -1220,7 +1220,7 @@ fn board_card(
                         text(format!("{}/{}", done_subs, total_subs))
                             .text_size(px(11.0))
                             .tabular_nums()
-                            .text_color(tokens::fg_muted())
+                            .text_color(tokens::fg_muted)
                     },
                 ))
                 .child(dynamic(move || {
@@ -1258,7 +1258,7 @@ fn card_move_menu(
         .popup_style(|s| {
             s.p_1()
                 .rounded(tokens::radius_card())
-                .bg(theme().popover)
+                .bg(move || theme().popover)
                 .shadow_md()
                 .w(px(160.0))
         })
@@ -1275,11 +1275,11 @@ fn card_move_menu(
                         .px_3()
                         .py_2()
                         .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover()))
+                        .hover(|s| s.bg(tokens::control_hover))
                         .child(
                             text(format!("移到{}", status.label()))
                                 .text_size(px(13.0))
-                                .text_color(tokens::fg_primary()),
+                                .text_color(tokens::fg_primary),
                         )
                 })
                 .collect::<Vec<_>>(),
@@ -1337,12 +1337,12 @@ fn unbound_documents(store: Store, project_id: i64) -> impl IntoElement {
                 text("还没有关联知识库")
                     .text_size(px(18.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tokens::fg_primary()),
+                    .text_color(tokens::fg_primary),
             )
             .child(
                 text("项目本身不存放文档：把项目关联到一本知识库或其中一个目录分组，这里就会出现项目的文档树。")
                     .text_size(px(12.0))
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
             )
             .child(
                 view()
@@ -1364,7 +1364,7 @@ fn unbound_documents(store: Store, project_id: i64) -> impl IntoElement {
             .child(
                 text(move || format!("将创建与项目同名的知识库「{}」", name()))
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
             ),
     )
 }
@@ -1383,7 +1383,7 @@ fn trashed_link_notice(store: Store, project_id: i64) -> impl IntoElement {
             .py_4()
             .rounded(tokens::radius_card())
             .border_1()
-            .border_color(tokens::warning())
+            .border_color(tokens::warning)
             .bg(move || theme().card)
             .child(icon(Icon::Warning, px(28.0)).text_color(tokens::warning))
             .child(
@@ -1399,12 +1399,12 @@ fn trashed_link_notice(store: Store, project_id: i64) -> impl IntoElement {
                 })
                 .text_size(px(16.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens::fg_primary()),
+                .text_color(tokens::fg_primary),
             )
             .child(
                 text("项目仍保持绑定。恢复关联位置后可继续新建文档，也可以改绑到其他知识库或目录分组。")
                     .text_size(px(12.0))
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
             )
             .child(
                 view()
@@ -1541,7 +1541,7 @@ fn linked_documents(store: Store, tab_id: u64, project_id: i64) -> impl IntoElem
                                 nsh_base::button()
                                     .on_press(on_close)
                                     .flex_1()
-                                    .bg(theme().background.opacity(0.35))
+                                    .bg(move || theme().background.opacity(0.35))
                                     .accessibility_label("关闭目录"),
                             )
                             .child(each(
@@ -1674,7 +1674,7 @@ pub fn project_editor_view(store: Store, editing: Option<i64>) -> impl IntoEleme
                     text(title)
                         .text_size(px(22.0))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 )
                 .child(
                     view()
@@ -1881,7 +1881,7 @@ fn binding_section(
                                 tokens::fg_body()
                             }
                         })
-                        .hover(|s| s.bg(tokens::control_hover()))
+                        .hover(|s| s.bg(tokens::control_hover))
                         .child(text(*label).text_size(px(12.0)))
                 })
                 .collect::<Vec<_>>(),
@@ -1900,7 +1900,7 @@ fn binding_section(
             move || {
                 text("创建项目时同时新建一本同名知识库，项目的文档默认落在它的目录顶部。")
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
             },
         ))
 }
@@ -1924,7 +1924,7 @@ fn book_picker(
             .popup_style(|s| {
                 s.p_1()
                     .rounded(tokens::radius_card())
-                    .bg(theme().popover)
+                    .bg(move || theme().popover)
                     .shadow_md()
                     .w(px(240.0))
             })
@@ -1938,10 +1938,10 @@ fn book_picker(
                     .px_3()
                     .rounded(tokens::radius_row())
                     .border_1()
-                    .border_color(tokens::border_subtle())
+                    .border_color(tokens::border_subtle)
                     .bg(move || theme().background.opacity(0.0))
-                    .text_color(tokens::fg_primary())
-                    .hover(|s| s.bg(tokens::control_hover()))
+                    .text_color(tokens::fg_primary)
+                    .hover(|s| s.bg(tokens::control_hover))
                     .child(text(label).text_size(px(13.0)).flex_1())
                     .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
             )
@@ -1961,11 +1961,11 @@ fn book_picker(
                         .px_3()
                         .py_2()
                         .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover()))
+                        .hover(|s| s.bg(tokens::control_hover))
                         .child(
                             text(move || kb.with(|kb| kb.name.clone()))
                                 .text_size(px(13.0))
-                                .text_color(tokens::fg_primary()),
+                                .text_color(tokens::fg_primary),
                         )
                 },
             )),
@@ -2005,7 +2005,7 @@ fn node_picker(
             .popup_style(|s| {
                 s.p_1()
                     .rounded(tokens::radius_card())
-                    .bg(theme().popover)
+                    .bg(move || theme().popover)
                     .shadow_md()
                     .w(px(240.0))
             })
@@ -2019,10 +2019,10 @@ fn node_picker(
                     .px_3()
                     .rounded(tokens::radius_row())
                     .border_1()
-                    .border_color(tokens::border_subtle())
+                    .border_color(tokens::border_subtle)
                     .bg(move || theme().background.opacity(0.0))
-                    .text_color(tokens::fg_primary())
-                    .hover(|s| s.bg(tokens::control_hover()))
+                    .text_color(tokens::fg_primary)
+                    .hover(|s| s.bg(tokens::control_hover))
                     .child(text(label).text_size(px(13.0)).flex_1())
                     .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
             )
@@ -2031,7 +2031,7 @@ fn node_picker(
                 move || {
                     text("这本知识库还没有目录分组")
                         .text_size(px(12.0))
-                        .text_color(tokens::fg_muted())
+                        .text_color(tokens::fg_muted)
                         .px_3()
                         .py_2()
                 },
@@ -2049,7 +2049,7 @@ fn node_picker(
                         .px_3()
                         .py_2()
                         .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover()))
+                        .hover(|s| s.bg(tokens::control_hover))
                         .child(
                             view()
                                 .flex_row()
@@ -2058,7 +2058,7 @@ fn node_picker(
                                 .child(
                                     text(move || entry.with(|entry| entry.node.title.clone()))
                                         .text_size(px(13.0))
-                                        .text_color(tokens::fg_primary()),
+                                        .text_color(tokens::fg_primary),
                                 ),
                         )
                 },

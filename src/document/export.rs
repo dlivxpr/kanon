@@ -33,7 +33,7 @@ pub(super) fn document_overflow_menu(
         .popup_style(|s| {
             s.p_1()
                 .rounded(tokens::radius_card())
-                .bg(theme().popover)
+                .bg(move || theme().popover)
                 .shadow_md()
                 .w(px(180.0))
         })
