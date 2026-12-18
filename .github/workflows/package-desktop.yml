@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 env:
-  NSH_VERSION: v0.10.0
+  NSH_VERSION: v0.10.1
 
 jobs:
   macos:
@@ -25,7 +25,7 @@ jobs:
         run: |
           archive=nsh-macos-arm64.tar.gz
           curl -fsSL "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/$archive" -o "$RUNNER_TEMP/$archive"
-          (cd "$RUNNER_TEMP" && echo "023f7b2d5c6fa2cc8d4bfe7e65810424234bdd0b3eb4f2f7d0f4dfec96026301  $archive" | shasum -a 256 -c -)
+          (cd "$RUNNER_TEMP" && echo "cc5d47a2b914517ccf87d1077562daf8c4f1849ae2bd5a885290642f1aa50678  $archive" | shasum -a 256 -c -)
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
       - name: Build and verify the universal disk image
@@ -68,7 +68,7 @@ jobs:
           $archive = 'nsh-windows-x86_64.zip'
           $zip = Join-Path $env:RUNNER_TEMP $archive
           Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/$archive" -OutFile $zip
-          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne '2afa06c3d2514c062a7b02d7acec1a3ff6bdd8a3187b9dc40cc804e23681c8d2') {
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne '85f8fd4be215834b92863a0fe882bab6fd4a35873017730331e6d3f253d0b896') {
             throw 'Unexpected NSH archive checksum'
           }
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
