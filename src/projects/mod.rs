@@ -484,7 +484,6 @@ fn milestones(store: Store, project_id: i64) -> impl IntoElement {
                     };
                     milestone_row_reactive(
                         store,
-                        project_id,
                         milestone_id,
                         list_items,
                         tasks,
@@ -509,7 +508,6 @@ fn milestones(store: Store, project_id: i64) -> impl IntoElement {
 
 fn milestone_row_reactive(
     store: Store,
-    _project_id: i64,
     milestone_id: impl Fn() -> Option<i64> + Copy + 'static,
     list_items: Memo<Vec<Milestone>>,
     tasks: Memo<Vec<TaskAggregate>>,
@@ -1194,10 +1192,7 @@ fn board(store: Store, project_id: i64) -> impl IntoElement {
     let doing_items = lane_memo(TaskStatus::Doing);
     let done_items = lane_memo(TaskStatus::Done);
     let cancel_items = lane_memo(TaskStatus::Cancelled);
-    let drag = BoardDrag {
-        active: signal(None),
-        over: signal(None),
-    };
+    let drag = BoardDrag::new();
     view()
         .flex_1()
         .min_w(px(0.0))
@@ -1208,21 +1203,16 @@ fn board(store: Store, project_id: i64) -> impl IntoElement {
         .p_5()
         .can_drop(|value: &DragValue| value.downcast_ref::<BoardCardDrag>().is_some())
         .on_drag_enter(move |event: &DragEvent| {
-            
             if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>() {
-                drag.active.set(Some(dragged.task_id));
+                drag.enter(dragged.task_id);
             }
             drag.over.set(None);
         })
         .on_drag_leave(move |_: &DragEvent| {
-            
-            drag.active.set(None);
-            drag.over.set(None);
+            drag.schedule_leave_clear();
         })
         .on_drop(move |_: &DragEvent| {
-            
-            drag.active.set(None);
-            drag.over.set(None);
+            drag.clear();
         })
         .child(lane_column(store, "待办", TaskStatus::Todo, todo_items, drag))
         .child(lane_column(store, "进行中", TaskStatus::Doing, doing_items, drag))
@@ -1244,6 +1234,41 @@ struct BoardCardDrag {
 struct BoardDrag {
     active: Signal<Option<i64>>,
     over: Signal<Option<TaskStatus>>,
+    seq: Signal<u64>,
+    owner: Owner,
+}
+
+impl BoardDrag {
+    fn new() -> Self {
+        Self {
+            active: signal(None),
+            over: signal(None),
+            seq: signal(0),
+            owner: Owner::current(),
+        }
+    }
+
+    fn enter(self, dragged: i64) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(Some(dragged));
+    }
+
+    fn schedule_leave_clear(self) {
+        let seq = self.seq.get_untracked();
+        self.owner.run(|| {
+            spawn(async move {
+                if self.seq.get_untracked() == seq {
+                    self.active.set(None);
+                }
+            });
+        });
+    }
+
+    fn clear(self) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(None);
+        self.over.set(None);
+    }
 }
 
 fn lane_column(
@@ -1313,21 +1338,21 @@ fn lane_column(
                 })
                 .on_drag_enter(move |event: &DragEvent| {
                     if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>() {
-                        drag.active.set(Some(dragged.task_id));
+                        drag.enter(dragged.task_id);
                     }
                     drag.over.set(Some(status));
                 })
                 .on_drag_over(move |event: &DragEvent| {
                     if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>() {
-                        drag.active.set(Some(dragged.task_id));
+                        drag.enter(dragged.task_id);
                     }
                     drag.over.set(Some(status));
                 })
                 .on_drag_leave(move |_: &DragEvent| {
-                    drag.active.set(None);
                     if drag.over.get_untracked() == Some(status) {
                         drag.over.set(None);
                     }
+                    drag.schedule_leave_clear();
                 })
                 .on_drop(move |event: &DragEvent| {
                     if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>()
@@ -1335,8 +1360,7 @@ fn lane_column(
                     {
                         store.set_task_status(dragged.task_id, status);
                     }
-                    drag.active.set(None);
-                    drag.over.set(None);
+                    drag.clear();
                 })
                 .child(
                     list(

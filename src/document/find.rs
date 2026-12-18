@@ -122,6 +122,13 @@ impl DocumentFind {
         self.active_ordinal.set(ordinal);
     }
 
+    fn select_and_scroll_match(session: &EditorSession, state: &EditorState, from: usize, to: usize) {
+        let mut tr = state.tr();
+        tr.set_selection(TextSelection::create(tr.doc(), from, Some(to)));
+        tr.scroll_into_view();
+        let _ = session.dispatch(tr);
+    }
+
     fn apply_to_session(self, session: &EditorSession, select_from_cursor: bool) {
         let query = self.search_query();
         session.run(&set_search_state_command(query.clone(), None));
@@ -133,14 +140,7 @@ impl DocumentFind {
                 .find(|m| m.from >= state.selection().from())
                 .or_else(|| matches.first())
             {
-                let mut tr = state.tr();
-                tr.set_selection(TextSelection::create(
-                    tr.doc(),
-                    found.from,
-                    Some(found.to),
-                ));
-                tr.scroll_into_view();
-                let _ = session.dispatch(tr);
+                Self::select_and_scroll_match(session, &state, found.from, found.to);
             }
         }
         self.sync_ordinal_from_state(&session.state());
@@ -158,14 +158,7 @@ impl DocumentFind {
                 .and_then(|idx| matches.get(idx))
                 .or_else(|| matches.first());
             if let Some(found) = target {
-                let mut tr = state.tr();
-                tr.set_selection(TextSelection::create(
-                    tr.doc(),
-                    found.from,
-                    Some(found.to),
-                ));
-                tr.scroll_into_view();
-                let _ = session.dispatch(tr);
+                Self::select_and_scroll_match(session, &state, found.from, found.to);
             }
             self.sync_ordinal_from_state(&session.state());
         }

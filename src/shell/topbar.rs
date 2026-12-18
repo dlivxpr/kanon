@@ -186,10 +186,7 @@ fn tab_strip(store: Store) -> View {
         let strip = store.strip.get();
         strip.tabs.get(strip.active).map(|tab| tab.id).unwrap_or(0)
     });
-    let drag = TabDrag {
-        active: signal(None),
-        target: signal(None),
-    };
+    let drag = TabDrag::new();
     view()
         .flex_row()
         .items_center()
@@ -213,17 +210,15 @@ fn tab_strip(store: Store) -> View {
                 .can_drop(|value: &DragValue| value.downcast_ref::<TabDragValue>().is_some())
                 .on_drag_enter(move |event: &DragEvent| {
                     if let Some(dragged) = event.value.downcast_ref::<TabDragValue>() {
-                        drag.active.set(Some(dragged.0));
+                        drag.enter(dragged.0);
                     }
                     drag.target.set(None);
                 })
                 .on_drag_leave(move |_: &DragEvent| {
-                    drag.active.set(None);
-                    drag.target.set(None);
+                    drag.schedule_leave_clear();
                 })
                 .on_drop(move |_: &DragEvent| {
-                    drag.active.set(None);
-                    drag.target.set(None);
+                    drag.clear();
                 })
                 .child(
                     view()
@@ -267,6 +262,41 @@ struct TabDropTarget {
 struct TabDrag {
     active: Signal<Option<u64>>,
     target: Signal<Option<TabDropTarget>>,
+    seq: Signal<u64>,
+    owner: Owner,
+}
+
+impl TabDrag {
+    fn new() -> Self {
+        Self {
+            active: signal(None),
+            target: signal(None),
+            seq: signal(0),
+            owner: Owner::current(),
+        }
+    }
+
+    fn enter(self, dragged: u64) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(Some(dragged));
+    }
+
+    fn schedule_leave_clear(self) {
+        let seq = self.seq.get_untracked();
+        self.owner.run(|| {
+            spawn(async move {
+                if self.seq.get_untracked() == seq {
+                    self.active.set(None);
+                }
+            });
+        });
+    }
+
+    fn clear(self) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(None);
+        self.target.set(None);
+    }
 }
 
 /// Resolves whether dropping `dragged` onto `target` at `position` inserts
@@ -344,13 +374,13 @@ fn tab_chip(
         .can_drop(|value: &DragValue| value.downcast_ref::<TabDragValue>().is_some())
         .on_drag_enter(move |event: &DragEvent| {
             if let Some(dragged) = event.value.downcast_ref::<TabDragValue>() {
-                drag.active.set(Some(dragged.0));
+                drag.enter(dragged.0);
             }
         })
         .on_drag_over(move |event: &DragEvent| {
             if let Some(dragged) = event.value.downcast_ref::<TabDragValue>() {
                 let target_id = id();
-                drag.active.set(Some(dragged.0));
+                drag.enter(dragged.0);
                 drag.target.set(
                     tab_drop_side(store, dragged.0, target_id, event.position, event.size)
                         .map(|side| TabDropTarget {
@@ -361,8 +391,11 @@ fn tab_chip(
             }
         })
         .on_drag_leave(move |_: &DragEvent| {
-            drag.active.set(None);
-            drag.target.set(None);
+            let current = id();
+            if drag.target.with_untracked(|t| t.is_some_and(|t| t.tab == current)) {
+                drag.target.set(None);
+            }
+            drag.schedule_leave_clear();
         })
         .on_drop(move |event: &DragEvent| {
             if let Some(dragged) = event.value.downcast_ref::<TabDragValue>()
@@ -374,8 +407,7 @@ fn tab_chip(
                     strip.reorder_relative(dragged.0, target_id, side == TabDropSide::After);
                 });
             }
-            drag.active.set(None);
-            drag.target.set(None);
+            drag.clear();
         })
         .flex_row()
         .items_center()

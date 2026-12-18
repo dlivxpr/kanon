@@ -482,3 +482,56 @@ test("favorites open live documents and allow removing the star", async () => {
   await app.press("label:取消收藏 收藏验证文档");
   await app.waitFor("text:暂无收藏");
 });
+
+test("fontScale open option preserves deterministic layout and viewStyle without clipping", async () => {
+  const normal = await open(".", {
+    width: 1280,
+    height: 800,
+    colorScheme: "light",
+    reducedMotion: true,
+    fontScale: 1.0,
+  });
+  await normal.waitFor("id:window-topbar");
+  await normal.waitFor("id:date-strip");
+
+  const normalTopbar = normal.layout("id:window-topbar");
+  expect(normalTopbar).not.toBeNull();
+  expect(normalTopbar!.hidden).toBe(false);
+  expect(normalTopbar!.clipped).toBe(false);
+  expect(normalTopbar!.width).toBeGreaterThan(0);
+  expect(normalTopbar!.height).toBeGreaterThan(0);
+
+  const normalStyle = normal.viewStyle("id:window-topbar");
+  expect(normalStyle?.backgroundColor).toBe("#eceee7ff");
+  expect(normalStyle?.opacity).toBe(1);
+
+  const normalTitle = normal.layout("id:nav-今天 >> text:今天");
+  expect(normalTitle).not.toBeNull();
+  expect(normalTitle!.clipped).toBe(false);
+  expect(normalTitle!.height).toBeGreaterThan(0);
+
+  const scaled = await open(".", {
+    width: 1280,
+    height: 800,
+    colorScheme: "light",
+    reducedMotion: true,
+    fontScale: 1.5,
+  });
+  await scaled.waitFor("id:window-topbar");
+  await scaled.waitFor("id:date-strip");
+
+  const scaledTopbar = scaled.layout("id:window-topbar");
+  expect(scaledTopbar).not.toBeNull();
+  expect(scaledTopbar!.hidden).toBe(false);
+  expect(scaledTopbar!.clipped).toBe(false);
+  expect(scaledTopbar!.height).toBe(normalTopbar!.height);
+
+  const scaledStyle = scaled.viewStyle("id:window-topbar");
+  expect(scaledStyle?.backgroundColor).toBe("#eceee7ff");
+  expect(scaledStyle?.opacity).toBe(1);
+
+  const scaledTitle = scaled.layout("id:nav-今天 >> text:今天");
+  expect(scaledTitle).not.toBeNull();
+  expect(scaledTitle!.clipped).toBe(false);
+  expect(scaledTitle!.height).toBeGreaterThanOrEqual(normalTitle!.height);
+});

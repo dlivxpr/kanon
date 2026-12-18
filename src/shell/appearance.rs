@@ -681,11 +681,44 @@ fn reveal_label() -> &'static str {
     if os() == Os::MacOs {
         "在访达中显示"
     } else {
-        "在资源管理器中显示"
+        "在文件资源管理器中显示"
     }
 }
 
-pub(super) async fn export_workspace_backup(store: Store) -> Option<(bool, String, Option<String>)> {
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct DataNotice {
+    pub(super) is_error: bool,
+    pub(super) message: String,
+    pub(super) reveal_path: Option<String>,
+}
+
+impl DataNotice {
+    pub(super) fn ok(message: String, reveal_path: Option<String>) -> Self {
+        Self {
+            is_error: false,
+            message,
+            reveal_path,
+        }
+    }
+
+    pub(super) fn error(message: impl Into<String>) -> Self {
+        Self {
+            is_error: true,
+            message: message.into(),
+            reveal_path: None,
+        }
+    }
+
+    pub(super) fn error_with_path(message: String, reveal_path: String) -> Self {
+        Self {
+            is_error: true,
+            message,
+            reveal_path: Some(reveal_path),
+        }
+    }
+}
+
+pub(super) async fn export_workspace_backup(store: Store) -> Option<DataNotice> {
     let result = pick_save_path(
         SaveDialog::new()
             .title("导出工作区备份")
@@ -696,36 +729,33 @@ pub(super) async fn export_workspace_backup(store: Store) -> Option<(bool, Strin
     .await;
     match result {
         Ok(Some(path)) => match store.export_backup(&path) {
-            Ok(()) => Some((
-                true,
+            Ok(()) => Some(DataNotice::ok(
                 format!("备份已保存到 {}", path.display()),
                 Some(path.to_string_lossy().into_owned()),
             )),
             Err(crate::domain::WorkspaceError::Io(error))
                 if error.kind() == std::io::ErrorKind::AlreadyExists =>
             {
-                Some((false, "文件已存在。请选择一个新文件名。".to_owned(), None))
+                Some(DataNotice::error("文件已存在。请选择一个新文件名。"))
             }
             Err(error) => {
                 log::warn!("workspace backup failed: {error}");
-                Some((
-                    false,
-                    "无法保存备份。请检查目标文件夹是否可写，然后重试。".to_owned(),
-                    None,
+                Some(DataNotice::error(
+                    "无法保存备份。请检查目标文件夹是否可写，然后重试。",
                 ))
             }
         },
         Ok(None) => None,
         Err(error) => {
             log::warn!("workspace backup picker failed: {error}");
-            Some((false, "无法打开保存对话框。请重试。".to_owned(), None))
+            Some(DataNotice::error("无法打开保存对话框。请重试。"))
         }
     }
 }
 
 fn data_page(store: Store, content: View) -> View {
     let busy = signal(false);
-    let notice = signal(None::<(bool, String, Option<String>)>);
+    let notice = signal(None::<DataNotice>);
     let export = move || {
         busy.set(true);
         notice.set(None);
@@ -759,20 +789,21 @@ fn data_page(store: Store, content: View) -> View {
             text_import::import_control(store, busy, notice),
         ))
         .child(dynamic(move || {
-            notice.get().map(|(success, message, opt_path)| {
+            notice.get().map(|item| {
+                let is_error = item.is_error;
                 let mut row = view().flex_row().gap_2().items_center().child(
-                    text(message)
+                    text(item.message)
                         .role(AccessibilityRole::Status)
                         .text_sm()
                         .text_color(move || {
-                            if success {
-                                tokens::positive()
-                            } else {
+                            if is_error {
                                 tokens::danger()
+                            } else {
+                                tokens::positive()
                             }
                         }),
                 );
-                if let Some(path) = opt_path {
+                if let Some(path) = item.reveal_path {
                     row = row.child(
                         app_button(ButtonKind::Soft, reveal_label(), move || {
                             let p = path.clone();

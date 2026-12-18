@@ -8,7 +8,9 @@ use nsh_core::prelude::*;
 
 use crate::domain::{Workspace, WorkspaceError};
 
-pub(super) fn restore(busy: Signal<bool>, notice: Signal<Option<(bool, String, Option<String>)>>) {
+use super::DataNotice;
+
+pub(super) fn restore(busy: Signal<bool>, notice: Signal<Option<DataNotice>>) {
     busy.set(true);
     notice.set(None);
     spawn(async move {
@@ -18,7 +20,7 @@ pub(super) fn restore(busy: Signal<bool>, notice: Signal<Option<(bool, String, O
     });
 }
 
-async fn restore_copy() -> Option<(bool, String, Option<String>)> {
+async fn restore_copy() -> Option<DataNotice> {
     let source = match pick_paths(
         OpenDialog::files()
             .title("选择 Kanon 工作区备份")
@@ -30,7 +32,7 @@ async fn restore_copy() -> Option<(bool, String, Option<String>)> {
         Ok(choice) => choice?.into_iter().next()?,
         Err(error) => {
             log::warn!("backup selection failed: {error}");
-            return Some((false, "无法打开文件对话框。请重试。".to_owned(), None));
+            return Some(DataNotice::error("无法打开文件对话框。请重试。"));
         }
     };
     let name = source
@@ -49,7 +51,7 @@ async fn restore_copy() -> Option<(bool, String, Option<String>)> {
         Ok(choice) => choice?,
         Err(error) => {
             log::warn!("backup destination dialog failed: {error}");
-            return Some((false, "无法打开保存对话框。请重试。".to_owned(), None));
+            return Some(DataNotice::error("无法打开保存对话框。请重试。"));
         }
     };
     if let Err(error) = Workspace::restore_backup_copy(&source, &destination) {
@@ -71,18 +73,16 @@ async fn restore_copy() -> Option<(bool, String, Option<String>)> {
             _ => "无法恢复备份。请检查源文件是否可读、目标文件夹是否可写，再重试。",
         };
         log::warn!("backup restore failed: {error}");
-        return Some((false, message.to_owned(), None));
+        return Some(DataNotice::error(message));
     }
     if let Err(error) = open_recovered_workspace(&destination) {
         log::warn!("opening recovered workspace failed: {error}");
-        return Some((
-            false,
+        return Some(DataNotice::error_with_path(
             format!("副本已保存到 {}，但未能打开。", destination.display()),
-            Some(destination.to_string_lossy().into_owned()),
+            destination.to_string_lossy().into_owned(),
         ));
     }
-    Some((
-        true,
+    Some(DataNotice::ok(
         format!("已恢复到 {}，原工作区未更改。", destination.display()),
         Some(destination.to_string_lossy().into_owned()),
     ))

@@ -137,7 +137,7 @@ pub(crate) fn application_menu_spec() -> Vec<MenuSpec> {
             ],
         },
         MenuSpec::Submenu {
-            label: "视图",
+            label: "显示",
             items: vec![
                 MenuSpec::action("全局搜索", Some(keymap::OPEN_SEARCH), MenuCommand::OpenSearch),
                 MenuSpec::Separator,
@@ -331,7 +331,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(top_labels, ["Kanon", "文件", "编辑", "视图", "窗口", "帮助"]);
+        assert_eq!(top_labels, ["Kanon", "文件", "编辑", "显示", "窗口", "帮助"]);
 
         let mut roles = Vec::new();
         collect_roles(&spec, &mut roles);
@@ -421,5 +421,348 @@ mod tests {
         let map = keymap::workbench_keymap(Os::MacOs, true);
         let built = build_menu_items(&spec, &map, &|_, _| Box::new(|| {}));
         assert_eq!(built.len(), 5);
+    }
+
+    #[test]
+    fn execute_command_dispatches_workbench_routes_dialogs_and_actions() {
+        use std::sync::{Arc, Mutex};
+
+        use crate::domain::{FixedClock, LocalDateTime, Workspace};
+        use nsh_core::keymap::{OverFocused, When};
+        use nsh_engine::{EngineConfig, Environment, Points, Root, Size};
+        use nsh_testing::Headless;
+
+        #[derive(Default)]
+        struct Probe {
+            ran: bool,
+            shortcuts_page: Option<SettingsPage>,
+            shortcuts_route: Option<Route>,
+            quick_notes_route: Option<Route>,
+            tabs_after_new: usize,
+            tabs_after_close: usize,
+            tabs_after_reopen: usize,
+            active_after_cycle: usize,
+            create_task: bool,
+            create_doc: bool,
+            create_book: bool,
+            search_opened: bool,
+            sidebar_toggled: bool,
+            panel_toggled: bool,
+            find_hits: u32,
+            replace_hits: u32,
+            read_edit_hits: u32,
+        }
+
+        static PROBE: Mutex<Option<Arc<Mutex<Probe>>>> = Mutex::new(None);
+        let probe = Arc::new(Mutex::new(Probe::default()));
+        *PROBE.lock().expect("probe slot") = Some(Arc::clone(&probe));
+
+        #[component]
+        fn Harness() -> impl IntoElement {
+            crate::desktop::main_window(move || {
+                keymap::provide_action_bus();
+                let clock = FixedClock::at(
+                    LocalDateTime::parse("2026-11-20 09:00").expect("valid time"),
+                );
+                let ws = Workspace::open_in_memory_with_clock(clock).expect("in-memory workspace");
+                let store = Store::new(ws);
+                let search_open = signal(false);
+                let create_open = signal(None::<Create>);
+                let window = current_window();
+                let find_hits = signal(0_u32);
+                let replace_hits = signal(0_u32);
+                let read_edit_hits = signal(0_u32);
+                let opts = KeyOptions {
+                    when: When::Always,
+                    over_focused: OverFocused::Always,
+                    ..Default::default()
+                };
+                keymap::on_key_with_action(keymap::DOCUMENT_FIND, opts, move |_| {
+                    find_hits.update(|n| *n += 1);
+                });
+                keymap::on_key_with_action(keymap::DOCUMENT_REPLACE, opts, move |_| {
+                    replace_hits.update(|n| *n += 1);
+                });
+                keymap::on_key_with_action(keymap::TOGGLE_READ_EDIT, opts, move |_| {
+                    read_edit_hits.update(|n| *n += 1);
+                });
+
+                let win_core = window.clone();
+                let win_find = window.clone();
+                let win_replace = window.clone();
+                let win_read_edit = window.clone();
+
+                view()
+                    .flex_1()
+                    .flex_col()
+                    .child(
+                        view()
+                            .test_id("run-core")
+                            .w(px(120.0))
+                            .h(px(40.0))
+                            .on_press(move || {
+                                execute_command(
+                                    MenuCommand::OpenShortcuts,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    false,
+                                );
+                                let shortcuts_page = store.settings_page.get_untracked();
+                                let shortcuts_route = store
+                                    .strip
+                                    .with_untracked(|s| s.tabs[s.active].current.clone());
+
+                                execute_command(
+                                    MenuCommand::NewTab,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    false,
+                                );
+                                let tabs_after_new =
+                                    store.strip.with_untracked(|s| s.tabs.len());
+
+                                execute_command(
+                                    MenuCommand::CycleTab,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    false,
+                                );
+                                let active_after_cycle =
+                                    store.strip.with_untracked(|s| s.active);
+
+                                execute_command(
+                                    MenuCommand::CloseTab,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    false,
+                                );
+                                let tabs_after_close =
+                                    store.strip.with_untracked(|s| s.tabs.len());
+
+                                execute_command(
+                                    MenuCommand::ReopenTab,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    false,
+                                );
+                                let tabs_after_reopen =
+                                    store.strip.with_untracked(|s| s.tabs.len());
+
+                                execute_command(
+                                    MenuCommand::NewTask,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    true,
+                                );
+                                let create_task =
+                                    matches!(create_open.get_untracked(), Some(Create::Task));
+
+                                execute_command(
+                                    MenuCommand::NewDocument,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    false,
+                                );
+                                let create_doc = matches!(
+                                    create_open.get_untracked(),
+                                    Some(Create::Document(None))
+                                );
+
+                                execute_command(
+                                    MenuCommand::NewKnowledgeBase,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    false,
+                                );
+                                let create_book =
+                                    matches!(create_open.get_untracked(), Some(Create::Book));
+
+                                execute_command(
+                                    MenuCommand::NewQuickNote,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    false,
+                                );
+                                let quick_notes_route = store
+                                    .strip
+                                    .with_untracked(|s| s.tabs[s.active].current.clone());
+
+                                execute_command(
+                                    MenuCommand::OpenSearch,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    false,
+                                );
+                                let search_opened = search_open.get_untracked();
+
+                                let sidebar_before = store.sidebar_collapsed.get_untracked();
+                                execute_command(
+                                    MenuCommand::ToggleSidebar,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    false,
+                                );
+                                let sidebar_toggled =
+                                    store.sidebar_collapsed.get_untracked() != sidebar_before;
+
+                                let panel_before = store.panel_visible();
+                                execute_command(
+                                    MenuCommand::TogglePanel,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_core,
+                                    false,
+                                );
+                                let panel_toggled = store.panel_visible() != panel_before;
+
+                                if let Some(probe) = PROBE.lock().expect("probe slot").as_ref() {
+                                    let mut out = probe.lock().expect("probe lock");
+                                    out.ran = true;
+                                    out.shortcuts_page = Some(shortcuts_page);
+                                    out.shortcuts_route = Some(shortcuts_route);
+                                    out.quick_notes_route = Some(quick_notes_route);
+                                    out.tabs_after_new = tabs_after_new;
+                                    out.tabs_after_close = tabs_after_close;
+                                    out.tabs_after_reopen = tabs_after_reopen;
+                                    out.active_after_cycle = active_after_cycle;
+                                    out.create_task = create_task;
+                                    out.create_doc = create_doc;
+                                    out.create_book = create_book;
+                                    out.search_opened = search_opened;
+                                    out.sidebar_toggled = sidebar_toggled;
+                                    out.panel_toggled = panel_toggled;
+                                }
+                            })
+                            .child(text("core")),
+                    )
+                    .child(
+                        view()
+                            .test_id("run-find")
+                            .w(px(120.0))
+                            .h(px(40.0))
+                            .on_press(move || {
+                                execute_command(
+                                    MenuCommand::DocumentFind,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_find,
+                                    false,
+                                );
+                            })
+                            .child(text("find")),
+                    )
+                    .child(
+                        view()
+                            .test_id("run-replace")
+                            .w(px(120.0))
+                            .h(px(40.0))
+                            .on_press(move || {
+                                execute_command(
+                                    MenuCommand::DocumentReplace,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_replace,
+                                    false,
+                                );
+                            })
+                            .child(text("replace")),
+                    )
+                    .child(
+                        view()
+                            .test_id("run-read-edit")
+                            .w(px(120.0))
+                            .h(px(40.0))
+                            .on_press(move || {
+                                execute_command(
+                                    MenuCommand::ToggleReadEdit,
+                                    store,
+                                    search_open,
+                                    create_open,
+                                    &win_read_edit,
+                                    false,
+                                );
+                            })
+                            .child(text("read-edit")),
+                    )
+                    .child(
+                        view()
+                            .test_id("read-actions")
+                            .w(px(120.0))
+                            .h(px(40.0))
+                            .on_press(move || {
+                                if let Some(probe) = PROBE.lock().expect("probe slot").as_ref() {
+                                    let mut out = probe.lock().expect("probe lock");
+                                    out.find_hits = find_hits.get_untracked();
+                                    out.replace_hits = replace_hits.get_untracked();
+                                    out.read_edit_hits = read_edit_hits.get_untracked();
+                                }
+                            })
+                            .child(text("read")),
+                    )
+            })
+        }
+
+        let mut app = Headless::start(EngineConfig {
+            viewport: Size::new(Points(1280.0), Points(800.0)),
+            environment: Environment {
+                os: Os::MacOs,
+                reduce_motion: true,
+                ..Default::default()
+            },
+            ..EngineConfig::new(Root::of::<Harness>())
+        })
+        .expect("start desktop_menus harness");
+
+        app.wait_for("id:run-core").expect("harness mounted");
+        app.press("id:run-core").expect("run core commands");
+        app.press("id:run-find").expect("run find");
+        app.press("id:run-replace").expect("run replace");
+        app.press("id:run-read-edit").expect("run read-edit");
+        app.press("id:read-actions").expect("read action counts");
+        app.settle();
+
+        let out = probe.lock().expect("probe lock");
+        assert!(out.ran);
+        assert_eq!(out.shortcuts_route, Some(Route::Settings));
+        assert_eq!(out.shortcuts_page, Some(SettingsPage::Shortcuts));
+        assert_eq!(out.tabs_after_new, 2);
+        assert_eq!(out.active_after_cycle, 0);
+        assert_eq!(out.tabs_after_close, 1);
+        assert_eq!(out.tabs_after_reopen, 2);
+        assert!(out.create_task);
+        assert!(out.create_doc);
+        assert!(out.create_book);
+        assert_eq!(out.quick_notes_route, Some(Route::QuickNotes));
+        assert!(out.search_opened);
+        assert!(out.sidebar_toggled);
+        assert!(out.panel_toggled);
+        assert_eq!(out.find_hits, 1);
+        assert_eq!(out.replace_hits, 1);
+        assert_eq!(out.read_edit_hits, 1);
     }
 }

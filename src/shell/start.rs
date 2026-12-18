@@ -176,7 +176,7 @@ fn recent_section(store: Store) -> impl IntoElement {
                             |b: &crate::domain::KnowledgeBase| b.id,
                             move |b, _| {
                                 app_menu_item(
-                                    b.with(|b| b.name.clone()),
+                                    move || b.with(|b| b.name.clone()),
                                     move || book.set(Some(b.with(|b| b.id))),
                                 )
                             },

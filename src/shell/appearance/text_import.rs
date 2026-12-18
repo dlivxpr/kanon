@@ -15,13 +15,15 @@ use crate::ui::{
     theme as tokens,
 };
 
+use super::DataNotice;
+
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const EXTENSIONS: [&str; 3] = ["md", "markdown", "txt"];
 
 pub(super) fn import_control(
     store: Store,
     busy: Signal<bool>,
-    notice: Signal<Option<(bool, String, Option<String>)>>,
+    notice: Signal<Option<DataNotice>>,
 ) -> impl IntoElement {
     let books = computed(move || store.knowledge_bases());
     let owner = Owner::current();
@@ -38,7 +40,7 @@ pub(super) fn import_control(
                     move || books.get(),
                     |book: &KnowledgeBase| book.id,
                     move |book, _| {
-                        app_menu_item(book.with(|book| book.name.clone()), move || {
+                        app_menu_item(move || book.with(|book| book.name.clone()), move || {
                             let id = book.with(|book| book.id);
                             owner.run(|| pick_document(store, id, busy, notice));
                         })
@@ -59,7 +61,7 @@ fn pick_document(
     store: Store,
     book_id: i64,
     busy: Signal<bool>,
-    notice: Signal<Option<(bool, String, Option<String>)>>,
+    notice: Signal<Option<DataNotice>>,
 ) {
     busy.set(true);
     notice.set(None);
@@ -77,7 +79,7 @@ fn pick_document(
             Ok(None) => None,
             Err(error) => {
                 log::warn!("document import picker failed: {error}");
-                notice.set(Some((false, "无法打开文件对话框。请重试。".to_owned(), None)));
+                notice.set(Some(DataNotice::error("无法打开文件对话框。请重试。")));
                 None
             }
         };
@@ -91,17 +93,13 @@ fn pick_document(
                     .any(|expected| expected.eq_ignore_ascii_case(ext))
             })
         {
-            notice.set(Some((
-                false,
-                "请选择 Markdown 或 UTF-8 文本文件。".to_owned(),
-                None,
-            )));
+            notice.set(Some(DataNotice::error("请选择 Markdown 或 UTF-8 文本文件。")));
             return;
         }
         let body = match read_text(&path) {
             Ok(body) => body,
             Err(message) => {
-                notice.set(Some((false, message.to_owned(), None)));
+                notice.set(Some(DataNotice::error(message)));
                 return;
             }
         };
@@ -114,10 +112,8 @@ fn pick_document(
         let body = portable_markdown(body.strip_prefix('\u{feff}').unwrap_or(&body));
         match store.create_document_with_body_in(book_id, None, title, &body) {
             Some(id) => store.open_document(id),
-            None => notice.set(Some((
-                false,
-                "无法导入。请确认知识库仍存在、工作区可写，然后重试。".to_owned(),
-                None,
+            None => notice.set(Some(DataNotice::error(
+                "无法导入。请确认知识库仍存在、工作区可写，然后重试。",
             ))),
         }
     });

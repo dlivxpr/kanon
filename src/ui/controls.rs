@@ -198,10 +198,9 @@ pub(crate) fn app_menu_item_row() -> nsh_base::MenuItemElement {
 
 /// Standard text menu item on the shared popup surface.
 pub(crate) fn app_menu_item(
-    label: impl Into<SharedString>,
+    label: impl IntoReactive<SharedString>,
     on_select: impl Fn() + 'static,
 ) -> nsh_base::MenuItemElement {
-    let label = label.into();
     app_menu_item_row().on_select(on_select).child(
         text(label)
             .text_size(px(13.0))
@@ -211,10 +210,9 @@ pub(crate) fn app_menu_item(
 
 /// Destructive text menu item on the shared popup surface.
 pub(crate) fn app_menu_danger_item(
-    label: impl Into<SharedString>,
+    label: impl IntoReactive<SharedString>,
     on_select: impl Fn() + 'static,
 ) -> nsh_base::MenuItemElement {
-    let label = label.into();
     app_menu_item_row().on_select(on_select).child(
         text(label)
             .text_size(px(13.0))

@@ -216,14 +216,14 @@ fn settings_data_page_reveals_workspace_and_backup_paths_on_macos_and_windows()
     );
     drop(mac);
 
-    // Windows: reveal button shows "在资源管理器中显示" and invokes reveal_path.
+    // Windows: reveal button shows "在文件资源管理器中显示" and invokes reveal_path.
     let mut win = start_with_env(&path, NOW, Os::Windows, true);
     win.wait_for("id:date-strip")?;
     win.press_key("mod+,")?;
     win.wait_for("label:数据与备份")?;
     win.press("label:数据与备份")?;
     win.wait_for("id:reveal-workspace-path")?;
-    win.wait_for("id:reveal-workspace-path >> text:在资源管理器中显示")?;
+    win.wait_for("id:reveal-workspace-path >> text:在文件资源管理器中显示")?;
     win.press("id:reveal-workspace-path")?;
     win.settle();
     assert!(

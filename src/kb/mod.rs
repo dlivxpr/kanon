@@ -111,6 +111,8 @@ struct CatalogDrag {
     active: Signal<Option<i64>>,
     /// The drop target under the pointer, for the row indicator.
     target: Signal<Option<DropTarget>>,
+    seq: Signal<u64>,
+    owner: Owner,
 }
 
 impl CatalogDrag {
@@ -118,7 +120,31 @@ impl CatalogDrag {
         Self {
             active: signal(None),
             target: signal(None),
+            seq: signal(0),
+            owner: Owner::current(),
         }
+    }
+
+    fn enter(self, dragged: i64) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(Some(dragged));
+    }
+
+    fn schedule_leave_clear(self) {
+        let seq = self.seq.get_untracked();
+        self.owner.run(|| {
+            spawn(async move {
+                if self.seq.get_untracked() == seq {
+                    self.active.set(None);
+                }
+            });
+        });
+    }
+
+    fn clear(self) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(None);
+        self.target.set(None);
     }
 }
 
@@ -983,17 +1009,15 @@ pub fn catalog_sidebar(
             })
             .on_drag_enter(move |event: &DragEvent| {
                 if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>() {
-                    drag.active.set(Some(dragged.node_id));
+                    drag.enter(dragged.node_id);
                 }
                 drag.target.set(None);
             })
             .on_drag_leave(move |_: &DragEvent| {
-                drag.active.set(None);
-                drag.target.set(None);
+                drag.schedule_leave_clear();
             })
             .on_drop(move |_: &DragEvent| {
-                drag.active.set(None);
-                drag.target.set(None);
+                drag.clear();
             })
             .empty(when(
                 move || outline.with(Vec::is_empty),
@@ -1228,24 +1252,15 @@ fn catalog_node_menu_items(
     rename_drafts: Signal<HashMap<i64, String>>,
     rename_locked: impl Fn() -> bool + Copy + 'static,
 ) -> Vec<AnyElement> {
-    fn item(
-        label: &'static str,
-        color: fn() -> AdaptiveColor,
-        on_select: impl Fn() + 'static,
-    ) -> AnyElement {
-        app_menu_item_row()
-            .on_select(on_select)
-            .child(text(label).text_size(px(13.0)).text_color(color()))
-            .into_element()
-    }
     let separator = || app_menu_separator().into_element();
     vec![
-        item("新建子分组", tokens::fg_primary, move || {
+        app_menu_item("新建子分组", move || {
             let id = node_id();
             if id != 0 {
                 pending.set(Some(PendingCreate::Group { parent: Some(id) }));
             }
-        }),
+        })
+        .into_element(),
         separator(),
         app_menu_item("重命名", move || {
             let id = node_id();
@@ -1260,19 +1275,23 @@ fn catalog_node_menu_items(
         })
         .disabled(rename_locked)
         .into_element(),
-        item("上移", tokens::fg_primary, move || {
+        app_menu_item("上移", move || {
             move_catalog_node_rel(store, node_id(), -1)
-        }),
-        item("下移", tokens::fg_primary, move || {
+        })
+        .into_element(),
+        app_menu_item("下移", move || {
             move_catalog_node_rel(store, node_id(), 1)
-        }),
-        item("移到目录顶层", tokens::fg_primary, move || {
+        })
+        .into_element(),
+        app_menu_item("移到目录顶层", move || {
             move_catalog_node_to_top(store, node_id())
-        }),
+        })
+        .into_element(),
         separator(),
-        item("移入回收站", tokens::danger, move || {
+        app_menu_danger_item("移入回收站", move || {
             store.trash_catalog_node(node_id())
-        }),
+        })
+        .into_element(),
     ]
 }
 
@@ -1581,14 +1600,14 @@ fn catalog_row(
         })
         .on_drag_enter(move |event: &DragEvent| {
             if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>() {
-                drag.active.set(Some(dragged.node_id));
+                drag.enter(dragged.node_id);
             }
         })
         .on_drag_over(move |event: &DragEvent| {
             if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>()
                 && let Some(target_id) = current_id.get_untracked()
             {
-                drag.active.set(Some(dragged.node_id));
+                drag.enter(dragged.node_id);
                 let z = catalog_drop_zone(event.position, event.size);
                 drag.target.set(Some(DropTarget {
                     node: target_id,
@@ -1597,8 +1616,14 @@ fn catalog_row(
             }
         })
         .on_drag_leave(move |_: &DragEvent| {
-            drag.active.set(None);
-            drag.target.set(None);
+            if let Some(target_id) = current_id.get_untracked()
+                && drag
+                    .target
+                    .with_untracked(|t| t.is_some_and(|t| t.node == target_id))
+            {
+                drag.target.set(None);
+            }
+            drag.schedule_leave_clear();
         })
         .on_drop(move |event: &DragEvent| {
             if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>()
@@ -1612,8 +1637,7 @@ fn catalog_row(
                     catalog_commit_drop(store, entries, dragged.node_id, drop_target);
                 });
             }
-            drag.active.set(None);
-            drag.target.set(None);
+            drag.clear();
         })
         // The current document's row highlights, and a middle-50% child
         // drop hovers with `accent_soft`.
