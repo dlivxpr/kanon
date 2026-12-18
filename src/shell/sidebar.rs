@@ -2,6 +2,7 @@
 //! main navigation, collapsible to a 64 px icon rail.
 
 use nsh_base::theme;
+use nsh_core::FadingEdge;
 use nsh_core::prelude::*;
 
 use crate::ui::chrome::{Icon, chrome_button, hint, icon};
@@ -80,13 +81,20 @@ pub(super) fn sidebar(open_book_form: impl Fn() + Copy + 'static) -> impl IntoEl
         .gap_1()
         .child(brand(store))
         .child(
-            scroll().flex_1().min_h(px(0.0)).child(
-                view()
-                    .gap_2()
-                    .child(primary_nav(store))
-                    .child(projects_section(store))
-                    .child(books_section(store, open_book_form)),
-            ),
+            scroll()
+                .flex_1()
+                .min_h(px(0.0))
+                .fading_edge_length(|| FadingEdge {
+                    start: px(12.0),
+                    end: px(0.0),
+                })
+                .child(
+                    view()
+                        .gap_2()
+                        .child(primary_nav(store))
+                        .child(projects_section(store))
+                        .child(books_section(store, open_book_form)),
+                ),
         )
         .child(
             view()
@@ -153,9 +161,17 @@ fn books_section(store: Store, open_book_form: impl Fn() + Copy + 'static) -> im
                     .gap_1()
                     .child(section_toggle("知识库", expanded).flex_1())
                     .child(
-                        chrome_button(|| Icon::Books, || "全部知识库".into(), true)
-                            .test_id("nav-知识库")
-                            .on_press(move || store.open_or_focus(Route::KnowledgeBases)),
+                        view()
+                            .on_aux_click(move |event: &AuxClickEvent| {
+                                if event.button == AuxClickButton::Middle {
+                                    store.open_in_new_tab_route(Route::KnowledgeBases);
+                                }
+                            })
+                            .child(
+                                chrome_button(|| Icon::Books, || "全部知识库".into(), true)
+                                    .test_id("nav-知识库")
+                                    .on_press(move || store.open_or_focus(Route::KnowledgeBases)),
+                            ),
                     )
                     .child(
                         chrome_button(|| Icon::Plus, || "新建知识库".into(), true)
@@ -165,10 +181,18 @@ fn books_section(store: Store, open_book_form: impl Fn() + Copy + 'static) -> im
             },
         ))
         .child(when(collapsed, move || {
-            chrome_button(|| Icon::Books, || "全部知识库".into(), false)
+            view()
                 .self_center()
-                .test_id("nav-知识库")
-                .on_press(move || store.open_or_focus(Route::KnowledgeBases))
+                .on_aux_click(move |event: &AuxClickEvent| {
+                    if event.button == AuxClickButton::Middle {
+                        store.open_in_new_tab_route(Route::KnowledgeBases);
+                    }
+                })
+                .child(
+                    chrome_button(|| Icon::Books, || "全部知识库".into(), false)
+                        .test_id("nav-知识库")
+                        .on_press(move || store.open_or_focus(Route::KnowledgeBases)),
+                )
         }))
         .child(when(
             move || expanded.get() && !collapsed(),
@@ -177,35 +201,45 @@ fn books_section(store: Store, open_book_form: impl Fn() + Copy + 'static) -> im
                     move || store.knowledge_bases(),
                     |book: &crate::domain::KnowledgeBase| book.id,
                     move |book, _| {
-                        nsh_base::button()
-                            .min_h(px(32.0))
-                            .py_1()
-                            .flex_row()
-                            .items_center()
-                            .justify_start()
-                            .px_2()
-                            .gap_3()
-                            .rounded(tokens::radius_row())
-                            .hover(|s| s.bg(tokens::shell_surface))
-                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-                            .accessibility_label(move || {
-                                Some(book.with(|book| book.name.clone()).into())
+                        view()
+                            .on_aux_click(move |event: &AuxClickEvent| {
+                                if event.button == AuxClickButton::Middle {
+                                    store.open_in_new_tab_route(Route::Book(book.with(|b| b.id)));
+                                }
                             })
-                            .selected(move || {
-                                store.strip.with(|strip| {
-                                    strip.tabs[strip.active].current
-                                        == Route::Book(book.with(|b| b.id))
-                                })
-                            })
-                            .selected_style(|s| s.bg(tokens::shell_surface_active))
-                            .on_press(move || {
-                                store.open_sidebar_route(Route::Book(book.with(|b| b.id)))
-                            })
-                            .child(icon(|| Icon::Book, px(16.0)).text_color(tokens::info))
                             .child(
-                                text(move || book.with(|book| book.name.clone()))
-                                    .text_size(px(13.0))
-                                    .number_of_lines(1),
+                                nsh_base::button()
+                                    .min_h(px(32.0))
+                                    .py_1()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_start()
+                                    .px_2()
+                                    .gap_3()
+                                    .rounded(tokens::radius_row())
+                                    .hover(|s| s.bg(tokens::shell_surface))
+                                    .focus_visible(|s| {
+                                        s.outline(px(2.0)).outline_color(tokens::accent_ink)
+                                    })
+                                    .accessibility_label(move || {
+                                        Some(book.with(|book| book.name.clone()).into())
+                                    })
+                                    .selected(move || {
+                                        store.strip.with(|strip| {
+                                            strip.tabs[strip.active].current
+                                                == Route::Book(book.with(|b| b.id))
+                                        })
+                                    })
+                                    .selected_style(|s| s.bg(tokens::shell_surface_active))
+                                    .on_press(move || {
+                                        store.open_sidebar_route(Route::Book(book.with(|b| b.id)))
+                                    })
+                                    .child(icon(|| Icon::Book, px(16.0)).text_color(tokens::info))
+                                    .child(
+                                        text(move || book.with(|book| book.name.clone()))
+                                            .text_size(px(13.0))
+                                            .number_of_lines(1),
+                                    ),
                             )
                     },
                 ))
@@ -307,54 +341,65 @@ fn project_row(
         store.bump.get();
         store.project_open_count(project.with(|p| p.id))
     };
-    nsh_base::button()
-        .on_press(move || store.open_sidebar_route(Route::Project(project.with(|p| p.id))))
-        .accessibility_label(move || Some(project.with(|p| p.name.clone()).into()))
-        .test_id("sidebar-project")
-        .h(px(34.0))
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .px_2()
-        .rounded(tokens::radius_row())
-        .justify_start()
-        .bg(move || {
-            if is_active() {
-                tokens::shell_surface_active()
-            } else {
-                theme().background.opacity(0.0)
+    view()
+        .on_aux_click(move |event: &AuxClickEvent| {
+            if event.button == AuxClickButton::Middle {
+                store.open_in_new_tab_route(Route::Project(project.with(|p| p.id)));
             }
         })
-        .hover(|s| s.bg(tokens::shell_surface_active))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .child(
-            text(move || project.with(|p| p.emoji.clone()))
-                .text_size(px(15.0))
-                .w(px(20.0))
-                .text_center(),
+            nsh_base::button()
+                .on_press(move || {
+                    store.open_sidebar_route(Route::Project(project.with(|p| p.id)))
+                })
+                .accessibility_label(move || Some(project.with(|p| p.name.clone()).into()))
+                .test_id("sidebar-project")
+                .min_h(px(34.0))
+                .py_1()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .rounded(tokens::radius_row())
+                .justify_start()
+                .bg(move || {
+                    if is_active() {
+                        tokens::shell_surface_active()
+                    } else {
+                        theme().background.opacity(0.0)
+                    }
+                })
+                .hover(|s| s.bg(tokens::shell_surface_active))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                .child(
+                    text(move || project.with(|p| p.emoji.clone()))
+                        .text_size(px(15.0))
+                        .w(px(20.0))
+                        .text_center(),
+                )
+                .child(when(
+                    move || !collapsed(),
+                    move || {
+                        text(move || project.with(|p| p.name.clone()))
+                            .text_size(px(13.0))
+                            .number_of_lines(1)
+                            .flex_1()
+                            .text_color(tokens::shell_fg)
+                    },
+                ))
+                .child(when(
+                    move || !collapsed() && open_count() > 0,
+                    move || {
+                        text(move || format!("{}", open_count()))
+                            .text_size(px(10.0))
+                            .tabular_nums()
+                            .text_color(tokens::shell_muted)
+                            .px_1()
+                            .rounded_full()
+                            .bg(tokens::shell_surface_active)
+                    },
+                )),
         )
-        .child(when(
-            move || !collapsed(),
-            move || {
-                text(move || project.with(|p| p.name.clone()))
-                    .text_size(px(13.0))
-                    .number_of_lines(1)
-                    .flex_1()
-                    .text_color(tokens::shell_fg)
-            },
-        ))
-        .child(when(
-            move || !collapsed() && open_count() > 0,
-            move || {
-                text(move || format!("{}", open_count()))
-                    .text_size(px(10.0))
-                    .tabular_nums()
-                    .text_color(tokens::shell_muted)
-                    .px_1()
-                    .rounded_full()
-                    .bg(tokens::shell_surface_active)
-            },
-        ))
 }
 
 fn primary_nav(store: Store) -> impl IntoElement {
@@ -399,53 +444,61 @@ fn nav_row(store: Store, route: &'static Route) -> impl IntoElement {
     let collapsed = move || sidebar_effective_collapsed(store);
     let label = route.title();
     let glyph = route.icon();
-    nsh_base::button()
-        .on_press(move || store.open_or_focus(route.clone()))
-        .accessibility_label(Some(label.clone().into()))
-        .test_id(&format!("nav-{}", route.title()))
-        .min_h(tokens::side_row_h())
-        .py_1()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .px_2()
-        .rounded(tokens::radius_row())
-        .justify_start()
-        .style_when(collapsed, |s| s.justify_center())
-        .bg(move || {
-            if is_active() {
-                tokens::shell_surface_active()
-            } else {
-                theme().background.opacity(0.0)
+    view()
+        .on_aux_click(move |event: &AuxClickEvent| {
+            if event.button == AuxClickButton::Middle {
+                store.open_in_new_tab_route(route.clone());
             }
         })
-        .hover(|s| s.bg(tokens::shell_surface_active))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-        .transition_colors()
-        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .child(icon(move || glyph, px(16.0)).text_color(move || {
-            if is_active() {
-                tokens::accent_ink()
-            } else if is_open() {
-                tokens::shell_fg()
-            } else {
-                tokens::shell_muted()
-            }
-        }))
-        .child(when(
-            move || !collapsed(),
-            move || {
-                text(label.clone())
-                    .text_size(px(13.0))
-                    .number_of_lines(1)
-                    .text_color(move || {
-                        if is_open() {
-                            tokens::shell_fg()
-                        } else {
-                            tokens::shell_muted()
-                        }
-                    })
-            },
-        ))
-        .child(hint(route.title()))
+        .child(
+            nsh_base::button()
+                .on_press(move || store.open_or_focus(route.clone()))
+                .accessibility_label(Some(label.clone().into()))
+                .test_id(&format!("nav-{}", route.title()))
+                .min_h(tokens::side_row_h())
+                .py_1()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .rounded(tokens::radius_row())
+                .justify_start()
+                .style_when(collapsed, |s| s.justify_center())
+                .bg(move || {
+                    if is_active() {
+                        tokens::shell_surface_active()
+                    } else {
+                        theme().background.opacity(0.0)
+                    }
+                })
+                .hover(|s| s.bg(tokens::shell_surface_active))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                .transition_colors()
+                .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
+                .child(icon(move || glyph, px(16.0)).text_color(move || {
+                    if is_active() {
+                        tokens::accent_ink()
+                    } else if is_open() {
+                        tokens::shell_fg()
+                    } else {
+                        tokens::shell_muted()
+                    }
+                }))
+                .child(when(
+                    move || !collapsed(),
+                    move || {
+                        text(label.clone())
+                            .text_size(px(13.0))
+                            .number_of_lines(1)
+                            .text_color(move || {
+                                if is_open() {
+                                    tokens::shell_fg()
+                                } else {
+                                    tokens::shell_muted()
+                                }
+                            })
+                    },
+                ))
+                .child(hint(route.title())),
+        )
 }

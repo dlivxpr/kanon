@@ -63,14 +63,24 @@ impl Store {
             self.open_or_focus(route);
             return;
         }
+        self.open_in_new_tab_route(route);
+    }
+
+    /// Opens `route` directly in a new work tab without replacing the active tab.
+    pub fn open_in_new_tab_route(&self, route: Route) {
         if !self.project_route_eligible(&route) {
             return;
         }
         let store = *self;
         if !self.editor_input_ready({
             let route = route.clone();
-            move || store.open_sidebar_route(route)
+            move || store.open_in_new_tab_route(route)
         }) {
+            return;
+        }
+        if let Route::Document(id) = route
+            && self.focus_existing_document_editor(id)
+        {
             return;
         }
         let today = self.now().date;

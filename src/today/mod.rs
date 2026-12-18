@@ -4,6 +4,7 @@
 //! date, and the task list with overdue badges and circle toggles.
 
 use nsh_base::{button, theme};
+use nsh_core::FadingEdge;
 use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, TaskStatus};
@@ -156,11 +157,19 @@ fn date_nav(
 /// The horizontal strip of 16 days, from two days before the selected
 /// one; today and the selected day are highlighted.
 fn date_strip(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
-    view()
+    scroll()
+        .horizontal()
+        .scrollbar(false)
+        .fading_edge_length(|| FadingEdge::both(px(12.0)))
         .test_id("date-strip")
-        .flex_row()
-        .gap_1()
-        .children((-2..14).map(|offset| date_cell(store, day, offset)))
+        .w_full()
+        .child(
+            view()
+                .flex_row()
+                .gap_1()
+                .w_full()
+                .children((-2..14).map(|offset| date_cell(store, day, offset))),
+        )
 }
 
 fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElement {
@@ -178,7 +187,7 @@ fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElemen
         .on_press(move || store.set_selected_date(cell_date()))
         .accessibility_label(move || Some(format!("选择 {}", cell_date()).into()))
         .flex_1()
-        .min_w(px(0.0))
+        .min_w(px(40.0))
         .flex_col()
         .items_center()
         .gap(px(2.0))

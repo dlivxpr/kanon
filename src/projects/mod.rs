@@ -263,11 +263,26 @@ fn scope_chip(store: Store, project_id: i64) -> impl IntoElement {
                     }
                     .into()
                 };
-                app_button_with_icon(ButtonKind::Ghost, Icon::Books, label, move || {
-                    if let Some(target) = target() {
-                        store.open_book(target.book_id);
-                    }
-                })
+                view()
+                    .on_aux_click(move |event: &AuxClickEvent| {
+                        if event.button == AuxClickButton::Middle
+                            && let Some(target) = target()
+                        {
+                            store.open_in_new_tab_route(crate::shell::tabs::Route::Book(
+                                target.book_id,
+                            ));
+                        }
+                    })
+                    .child(app_button_with_icon(
+                        ButtonKind::Ghost,
+                        Icon::Books,
+                        label,
+                        move || {
+                            if let Some(target) = target() {
+                                store.open_book(target.book_id);
+                            }
+                        },
+                    ))
             },
         ))
 }

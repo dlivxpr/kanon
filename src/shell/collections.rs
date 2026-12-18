@@ -100,13 +100,26 @@ fn favorite_row(store: Store, entry: FavoriteEntry) -> impl IntoElement {
         .border_b_1()
         .border_color(tokens::border_subtle)
         .child(
-            view().flex_1().min_w(px(0.0)).child(
-                button()
-                    .on_press(move || match kind {
-                        FavoriteKind::Book => store.open_book(id),
-                        FavoriteKind::Document => store.open_document(id),
-                        FavoriteKind::Project => store.open_project(id),
-                    })
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .on_aux_click(move |event: &AuxClickEvent| {
+                    if event.button == AuxClickButton::Middle {
+                        let route = match kind {
+                            FavoriteKind::Book => Route::Book(id),
+                            FavoriteKind::Document => Route::Document(id),
+                            FavoriteKind::Project => Route::Project(id),
+                        };
+                        store.open_in_new_tab_route(route);
+                    }
+                })
+                .child(
+                    button()
+                        .on_press(move || match kind {
+                            FavoriteKind::Book => store.open_book(id),
+                            FavoriteKind::Document => store.open_document(id),
+                            FavoriteKind::Project => store.open_project(id),
+                        })
                     .accessibility_label(Some(accessibility.into()))
                     .flex_row()
                     .justify_start()

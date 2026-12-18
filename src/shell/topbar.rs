@@ -1,6 +1,6 @@
 //! The themed window chrome and the icon-only work tab strip.
 
-use nsh_core::PointerEvents;
+use nsh_core::{FadingEdge, PointerEvents};
 use nsh_core::element::desktop::title_bar;
 use nsh_core::prelude::*;
 
@@ -203,6 +203,7 @@ fn tab_strip(store: Store) -> View {
             scroll()
                 .horizontal()
                 .scrollbar(false)
+                .fading_edge_length(|| FadingEdge::both(px(12.0)))
                 .window_drag(false)
                 .h_full()
                 .test_id("tab-strip")
@@ -323,6 +324,11 @@ fn tab_chip(
     };
     view()
         .test_id(&format!("tab-chip-{chip_id}"))
+        .on_aux_click(move |event: &AuxClickEvent| {
+            if event.button == AuxClickButton::Middle {
+                store.close_tab(id());
+            }
+        })
         .drag_value(move || DragValue::new(TabDragValue(id())))
         .drag_preview(drag_preview_capsule(
             move || tab.with(|tab| tab.current.icon()),

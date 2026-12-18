@@ -106,6 +106,10 @@ fn global_shortcuts_trigger_their_workbench_actions() -> Result<(), String> {
     app.press_key("mod+tab")?;
     app.wait_for("id:date-strip")?;
 
+    // mod+, opens Settings.
+    app.press_key("mod+,")?;
+    app.wait_for("text:自定义你的 Kanon 工作区")?;
+
     // mod+k and mod+j both open the command palette. The first Escape
     // leaves the focused search field (the desktops' behavior), the
     // second reaches the dialog and closes it.
@@ -220,11 +224,12 @@ fn settings_labels_match(os: Os) -> Result<(), String> {
     let cycle_tab = if apple { "⌘⇥" } else { "Ctrl+Tab" };
     let doc_replace = if apple { "⌥⌘F" } else { "Ctrl+H" };
     let publish_note = if apple { "⌘↩" } else { "Ctrl+Enter" };
-    let expected_rows: [(&str, Vec<String>); 13] = [
+    let expected_rows: [(&str, Vec<String>); 14] = [
         (
             "打开全局搜索与命令面板",
             vec![format!("{prefix}J"), format!("{prefix}K")],
         ),
+        ("打开设置", vec![format!("{prefix},")]),
         ("新建工作标签页", vec![format!("{prefix}T")]),
         ("恢复刚关闭的标签页", vec![shift_reopen.into()]),
         ("关闭当前标签页", vec![format!("{prefix}W")]),

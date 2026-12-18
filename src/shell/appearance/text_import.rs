@@ -21,7 +21,7 @@ const EXTENSIONS: [&str; 3] = ["md", "markdown", "txt"];
 pub(super) fn import_control(
     store: Store,
     busy: Signal<bool>,
-    notice: Signal<Option<(bool, String)>>,
+    notice: Signal<Option<(bool, String, Option<String>)>>,
 ) -> impl IntoElement {
     let books = computed(move || store.knowledge_bases());
     let owner = Owner::current();
@@ -59,7 +59,7 @@ fn pick_document(
     store: Store,
     book_id: i64,
     busy: Signal<bool>,
-    notice: Signal<Option<(bool, String)>>,
+    notice: Signal<Option<(bool, String, Option<String>)>>,
 ) {
     busy.set(true);
     notice.set(None);
@@ -77,7 +77,7 @@ fn pick_document(
             Ok(None) => None,
             Err(error) => {
                 log::warn!("document import picker failed: {error}");
-                notice.set(Some((false, "无法打开文件对话框。请重试。".to_owned())));
+                notice.set(Some((false, "无法打开文件对话框。请重试。".to_owned(), None)));
                 None
             }
         };
@@ -94,13 +94,14 @@ fn pick_document(
             notice.set(Some((
                 false,
                 "请选择 Markdown 或 UTF-8 文本文件。".to_owned(),
+                None,
             )));
             return;
         }
         let body = match read_text(&path) {
             Ok(body) => body,
             Err(message) => {
-                notice.set(Some((false, message.to_owned())));
+                notice.set(Some((false, message.to_owned(), None)));
                 return;
             }
         };
@@ -116,6 +117,7 @@ fn pick_document(
             None => notice.set(Some((
                 false,
                 "无法导入。请确认知识库仍存在、工作区可写，然后重试。".to_owned(),
+                None,
             ))),
         }
     });

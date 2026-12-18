@@ -3,7 +3,8 @@ mod text_import;
 
 use nsh_base::{ButtonElement, button, theme};
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
-use nsh_core::{platform::Appearance, prelude::*};
+use nsh_core::platform::{Appearance, Os};
+use nsh_core::prelude::*;
 
 use crate::ui::{
     chrome::{Icon, icon},
@@ -31,8 +32,8 @@ pub(super) const PREF_UI_FONT: &str = "ui_font";
 pub(super) const PREF_TEXT_SIZE: &str = "text_size";
 pub(super) const PREF_DENSITY: &str = "density";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Page {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SettingsPage {
     General,
     Appearance,
     Editor,
@@ -41,6 +42,8 @@ enum Page {
     Shortcuts,
     About,
 }
+
+type Page = SettingsPage;
 
 const PAGES: [(Page, &str, Icon); 7] = [
     (Page::General, "通用", Icon::Settings),
@@ -53,7 +56,7 @@ const PAGES: [(Page, &str, Icon); 7] = [
 ];
 
 pub fn settings_view(store: Store) -> impl IntoElement {
-    let page = signal(Page::General);
+    let page = store.settings_page;
     let failed = signal(false);
     let compact = move || {
         let width = window().width.0;
@@ -674,43 +677,60 @@ fn settings_card() -> View {
         .border_color(tokens::border_subtle)
 }
 
+fn reveal_label() -> &'static str {
+    if os() == Os::MacOs {
+        "在访达中显示"
+    } else {
+        "在资源管理器中显示"
+    }
+}
+
+pub(super) async fn export_workspace_backup(store: Store) -> Option<(bool, String, Option<String>)> {
+    let result = pick_save_path(
+        SaveDialog::new()
+            .title("导出工作区备份")
+            .button_label("导出")
+            .file_name(format!("kanon-{}.sqlite3", store.now().date))
+            .filter(FileFilter::new("Kanon 工作区备份", ["sqlite3"])),
+    )
+    .await;
+    match result {
+        Ok(Some(path)) => match store.export_backup(&path) {
+            Ok(()) => Some((
+                true,
+                format!("备份已保存到 {}", path.display()),
+                Some(path.to_string_lossy().into_owned()),
+            )),
+            Err(crate::domain::WorkspaceError::Io(error))
+                if error.kind() == std::io::ErrorKind::AlreadyExists =>
+            {
+                Some((false, "文件已存在。请选择一个新文件名。".to_owned(), None))
+            }
+            Err(error) => {
+                log::warn!("workspace backup failed: {error}");
+                Some((
+                    false,
+                    "无法保存备份。请检查目标文件夹是否可写，然后重试。".to_owned(),
+                    None,
+                ))
+            }
+        },
+        Ok(None) => None,
+        Err(error) => {
+            log::warn!("workspace backup picker failed: {error}");
+            Some((false, "无法打开保存对话框。请重试。".to_owned(), None))
+        }
+    }
+}
+
 fn data_page(store: Store, content: View) -> View {
     let busy = signal(false);
-    let notice = signal(None::<(bool, String)>);
+    let notice = signal(None::<(bool, String, Option<String>)>);
     let export = move || {
         busy.set(true);
         notice.set(None);
         spawn(async move {
-            let result = pick_save_path(
-                SaveDialog::new()
-                    .title("导出工作区备份")
-                    .button_label("导出")
-                    .file_name(format!("kanon-{}.sqlite3", store.now().date))
-                    .filter(FileFilter::new("Kanon 工作区备份", ["sqlite3"])),
-            )
-            .await;
-            let status = match result {
-                Ok(Some(path)) => match store.export_backup(&path) {
-                    Ok(()) => Some((true, format!("备份已保存到 {}", path.display()))),
-                    Err(crate::domain::WorkspaceError::Io(error))
-                        if error.kind() == std::io::ErrorKind::AlreadyExists =>
-                    {
-                        Some((false, "文件已存在。请选择一个新文件名。".to_owned()))
-                    }
-                    Err(error) => {
-                        log::warn!("workspace backup failed: {error}");
-                        Some((
-                            false,
-                            "无法保存备份。请检查目标文件夹是否可写，然后重试。".to_owned(),
-                        ))
-                    }
-                },
-                Ok(None) => None,
-                Err(error) => {
-                    log::warn!("workspace backup picker failed: {error}");
-                    Some((false, "无法打开保存对话框。请重试。".to_owned()))
-                }
-            };
+            let status = export_workspace_backup(store).await;
             notice.set(status);
             busy.set(false);
         });
@@ -739,17 +759,31 @@ fn data_page(store: Store, content: View) -> View {
             text_import::import_control(store, busy, notice),
         ))
         .child(dynamic(move || {
-            notice.get().map(|(success, message)| {
-                text(message)
-                    .role(AccessibilityRole::Status)
-                    .text_sm()
-                    .text_color(move || {
-                        if success {
-                            tokens::positive()
-                        } else {
-                            tokens::danger()
-                        }
-                    })
+            notice.get().map(|(success, message, opt_path)| {
+                let mut row = view().flex_row().gap_2().items_center().child(
+                    text(message)
+                        .role(AccessibilityRole::Status)
+                        .text_sm()
+                        .text_color(move || {
+                            if success {
+                                tokens::positive()
+                            } else {
+                                tokens::danger()
+                            }
+                        }),
+                );
+                if let Some(path) = opt_path {
+                    row = row.child(
+                        app_button(ButtonKind::Soft, reveal_label(), move || {
+                            let p = path.clone();
+                            spawn(async move {
+                                let _ = reveal_path(p).await;
+                            });
+                        })
+                        .test_id("reveal-export-path"),
+                    );
+                }
+                row
             })
         }))
 }
@@ -764,13 +798,37 @@ fn workspace_status_card(store: Store) -> View {
         ("任务", |s| s.tasks),
         ("小记", |s| s.quick_notes),
     ];
-    settings_card()
+    let card = settings_card()
         .child(section_heading("本地工作区状态"))
         .child(
             text("数据不会上传。备份可单独打开，不会覆盖当前工作区。")
                 .text_sm()
                 .text_color(tokens::fg_muted),
+        );
+    
+    let card = if let Some(path) = store.db_path() {
+        let reveal_target = path.clone();
+        card.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(text(path).text_sm().text_color(tokens::fg_muted).flex_1())
+                .child(
+                    app_button(ButtonKind::Soft, reveal_label(), move || {
+                        let p = reveal_target.clone();
+                        spawn(async move {
+                            let _ = reveal_path(p).await;
+                        });
+                    })
+                    .test_id("reveal-workspace-path"),
+                ),
         )
+    } else {
+        card
+    };
+
+    card
         .child(
             view()
                 .flex_row()

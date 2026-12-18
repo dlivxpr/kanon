@@ -18,6 +18,8 @@ use nsh_core::prelude::*;
 
 /// Opens the global search and command palette.
 pub const OPEN_SEARCH: &str = "workspace::OpenSearch";
+/// Opens the workspace Settings view.
+pub const OPEN_SETTINGS: &str = "workspace::OpenSettings";
 /// Opens a new work tab (the Start workbench).
 pub const NEW_TAB: &str = "workspace::NewTab";
 /// Reopens the most recently closed work tab.
@@ -47,6 +49,7 @@ pub const PUBLISH_QUICK_NOTE: &str = "workspace::PublishQuickNote";
 /// not registered here.
 pub const GLOBAL_ACTIONS: &[&str] = &[
     OPEN_SEARCH,
+    OPEN_SETTINGS,
     NEW_TAB,
     REOPEN_TAB,
     CLOSE_TAB,
@@ -67,6 +70,7 @@ pub struct ShortcutRow {
 /// The Settings shortcut reference in display order.
 pub const SHORTCUT_ROWS: &[ShortcutRow] = &[
     ShortcutRow { title: "打开全局搜索与命令面板", actions: &[OPEN_SEARCH] },
+    ShortcutRow { title: "打开设置", actions: &[OPEN_SETTINGS] },
     ShortcutRow { title: "新建工作标签页", actions: &[NEW_TAB] },
     ShortcutRow { title: "恢复刚关闭的标签页", actions: &[REOPEN_TAB] },
     ShortcutRow { title: "关闭当前标签页", actions: &[CLOSE_TAB] },
@@ -89,6 +93,7 @@ const WORKBENCH_BINDINGS: &str = r#"[
         "bindings": {
             "mod+k": "workspace::OpenSearch",
             "mod+j": "workspace::OpenSearch",
+            "mod+,": "workspace::OpenSettings",
             "mod+t": "workspace::NewTab",
             "mod+shift+t": "workspace::ReopenTab",
             "mod+w": "workspace::CloseTab",
@@ -176,12 +181,35 @@ pub(crate) fn register(actions: &[&str], dispatch: impl Fn(&Action) + 'static) {
     }
 }
 
+/// Reactive bus allowing menu items (e.g. macOS Edit -> Find, View -> Toggle Read/Edit)
+/// to invoke view-scoped actions registered via [`on_key_with_action`].
+#[derive(Clone, Copy)]
+struct ActionBus {
+    latest: Signal<Option<(u64, &'static str)>>,
+}
+
+/// Provides the workbench-scoped action bus once at the workbench root.
+pub(crate) fn provide_action_bus() {
+    provide_context(ActionBus {
+        latest: signal(None),
+    });
+}
+
+/// Dispatches a view-scoped action (such as [`DOCUMENT_FIND`] or [`TOGGLE_READ_EDIT`])
+/// to the currently mounted view listening via [`on_key_with_action`].
+pub(crate) fn dispatch_action(action: &'static str) {
+    if let Some(bus) = use_context::<ActionBus>() {
+        let next_seq = bus.latest.get_untracked().map_or(1, |(seq, _)| seq + 1);
+        bus.latest.set(Some((next_seq, action)));
+    }
+}
+
 /// Registers `handler` for every keystroke the shared keymap binds
 /// `action` to, with per-view `options` (focus gating). View-scoped
 /// shortcuts (the Document toggle, the Quick Note composer) use this so
 /// their keystrokes still come from the shared table.
 pub(crate) fn on_key_with_action(
-    action: &str,
+    action: &'static str,
     options: KeyOptions,
     handler: impl Fn(&str) + 'static,
 ) {
@@ -189,6 +217,25 @@ pub(crate) fn on_key_with_action(
     for keystroke in keystrokes(action) {
         let handler = handler.clone();
         on_key_with(&keystroke.to_string(), options, move |keys| handler(keys));
+    }
+    if let Some(bus) = use_context::<ActionBus>() {
+        let last_seq = stored(bus.latest.get_untracked().map_or(0, |(seq, _)| seq));
+        effect(move || {
+            let Some((seq, dispatched)) = bus.latest.get() else {
+                return;
+            };
+            let is_new = last_seq.with(|seen| {
+                if seq > *seen {
+                    *seen = seq;
+                    true
+                } else {
+                    false
+                }
+            });
+            if is_new && dispatched == action {
+                handler("");
+            }
+        });
     }
 }
 
@@ -225,6 +272,8 @@ mod tests {
 
     #[test]
     fn labels_follow_the_platforms_conventions() {
+        assert_eq!(labels(Os::MacOs, OPEN_SETTINGS), ["⌘,"]);
+        assert_eq!(labels(Os::Windows, OPEN_SETTINGS), ["Ctrl+,"]);
         assert_eq!(labels(Os::MacOs, TOGGLE_READ_EDIT), ["⌘E"]);
         assert_eq!(labels(Os::Windows, TOGGLE_READ_EDIT), ["Ctrl+E"]);
         assert_eq!(labels(Os::MacOs, DOCUMENT_FIND), ["⌘F"]);
@@ -311,6 +360,7 @@ mod tests {
             let publish_note = if apple { "⌘↩" } else { "Ctrl+Enter" };
             [
                 vec![format!("{prefix}J"), format!("{prefix}K")],
+                vec![format!("{prefix},")],
                 vec![format!("{prefix}T")],
                 vec![shift_reopen.into()],
                 vec![format!("{prefix}W")],

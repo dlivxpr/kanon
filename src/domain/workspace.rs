@@ -536,6 +536,13 @@ impl Workspace {
         Ok(())
     }
 
+    pub fn db_path(&self) -> Option<String> {
+        self.conn
+            .path()
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+    }
+
     /// Exports a consistent snapshot, including history, Trash, and
     /// relationships. The destination must be a new file.
     pub fn export_backup(&self, destination: &Path) -> Result<()> {

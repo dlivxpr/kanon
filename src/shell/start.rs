@@ -205,6 +205,11 @@ fn recent_section(store: Store) -> impl IntoElement {
                     .gap_2()
                     .border_b_1()
                     .border_color(tokens::border_subtle)
+                    .on_aux_click(move |event: &AuxClickEvent| {
+                        if event.button == AuxClickButton::Middle {
+                            store.open_in_new_tab_route(Route::Document(id()));
+                        }
+                    })
                     .child(
                         nsh_base::button()
                             .on_press(move || store.open_document(id()))

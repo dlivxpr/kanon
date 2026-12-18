@@ -18,6 +18,7 @@ pub mod tabs;
 pub mod task_detail;
 pub mod task_row;
 pub mod topbar;
+mod desktop_menus;
 
 use nsh_core::prelude::*;
 
@@ -81,8 +82,16 @@ pub fn workbench(store: Store) -> View {
             untracked(|| store.record_document_visit(id));
         }
     });
+    keymap::provide_action_bus();
     register_workbench_shortcuts(store, search_open);
+    desktop_menus::register(store, search_open, create_open);
     view()
+        .test_id("workbench-root")
+        .on_aux_click(move |event: &AuxClickEvent| match event.button {
+            AuxClickButton::Back => store.back(),
+            AuxClickButton::Forward => store.forward(),
+            _ => {}
+        })
         .flex_1()
         .min_h(px(0.0))
         .flex_col()
@@ -234,6 +243,7 @@ fn context_body(
 fn register_workbench_shortcuts(store: Store, search_open: Signal<bool>) {
     keymap::register(keymap::GLOBAL_ACTIONS, move |action| match action.name() {
         keymap::OPEN_SEARCH => search_open.set(true),
+        keymap::OPEN_SETTINGS => store.open_or_focus(Route::Settings),
         keymap::NEW_TAB => store.open_new_tab(),
         keymap::CLOSE_TAB => close_active_tab(store),
         keymap::REOPEN_TAB => store.reopen_tab(),

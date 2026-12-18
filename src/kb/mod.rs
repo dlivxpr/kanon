@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use nsh_base::theme;
 use nsh_core::PointerEvents;
 use nsh_core::prelude::*;
+use nsh_core::FadingEdge;
 
 use crate::domain::{BookStats, CatalogEntry, KnowledgeBase, KnowledgeBasePatch};
 use crate::shell::store::Store;
@@ -348,16 +349,24 @@ fn book_card(
                 .min_w(px(0.0))
                 .gap_1()
                 .child(
-                    nsh_base::button()
-                        .on_press(open)
-                        .accessibility_label(Some(format!("打开知识库 {title}").into()))
-                        .items_center()
+                    view()
+                        .on_aux_click(move |event: &AuxClickEvent| {
+                            if event.button == AuxClickButton::Middle {
+                                store.open_in_new_tab_route(Route::Book(id));
+                            }
+                        })
                         .child(
-                            text(title.clone())
-                                .text_size(px(14.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens::fg_primary)
-                                .number_of_lines(1),
+                            nsh_base::button()
+                                .on_press(open)
+                                .accessibility_label(Some(format!("打开知识库 {title}").into()))
+                                .items_center()
+                                .child(
+                                    text(title.clone())
+                                        .text_size(px(14.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(tokens::fg_primary)
+                                        .number_of_lines(1),
+                                ),
                         ),
                 )
                 .child(
@@ -953,6 +962,16 @@ pub fn catalog_sidebar(
                 visible.with(|rows| rows.get(i).map_or(0, |entry| entry.node.id))
             })
             .estimated_item_size(px(32.0))
+            .fading_edge_length(move || {
+                if store.trashed_catalog_nodes(book_id).is_empty() {
+                    FadingEdge::both(px(12.0))
+                } else {
+                    FadingEdge {
+                        start: px(12.0),
+                        end: px(0.0),
+                    }
+                }
+            })
             .content_padding(px(8.0))
             .row_gap(px(2.0))
             .flex_1()
@@ -1262,45 +1281,55 @@ fn home_row(
     book_id: i64,
     focus: CatalogFocus,
     nav: CatalogNav,
-    dismiss_overlay: impl Fn() + 'static,
-) -> nsh_base::ButtonElement {
+    dismiss_overlay: impl Fn() + Copy + 'static,
+) -> impl IntoElement {
     let active = focus == CatalogFocus::Home;
-    nsh_base::button()
-        .on_press(move || {
-            dismiss_overlay();
-            match nav {
-                CatalogNav::Book => store.open_book(book_id),
-                CatalogNav::Project { .. } => store.set_project_document(None),
-            }
-        })
-        .accessibility_label("首页")
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-        .min_h(px(30.0))
-        .py_0p5()
+    view()
         .w_full()
-        .flex_row()
-        .justify_start()
-        .items_center()
-        .gap_2()
-        .px_2()
-        .rounded(tokens::radius_row())
-        .bg(move || {
-            if active {
-                tokens::accent_soft()
-            } else {
-                theme().background.opacity(0.0)
+        .on_aux_click(move |event: &AuxClickEvent| {
+            if event.button == AuxClickButton::Middle && matches!(nav, CatalogNav::Book) {
+                dismiss_overlay();
+                store.open_in_new_tab_route(Route::Book(book_id));
             }
         })
-        .text_color(move || {
-            if active {
-                tokens::accent()
-            } else {
-                tokens::fg_muted()
-            }
-        })
-        .hover(|s| s.bg(tokens::control_hover))
-        .child(icon(Icon::Home, px(14.0)))
-        .child(text("首页").text_size(px(13.0)))
+        .child(
+            nsh_base::button()
+                .on_press(move || {
+                    dismiss_overlay();
+                    match nav {
+                        CatalogNav::Book => store.open_book(book_id),
+                        CatalogNav::Project { .. } => store.set_project_document(None),
+                    }
+                })
+                .accessibility_label("首页")
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                .min_h(px(30.0))
+                .py_0p5()
+                .w_full()
+                .flex_row()
+                .justify_start()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .rounded(tokens::radius_row())
+                .bg(move || {
+                    if active {
+                        tokens::accent_soft()
+                    } else {
+                        theme().background.opacity(0.0)
+                    }
+                })
+                .text_color(move || {
+                    if active {
+                        tokens::accent()
+                    } else {
+                        tokens::fg_muted()
+                    }
+                })
+                .hover(|s| s.bg(tokens::control_hover))
+                .child(icon(Icon::Home, px(14.0)))
+                .child(text("首页").text_size(px(13.0))),
+        )
 }
 
 fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
@@ -1719,53 +1748,74 @@ fn catalog_row(
                     }))
             })
             .otherwise(move || {
-                nsh_base::button()
-                    .on_press(move || {
-                        let Some((doc, id, was_expanded)) = entry.with_untracked(|entry| {
-                            entry.as_ref().map(|entry| {
-                                (entry.node.document_id, entry.node.id, entry.node.expanded)
-                            })
-                        }) else {
-                            return;
-                        };
-                        if let Some(doc_id) = doc {
-                            dismiss_overlay();
-                            match nav {
-                                CatalogNav::Book => store.open_document(doc_id),
-                                CatalogNav::Project { .. } => {
-                                    store.set_project_document(Some(doc_id))
-                                }
-                            }
-                        } else {
-                            store.set_node_expanded(id, !was_expanded);
-                        }
-                    })
-                    .accessibility_label(move || Some(title().into()))
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                view()
                     .flex_1()
                     .min_w(px(0.0))
-                    .flex_row()
-                    .justify_start()
-                    .items_center()
-                    .gap_2()
+                    .on_aux_click(move |event: &AuxClickEvent| {
+                        if event.button == AuxClickButton::Middle
+                            && let Some(doc_id) = entry.with_untracked(|entry| {
+                                entry.as_ref().and_then(|entry| entry.node.document_id)
+                            })
+                        {
+                            dismiss_overlay();
+                            store.open_in_new_tab_route(Route::Document(doc_id));
+                        }
+                    })
                     .child(
-                        icon(
-                            move || {
-                                if is_document() {
-                                    Icon::Document
+                        nsh_base::button()
+                            .on_press(move || {
+                                let Some((doc, id, was_expanded)) =
+                                    entry.with_untracked(|entry| {
+                                        entry.as_ref().map(|entry| {
+                                            (
+                                                entry.node.document_id,
+                                                entry.node.id,
+                                                entry.node.expanded,
+                                            )
+                                        })
+                                    })
+                                else {
+                                    return;
+                                };
+                                if let Some(doc_id) = doc {
+                                    dismiss_overlay();
+                                    match nav {
+                                        CatalogNav::Book => store.open_document(doc_id),
+                                        CatalogNav::Project { .. } => {
+                                            store.set_project_document(Some(doc_id))
+                                        }
+                                    }
                                 } else {
-                                    Icon::Folder
+                                    store.set_node_expanded(id, !was_expanded);
                                 }
-                            },
-                            px(14.0),
-                        )
-                        .text_color(tokens::fg_muted),
-                    )
-                    .child(
-                        text(title)
-                            .text_size(px(13.0))
-                            .number_of_lines(1)
-                            .text_color(tokens::fg_primary),
+                            })
+                            .accessibility_label(move || Some(title().into()))
+                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex_row()
+                            .justify_start()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                icon(
+                                    move || {
+                                        if is_document() {
+                                            Icon::Document
+                                        } else {
+                                            Icon::Folder
+                                        }
+                                    },
+                                    px(14.0),
+                                )
+                                .text_color(tokens::fg_muted),
+                            )
+                            .child(
+                                text(title)
+                                    .text_size(px(13.0))
+                                    .number_of_lines(1)
+                                    .text_color(tokens::fg_primary),
+                            ),
                     )
             }),
         )
@@ -2186,6 +2236,15 @@ fn home_catalog_row(
         .gap_2()
         .pl(move || px(depth() as f32 * 15.0))
         .py(px(4.0))
+        .on_aux_click(move |event: &AuxClickEvent| {
+            if event.button == AuxClickButton::Middle
+                && let Some(doc_id) = entry.with_untracked(|entry| {
+                    entry.as_ref().and_then(|entry| entry.node.document_id)
+                })
+            {
+                store.open_in_new_tab_route(Route::Document(doc_id));
+            }
+        })
         .child(
             nsh_base::button()
                 .on_press(move || {
