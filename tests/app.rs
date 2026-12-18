@@ -3320,3 +3320,261 @@ fn workbench_renders_svg_icons_without_unicode_or_emoji_glyphs() -> Result<(), S
     let _ = std::fs::remove_file(path);
     Ok(())
 }
+
+fn start_with_os(path: &std::path::Path, now: &str, os: nsh_core::platform::Os) -> Headless {
+    let path = path.to_string_lossy().into_owned();
+    let now = now.to_owned();
+    let tokens = nsh_base::Theme::from_json(include_str!("../theme.json"))
+        .expect("theme.json")
+        .into_tokens();
+    Headless::start(EngineConfig {
+        viewport: Size::new(Points(1280.0), Points(800.0)),
+        environment: nsh_engine::Environment {
+            os,
+            reduce_motion: true,
+            ..Default::default()
+        },
+        ..EngineConfig::new(
+            Root::new::<nsh_app_kanon::App>(move || AppProps {
+                workspace_path: Some(path.clone()).into(),
+                fixed_now: Some(now.clone()).into(),
+            })
+            .tokens(tokens),
+        )
+    })
+    .expect("start Kanon")
+}
+
+#[test]
+fn document_find_bar_highlights_navigates_preserves_across_modes_and_returns_focus_on_escape()
+-> Result<(), String> {
+    let path = temp_db("doc-find-bar");
+    seed(&path, "2026-11-20 09:00", |ws| {
+        let book = ws.create_knowledge_base("手册").expect("kb");
+        let doc = ws.create_document(book.id, None, "检索文档").expect("doc");
+        ws.save_document(
+            doc.id,
+            "检索文档",
+            "Alpha one\n\nalphaPin two\n\nalpha three",
+        )
+        .expect("seed body");
+    });
+    let mut app = start_with_os(&path, "2026-11-20 09:00", nsh_core::platform::Os::MacOs);
+    open_seeded_document(&mut app, "检索文档")?;
+    app.wait_for("Alpha one")?;
+
+    let paper_before = app
+        .screen()
+        .layout("id:document-paper")?
+        .expect("document-paper layout")
+        .bounds;
+
+    // Reading mode: mod+f opens floating find bar without shifting paper layout.
+    app.press_key("mod+f")?;
+    app.wait_for("id:document-find-bar")?;
+    app.wait_for("id:document-find-input")?;
+    assert!(
+        !app.screen().matches("id:document-replace-input")?,
+        "reading mode must not expose replace row"
+    );
+    let paper_after = app
+        .screen()
+        .layout("id:document-paper")?
+        .expect("document-paper layout")
+        .bounds;
+    assert_eq!(
+        paper_before, paper_after,
+        "opening floating find bar must not shift document-paper layout"
+    );
+
+    // Type query: highlights matches, shows i / N, navigates next/prev.
+    app.type_text("id:document-find-input", "alpha")?;
+    app.wait_for("id:document-find-bar >> text:1 / 3")?;
+    assert_no_ui_icon_glyphs(&app, "DocumentFindBar");
+    for btn in [
+        "id:document-find-case",
+        "id:document-find-whole",
+        "id:document-find-prev",
+        "id:document-find-next",
+        "id:document-find-close",
+    ] {
+        assert_square_hit_target(&app, btn)?;
+    }
+
+    // Active match ("Alpha") uses accent-soft + accent-ink; passive match ("alpha") uses warning-soft.
+    let active_style = app.screen().span_style("id:document-paper >> text:Alpha one")?;
+    let passive_style = app.screen().span_style("id:document-paper >> text:alpha three")?;
+    assert!(active_style.background.is_some(), "active match has background highlight");
+    assert!(passive_style.background.is_some(), "passive match has background highlight");
+    assert_ne!(
+        active_style.background, passive_style.background,
+        "active match and passive match use distinct semantic highlight washes"
+    );
+    assert_ne!(
+        active_style.color, passive_style.color,
+        "active match uses high-contrast accent-ink foreground"
+    );
+
+    app.press("id:document-find-next")?;
+    app.wait_for("id:document-find-bar >> text:2 / 3")?;
+    app.press("id:document-find-next")?;
+    app.wait_for("id:document-find-bar >> text:3 / 3")?;
+    app.press("id:document-find-next")?;
+    app.wait_for("id:document-find-bar >> text:1 / 3")?;
+    app.press("id:document-find-prev")?;
+    app.wait_for("id:document-find-bar >> text:3 / 3")?;
+
+    // Case-sensitive and whole-word toggles preserve the current match when it still matches.
+    app.press("id:document-find-case")?;
+    app.wait_for("id:document-find-bar >> text:2 / 2")?;
+    app.press("id:document-find-case")?;
+    app.wait_for("id:document-find-bar >> text:3 / 3")?;
+
+    app.press("id:document-find-whole")?;
+    app.wait_for("id:document-find-bar >> text:2 / 2")?;
+
+    // Toggle reading -> editing preserves query and match state, unlocks replace toggle.
+    app.press_key("mod+e")?;
+    app.wait_for("完成")?;
+    app.wait_for("id:document-find-bar")?;
+    app.wait_for("id:document-find-toggle-replace")?;
+    assert_eq!(
+        app.screen().input_field_text("id:document-find-input")?,
+        Some("alpha")
+    );
+    app.wait_for("id:document-find-bar >> text:2 / 2")?;
+
+    // Expand replace row in editing mode, then toggle back to reading: collapses replace, keeps query.
+    app.press("id:document-find-toggle-replace")?;
+    app.wait_for("id:document-replace-input")?;
+    app.press_key("mod+e")?;
+    app.wait_for("编辑")?;
+    app.wait_for("id:document-find-bar")?;
+    assert!(!app.screen().matches("id:document-replace-input")?);
+    assert_eq!(
+        app.screen().input_field_text("id:document-find-input")?,
+        Some("alpha")
+    );
+    app.wait_for("id:document-find-bar >> text:2 / 2")?;
+
+    // Escape closes the bar and restores focus to the Document body.
+    app.clear_commands();
+    app.press_key("escape")?;
+    app.wait_for_gone("id:document-find-bar", Duration::from_secs(2))?;
+    assert!(
+        app.screen()
+            .commands()
+            .iter()
+            .any(|(_, cmd)| matches!(cmd, nsh_core::Command::Focus)),
+        "closing find bar in reading mode focuses the Document body"
+    );
+
+    // Also verify Escape in editing mode restores focus directly to the Document body for typing.
+    app.press_key("mod+e")?;
+    app.wait_for("完成")?;
+    app.press_key("mod+f")?;
+    app.wait_for("id:document-find-bar")?;
+    app.type_text("id:document-find-input", "alpha")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:document-find-bar", Duration::from_secs(2))?;
+    app.press_key("shift+z")?;
+    app.wait_for("Z one")?;
+
+    // Close button also closes the bar and restores focus to the Document body.
+    app.press_key("mod+f")?;
+    app.wait_for("id:document-find-bar")?;
+    app.press("id:document-find-close")?;
+    app.wait_for_gone("id:document-find-bar", Duration::from_secs(2))?;
+    app.press_key("shift+x")?;
+    app.wait_for("ZX one")?;
+
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+fn verify_replace_flow_for_os(
+    os: nsh_core::platform::Os,
+    replace_shortcut: &str,
+) -> Result<(), String> {
+    use nsh_app_kanon::domain::NewTask;
+    let path = temp_db(&format!("doc-replace-{}", format!("{os:?}").to_lowercase()));
+    let (doc_id, task_id) = seed(&path, "2026-11-20 09:00", |ws| {
+        let task = ws
+            .create_task(&NewTask {
+                title: "关联发布任务".to_owned(),
+                ..Default::default()
+            })
+            .expect("task");
+        let book = ws.create_knowledge_base("手册").expect("kb");
+        let doc = ws.create_document(book.id, None, "替换文档").expect("doc");
+        let body = format!(
+            "Alpha one\n\n- [ ] Alpha checklist\n\n@task({})\n\nAlpha two",
+            task.task.id
+        );
+        ws.save_document(doc.id, "替换文档", &body).expect("seed body");
+        (doc.id, task.task.id)
+    });
+
+    let mut app = start_with_os(&path, "2026-11-20 09:00", os);
+    open_seeded_document(&mut app, "替换文档")?;
+    app.wait_for("Alpha one")?;
+    app.wait_for("关联发布任务")?;
+
+    // Enter editing mode and invoke platform replace shortcut.
+    app.press("编辑")?;
+    app.wait_for("完成")?;
+    app.press_key(replace_shortcut)?;
+    app.wait_for("id:document-find-bar")?;
+    app.wait_for("id:document-replace-input")?;
+
+    app.type_text("id:document-find-input", "Alpha")?;
+    app.wait_for("id:document-find-bar >> text:1 / 3")?;
+    app.type_text("id:document-replace-input", "Beta")?;
+
+    // Single replace replaces first occurrence and advances to next.
+    app.press("id:document-replace-one")?;
+    app.wait_for("Beta one")?;
+    app.wait_for("id:document-find-bar >> text:1 / 2")?;
+
+    // Replace all replaces remaining 2 occurrences in one undoable step.
+    app.press("id:document-replace-all")?;
+    app.wait_for("Beta checklist")?;
+    app.wait_for("Beta two")?;
+    app.wait_for("id:document-find-bar >> text:0 / 0")?;
+
+    // Close find bar via Escape (returns focus to Document body) and single-step undo.
+    app.press_key("escape")?;
+    app.wait_for_gone("id:document-find-bar", Duration::from_secs(2))?;
+    app.press_key("mod+z")?;
+    app.wait_for("Alpha checklist")?;
+    app.wait_for("Alpha two")?;
+    // First single-replaced item stays "Beta one" because Replace All was one undo step.
+    assert!(app.screen().shows("Beta one"));
+
+    // Linked Task Card and Checklist Item remain intact across save & workspace reopen.
+    app.wait_for("关联发布任务")?;
+    app.press("完成")?;
+    app.wait_for("编辑")?;
+    drop(app);
+
+    use nsh_app_kanon::domain::{FixedClock, LocalDateTime, Workspace};
+    let clock = FixedClock::at(LocalDateTime::parse("2026-11-20 09:30").expect("valid datetime"));
+    let ws = Workspace::open(&path, clock).expect("reopen workspace");
+    let doc = ws.document(doc_id).expect("doc").expect("persisted");
+    let expected = format!(
+        "Beta one\n\n- [ ] Alpha checklist\n\n@task({})\n\nAlpha two",
+        task_id
+    );
+    assert_eq!(doc.body, expected);
+    assert!(ws.task(task_id).expect("task").is_some());
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn document_replace_and_replace_all_undo_in_one_step_on_macos_and_windows() -> Result<(), String> {
+    verify_replace_flow_for_os(nsh_core::platform::Os::MacOs, "cmd+alt+f")?;
+    verify_replace_flow_for_os(nsh_core::platform::Os::Windows, "ctrl+h")?;
+    Ok(())
+}

@@ -30,11 +30,17 @@ use crate::ui::editor as editor_ui;
 use crate::ui::theme as tokens;
 
 use super::export::{document_overflow_menu, reading_dialog};
+use super::find::{DocumentFind, find_bar};
 use super::task_card::TaskCardView;
 use super::{CARD_NODE, build_session, doc_markdown, reveal_heading};
 
 /// The reading chrome of one Document tab.
-pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement {
+pub(super) fn reading_view(
+    store: Store,
+    tab_id: u64,
+    document_id: i64,
+    find: DocumentFind,
+) -> impl IntoElement {
     if store.document(document_id).is_none() {
         return empty_state("文档不存在", "它可能已被删除；关闭此标签页即可").into_element();
     }
@@ -80,9 +86,21 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
     // The export task binds to the reading view's owner, not the menu
     // popup's, so the dialog outlives the popup (export.rs).
     let export_owner = Owner::current();
-    // The session the dynamic below last built, for outline jumps and
-    // checklist toggles.
+    // The session the dynamic below last built, for outline jumps,
+    // checklist toggles, and in-Document find.
     let current: Signal<Option<EditorSession>> = signal(None);
+    crate::shell::keymap::on_key_with_action(
+        crate::shell::keymap::DOCUMENT_FIND,
+        KeyOptions {
+            when: When::Always,
+            over_focused: OverFocused::Always,
+            ..Default::default()
+        },
+        move |_| {
+            let session = current.get_untracked();
+            find.open_find(session.as_ref());
+        },
+    );
     effect(move || {
         let Some(request) = store.outline_request.get() else {
             return;
@@ -126,6 +144,7 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                         .child(
                             view()
                                 .test_id("document-paper")
+                                .relative()
                                 .w_full()
                                 .max_w(px(860.0))
                                 .style_when(
@@ -207,6 +226,7 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                             ),
                                     );
                                     current.set(Some(session.clone()));
+                                    find.attach_session(&session);
                                     editor_ui::paper_body()
                                         .key(format!("reading-{document_id}-{epoch_value}"))
                                         .editor(session)
@@ -231,7 +251,8 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                         .text_color(tokens::fg_muted)
                                         .pt_2()
                                     },
-                                )),
+                                ))
+                                .child(find_bar(find, false, move || current.get_untracked())),
                         ),
                 )
                 .child(outline_rail(store, tab_id, current))

@@ -153,6 +153,59 @@ fn the_keymap_drives_the_document_read_edit_toggle() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn mod_f_is_scoped_strictly_to_document_views_and_does_not_hijack_global_search() -> Result<(), String> {
+    let path = temp_db("doc-find-scoping");
+    seed(&path, NOW, |ws| {
+        let book = ws.create_knowledge_base("手册").expect("kb");
+        let doc = ws.create_document(book.id, None, "方案").expect("doc");
+        ws.save_document(doc.id, "方案", "正文关键字").expect("seed body");
+    });
+    let mut app = start(&path, NOW, Os::MacOs);
+
+    // Today view: mod+f is a no-op; mod+k / mod+j still opens global search.
+    app.wait_for("id:date-strip")?;
+    app.press_key("mod+f")?;
+    assert!(!app.screen().matches("id:document-find-bar")?);
+    app.press_key("mod+k")?;
+    app.wait_for("label:搜索工作区")?;
+    app.press_key("escape")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("label:搜索工作区", Duration::from_secs(2))?;
+
+    // Tasks view: mod+f is a no-op.
+    app.press("id:nav-待办")?;
+    app.wait_for("text:待办")?;
+    app.press_key("mod+f")?;
+    assert!(!app.screen().matches("id:document-find-bar")?);
+
+    // Quick Notes view: mod+f is a no-op.
+    app.press("id:nav-小记")?;
+    app.wait_for("text:小记")?;
+    app.press_key("mod+f")?;
+    assert!(!app.screen().matches("id:document-find-bar")?);
+
+    // Knowledge Base shelf & Book Home: mod+f is a no-op.
+    app.press("id:nav-知识库")?;
+    app.wait_for("全部知识库")?;
+    app.press_key("mod+f")?;
+    assert!(!app.screen().matches("id:document-find-bar")?);
+    app.press("打开知识库 手册")?;
+    app.wait_for("id:catalog-tree")?;
+    app.press_key("mod+f")?;
+    assert!(!app.screen().matches("id:document-find-bar")?);
+
+    // Document view: mod+f opens the floating find bar.
+    app.press("id:catalog-tree >> text:方案")?;
+    app.wait_for("收藏文档")?;
+    app.press_key("mod+f")?;
+    app.wait_for("id:document-find-bar")?;
+
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
 fn settings_labels_match(os: Os) -> Result<(), String> {
     let path = temp_db(&format!("settings-labels-{}", format!("{os:?}").to_lowercase()));
     let mut app = start(&path, NOW, os);
@@ -165,8 +218,9 @@ fn settings_labels_match(os: Os) -> Result<(), String> {
     let indexed: Vec<String> = (1..=9).map(|n| format!("{prefix}{n}")).collect();
     let shift_reopen = if apple { "⇧⌘T" } else { "Ctrl+Shift+T" };
     let cycle_tab = if apple { "⌘⇥" } else { "Ctrl+Tab" };
+    let doc_replace = if apple { "⌥⌘F" } else { "Ctrl+H" };
     let publish_note = if apple { "⌘↩" } else { "Ctrl+Enter" };
-    let expected_rows: [(&str, Vec<String>); 11] = [
+    let expected_rows: [(&str, Vec<String>); 13] = [
         (
             "打开全局搜索与命令面板",
             vec![format!("{prefix}J"), format!("{prefix}K")],
@@ -179,6 +233,8 @@ fn settings_labels_match(os: Os) -> Result<(), String> {
         ("折叠或展开主导航", vec![format!("{prefix}\\")]),
         ("展开或收起上下文面板", vec![format!("{prefix}.")]),
         ("在文档页面切换阅读态与编辑态", vec![format!("{prefix}E")]),
+        ("在文档内查找", vec![format!("{prefix}F")]),
+        ("在文档编辑态查找并替换", vec![doc_replace.into()]),
         ("用 / 打开块插入菜单，用 @ 提及对象", Vec::new()),
         ("在小记输入框快速发布", vec![publish_note.into()]),
     ];

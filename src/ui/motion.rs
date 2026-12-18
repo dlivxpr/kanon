@@ -25,6 +25,14 @@ pub fn toolbar_enter() -> Motion {
     )
 }
 
+pub fn find_bar_enter() -> Motion {
+    motion().entering(
+        MotionSpec::new(KeyframeTiming::new(MOTION_FAST_MS).easing(Easing::EaseOut))
+            .values(MotionChannel::Opacity, [0.0, 1.0])
+            .values(MotionChannel::TranslateY, [TOOLBAR_ENTER_DISTANCE, 0.0]),
+    )
+}
+
 pub fn dialog_enter() -> Motion {
     motion().entering(
         MotionSpec::new(KeyframeTiming::new(SLOW_MS).easing(Easing::EaseOut))

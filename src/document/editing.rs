@@ -34,13 +34,14 @@ use crate::ui::{
     editor as editor_ui,
 };
 
+use super::find::{DocumentFind, find_bar};
 use super::task_card::TaskCardView;
 use super::templates::TEMPLATES;
 use super::{CARD_NODE, MARKDOWN, MENTION_KEY, SLASH_KEY, build_session, doc_markdown};
 
 /// Mounts one editor onto its workbench-owned draft without acquiring or
 /// releasing edit ownership as a side effect of mounting or unmounting.
-pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
+pub(super) fn editing_view(store: Store, key: EditorKey, find: DocumentFind) -> impl IntoElement {
     let tab_id = key.tab_id;
     let document_id = key.document_id;
     let (book_id, session) = store
@@ -60,6 +61,31 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
         })
         .expect("the workbench supplied a live editor key");
     let outline_session = session.clone();
+    find.attach_session(&session);
+    {
+        let find_session = session.clone();
+        crate::shell::keymap::on_key_with_action(
+            crate::shell::keymap::DOCUMENT_FIND,
+            KeyOptions {
+                when: When::Always,
+                over_focused: OverFocused::Always,
+                ..Default::default()
+            },
+            move |_| find.open_find(Some(&find_session)),
+        );
+    }
+    {
+        let replace_session = session.clone();
+        crate::shell::keymap::on_key_with_action(
+            crate::shell::keymap::DOCUMENT_REPLACE,
+            KeyOptions {
+                when: When::Always,
+                over_focused: OverFocused::Always,
+                ..Default::default()
+            },
+            move |_| find.open_replace(Some(&replace_session)),
+        );
+    }
     effect(move || {
         if let Some(request) = store.outline_request.get()
             && request.tab_id == tab_id
@@ -253,6 +279,7 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
                         .child(
                             view()
                                 .test_id("document-paper")
+                                .relative()
                                 .w_full()
                                 .max_w(px(860.0))
                                 .style_when(
@@ -291,7 +318,7 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
                                     editor_ui::paper_body()
                                         .key(format!("editing-{document_id}"))
                                         .editor(session.clone())
-                                        .auto_focus(true)
+                                        .auto_focus(!find.open.get_untracked())
                                         .flex_1()
                                         .min_h(px(0.0))
                                         .style_when(blank, |s| s.flex_none().min_h(px(72.0)))
@@ -319,7 +346,11 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
                                             store.set_composing(key, false, *active)
                                         }),
                                 )
-                                .child(blank_templates(session.clone(), blank)),
+                                .child(blank_templates(session.clone(), blank))
+                                .child(find_bar(find, true, {
+                                    let session = session.clone();
+                                    move || Some(session.clone())
+                                })),
                         ),
                 )
                 .child(super::history::history_panel(

@@ -1,9 +1,12 @@
 //! Styled pieces of the document formatting bar and writing paper.
-use nsh_base::rich_editor::view::{
-    PartStyles, RichEditorClasses, RichEditorElement, RichEditorStyles, rich_editor,
+use nsh_base::{
+    rich_editor::view::{
+        PartStyles, RichEditorClasses, RichEditorElement, RichEditorStyles, rich_editor,
+    },
+    theme,
 };
 use nsh_core::prelude::*;
-use nsh_core::{LineHeight, PropertyValue, StyleKey, element::Style};
+use nsh_core::{Checked, LineHeight, PropertyValue, StyleKey, element::Style};
 
 use super::{
     chrome::{Icon, hint, icon},
@@ -428,4 +431,130 @@ pub(crate) fn template_card(
                 .text_size(tokens::text_px(12.0))
                 .text_color(tokens::fg_muted),
         )
+}
+
+pub(crate) fn find_surface() -> View {
+    let enter = super::motion::find_bar_enter();
+    view()
+        .test_id("document-find-bar")
+        .bind_motion(&enter)
+        .w(px(368.0))
+        .p_2()
+        .gap_1p5()
+        .flex_col()
+        .rounded(tokens::radius_card())
+        .border_1()
+        .border_color(tokens::border_default)
+        .bg(tokens::panel_raised)
+        .shadow_md()
+}
+
+pub(crate) fn find_input(
+    placeholder: &'static str,
+    label: &'static str,
+    field_ref: &ElementRef,
+    value: impl Fn() -> String + 'static,
+    on_change: impl Fn(&str) + 'static,
+    on_submit: impl Fn(&str) + 'static,
+) -> nsh_base::Input {
+    let field_ref = *field_ref;
+    nsh_base::input()
+        .element_ref(&field_ref)
+        .value(value)
+        .on_change(on_change)
+        .on_submit(move |text: &str| {
+            field_ref.commit_composition();
+            on_submit(text);
+        })
+        .placeholder(placeholder)
+        .label(label)
+        .placeholder_color(|| color(theme().muted_foreground))
+        .caret_color(|| color(theme().primary))
+        .h(px(28.0))
+        .px_2()
+        .text_size(tokens::text_px(12.5))
+        .text_color(tokens::fg_primary)
+        .rounded(tokens::radius_row())
+        .bg(tokens::control_bg)
+        .border_1()
+        .border_color(move || theme().background.opacity(0.0))
+        .focus(|s| s.border_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .transition_colors()
+        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
+        .flex_1()
+        .min_w(px(0.0))
+}
+
+pub(crate) fn find_toggle_button(
+    caption: &'static str,
+    label: &'static str,
+    selected: impl Fn() -> bool + Copy + 'static,
+    press: impl Fn() + 'static,
+) -> nsh_base::ButtonElement {
+    nsh_base::button()
+        .on_press(press)
+        .accessibility_label(label)
+        .accessibility_state(move || AccessibilityState {
+            selected: selected(),
+            pressed: Some(if selected() {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            ..Default::default()
+        })
+        .selected(selected)
+        .size(px(26.0))
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(tokens::radius_row())
+        .text_color(tokens::fg_muted)
+        .selected_style(|s| s.bg(tokens::accent_soft).text_color(tokens::accent_ink))
+        .hover(|s| s.bg(tokens::control_hover).text_color(tokens::fg_primary))
+        .active(|s| {
+            s.opacity(0.75)
+                .scale(if reduce_motion() { 1.0 } else { 0.95 })
+        })
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .transition_colors()
+        .transition_transform()
+        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
+        .child(
+            text(caption)
+                .text_size(tokens::text_px(11.5))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(hint(label))
+}
+
+pub(crate) fn find_action_button(
+    label: &'static str,
+    disabled: impl Fn() -> bool + 'static,
+    press: impl Fn() + 'static,
+) -> nsh_base::ButtonElement {
+    nsh_base::button()
+        .on_press(press)
+        .accessibility_label(label)
+        .disabled(disabled)
+        .h(px(28.0))
+        .px_2p5()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(tokens::radius_row())
+        .bg(tokens::control_bg)
+        .text_color(tokens::fg_primary)
+        .hover(|s| s.bg(tokens::control_hover))
+        .active(|s| {
+            s.opacity(0.85)
+                .scale(if reduce_motion() { 1.0 } else { 0.96 })
+        })
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .disabled_style(|s| s.opacity(0.4))
+        .transition_colors()
+        .transition_transform()
+        .duration(tokens::ms(tokens::MOTION_FAST_MS))
+        .child(text(label).text_size(tokens::text_px(12.0)))
 }

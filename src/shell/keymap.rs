@@ -34,6 +34,10 @@ pub const TOGGLE_SIDEBAR: &str = "workspace::ToggleSidebar";
 pub const TOGGLE_PANEL: &str = "workspace::TogglePanel";
 /// Toggles the active Document tab between reading and editing.
 pub const TOGGLE_READ_EDIT: &str = "workspace::ToggleReadEdit";
+/// Opens in-Document find (reading and editing modes).
+pub const DOCUMENT_FIND: &str = "workspace::DocumentFind";
+/// Opens in-Document find and replace (editing mode).
+pub const DOCUMENT_REPLACE: &str = "workspace::DocumentReplace";
 /// Publishes the Quick Note composer (kept focus-within gated).
 pub const PUBLISH_QUICK_NOTE: &str = "workspace::PublishQuickNote";
 
@@ -71,6 +75,8 @@ pub const SHORTCUT_ROWS: &[ShortcutRow] = &[
     ShortcutRow { title: "折叠或展开主导航", actions: &[TOGGLE_SIDEBAR] },
     ShortcutRow { title: "展开或收起上下文面板", actions: &[TOGGLE_PANEL] },
     ShortcutRow { title: "在文档页面切换阅读态与编辑态", actions: &[TOGGLE_READ_EDIT] },
+    ShortcutRow { title: "在文档内查找", actions: &[DOCUMENT_FIND] },
+    ShortcutRow { title: "在文档编辑态查找并替换", actions: &[DOCUMENT_REPLACE] },
     ShortcutRow { title: "用 / 打开块插入菜单，用 @ 提及对象", actions: &[] },
     ShortcutRow { title: "在小记输入框快速发布", actions: &[PUBLISH_QUICK_NOTE] },
 ];
@@ -99,7 +105,24 @@ const WORKBENCH_BINDINGS: &str = r#"[
             "mod+\\": "workspace::ToggleSidebar",
             "mod+.": "workspace::TogglePanel",
             "mod+e": "workspace::ToggleReadEdit",
+            "mod+f": "workspace::DocumentFind",
             "mod+enter": "workspace::PublishQuickNote"
+        }
+    }
+]"#;
+
+const APPLE_BINDINGS: &str = r#"[
+    {
+        "bindings": {
+            "cmd+alt+f": "workspace::DocumentReplace"
+        }
+    }
+]"#;
+
+const NON_APPLE_BINDINGS: &str = r#"[
+    {
+        "bindings": {
+            "ctrl+h": "workspace::DocumentReplace"
         }
     }
 ]"#;
@@ -112,6 +135,13 @@ pub fn workbench_keymap(os: Os, apple: bool) -> ActionKeymap {
     keymap
         .load_json(WORKBENCH_BINDINGS)
         .expect("the built-in workbench keymap is valid");
+    keymap
+        .load_json(if apple {
+            APPLE_BINDINGS
+        } else {
+            NON_APPLE_BINDINGS
+        })
+        .expect("the platform workbench keymap is valid");
     keymap
 }
 
@@ -197,6 +227,10 @@ mod tests {
     fn labels_follow_the_platforms_conventions() {
         assert_eq!(labels(Os::MacOs, TOGGLE_READ_EDIT), ["⌘E"]);
         assert_eq!(labels(Os::Windows, TOGGLE_READ_EDIT), ["Ctrl+E"]);
+        assert_eq!(labels(Os::MacOs, DOCUMENT_FIND), ["⌘F"]);
+        assert_eq!(labels(Os::Windows, DOCUMENT_FIND), ["Ctrl+F"]);
+        assert_eq!(labels(Os::MacOs, DOCUMENT_REPLACE), ["⌥⌘F"]);
+        assert_eq!(labels(Os::Windows, DOCUMENT_REPLACE), ["Ctrl+H"]);
         assert_eq!(labels(Os::MacOs, PUBLISH_QUICK_NOTE), ["⌘↩"]);
         assert_eq!(labels(Os::Windows, PUBLISH_QUICK_NOTE), ["Ctrl+Enter"]);
         assert_eq!(labels(Os::MacOs, CYCLE_TAB), ["⌘⇥"]);
@@ -243,7 +277,12 @@ mod tests {
         // Loaded over the defaults, the app table decides at the root:
         // context bindings of the defaults (RichEditor's mod+e, Tabs'
         // mod+tab) must not steal the reverse lookup.
-        for action in GLOBAL_ACTIONS.iter().chain(&[TOGGLE_READ_EDIT, PUBLISH_QUICK_NOTE]) {
+        for action in GLOBAL_ACTIONS.iter().chain(&[
+            TOGGLE_READ_EDIT,
+            DOCUMENT_FIND,
+            DOCUMENT_REPLACE,
+            PUBLISH_QUICK_NOTE,
+        ]) {
             let strokes = keymap(Os::MacOs).keystrokes_for(action, &[]);
             assert!(!strokes.is_empty(), "{} has no keystrokes", action);
         }
@@ -253,9 +292,11 @@ mod tests {
 
     #[test]
     fn global_registration_set_excludes_view_scoped_shortcuts() {
-        // The shell registers GLOBAL_ACTIONS globally; the document toggle
-        // and the composer stay in their views, gated.
+        // The shell registers GLOBAL_ACTIONS globally; the document toggle,
+        // find/replace and the composer stay in their views, gated.
         assert!(!GLOBAL_ACTIONS.contains(&TOGGLE_READ_EDIT));
+        assert!(!GLOBAL_ACTIONS.contains(&DOCUMENT_FIND));
+        assert!(!GLOBAL_ACTIONS.contains(&DOCUMENT_REPLACE));
         assert!(!GLOBAL_ACTIONS.contains(&PUBLISH_QUICK_NOTE));
     }
 
@@ -266,6 +307,7 @@ mod tests {
             let prefix = if apple { "⌘" } else { "Ctrl+" };
             let shift_reopen = if apple { "⇧⌘T" } else { "Ctrl+Shift+T" };
             let cycle_tab = if apple { "⌘⇥" } else { "Ctrl+Tab" };
+            let doc_replace = if apple { "⌥⌘F" } else { "Ctrl+H" };
             let publish_note = if apple { "⌘↩" } else { "Ctrl+Enter" };
             [
                 vec![format!("{prefix}J"), format!("{prefix}K")],
@@ -277,6 +319,8 @@ mod tests {
                 vec![format!("{prefix}\\")],
                 vec![format!("{prefix}.")],
                 vec![format!("{prefix}E")],
+                vec![format!("{prefix}F")],
+                vec![doc_replace.into()],
                 Vec::new(),
                 vec![publish_note.into()],
             ]
