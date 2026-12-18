@@ -217,7 +217,8 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
         .trigger(
             nsh_base::button()
                 .accessibility_label("筛选收件箱任务")
-                .h(px(26.0))
+                .min_h(px(26.0))
+                .py_0p5()
                 .flex_row()
                 .flex_shrink(0.0)
                 .px_2()
@@ -227,7 +228,7 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
                 .bg(tokens::control_bg)
                 .text_color(tokens::fg_body)
                 .hover(|s| s.bg(tokens::control_hover))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                 .child(text(move || filter.get().label()).text_size(px(12.0)))
                 .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
         )
@@ -308,7 +309,7 @@ pub(super) fn outline_panel(store: Store, tab_id: u64, document_id: i64) -> impl
                         .rounded(tokens::radius_row())
                         .bg(move || nsh_base::theme().background.opacity(0.0))
                         .hover(|s| s.bg(tokens::control_bg))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                         .child(
                             view()
                                 .flex_row()
@@ -607,7 +608,7 @@ pub(super) fn overview(
                                                     .text_color(tokens::fg_primary)
                                             })
                                             .focus_visible(|s| {
-                                                s.outline(px(2.0)).outline_color(tokens::accent)
+                                                s.outline(px(2.0)).outline_color(tokens::accent_ink)
                                             })
                                             .child(text("查看全部").text_size(px(12.0))),
                                     ),

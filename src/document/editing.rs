@@ -374,13 +374,13 @@ fn blank_templates(session: EditorSession, blank: Memo<bool>) -> impl IntoElemen
             .border_color(tokens::border_subtle)
             .child(
                 text("从模板开始")
-                    .text_size(tokens::text_px(13.0))
+                    .text_size(px(13.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(tokens::fg_primary),
             )
             .child(
                 text("选择一个模板，直接插入常用章节。")
-                    .text_size(tokens::text_px(12.0))
+                    .text_size(px(12.0))
                     .text_color(tokens::fg_muted),
             )
             .child(
@@ -445,7 +445,7 @@ fn editing_header(
                 .child(icon(|| Icon::Book, px(16.0)))
                 .child(
                     text(move || book_name.get())
-                        .text_size(tokens::text_px(13.0))
+                        .text_size(px(13.0))
                         .number_of_lines(1)
                         .flex_1(),
                 ),
@@ -488,7 +488,7 @@ fn save_indicator(
         .child(
             text(label)
                 .role(AccessibilityRole::Status)
-                .text_size(tokens::text_px(12.0))
+                .text_size(px(12.0))
                 .text_color(move || {
                     if matches!(save_state.get(), SaveState::Failed | SaveState::Conflict(_)) {
                         tokens::danger()
@@ -744,7 +744,7 @@ fn toolbar(
                 .label("段落样式")
                 .child(
                     text(current_heading)
-                        .text_size(tokens::text_px(13.0))
+                        .text_size(px(13.0))
                         .number_of_lines(1),
                 )
                 .child(icon(|| Icon::Down, px(13.0))),
@@ -849,7 +849,7 @@ fn promote_panel(
                 .p_2()
                 .child(
                     text("新任务存入")
-                        .text_size(tokens::text_px(12.0))
+                        .text_size(px(12.0))
                         .text_color(tokens::fg_muted),
                 )
                 .child(app_button(ButtonKind::Positive, "收件箱", move || {
@@ -1040,9 +1040,11 @@ fn task_card_picker(
                         .on_change(move |text: &str| filter.set(text.to_owned()))
                         .placeholder("搜索任务，点选插入关联任务卡片")
                         .placeholder_color(move || color(nsh_base::theme().muted_foreground))
-                        .h(px(30.0))
+                        .min_h(px(30.0))
+                        .py_0p5()
                         .px_2()
-                        .text_size(tokens::text_px(13.0))
+                        .text_size(px(13.0))
+                        .caret_color(|| color(tokens::accent_ink()))
                         .rounded(tokens::radius_row())
                         .bg(tokens::control_bg)
                         .label("搜索任务"),

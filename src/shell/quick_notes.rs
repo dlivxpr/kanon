@@ -188,7 +188,7 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
                 .on_change(move |text: &str| draft.set(text.to_owned()))
                 .placeholder("记下一闪而过的想法…")
                 .placeholder_color(|| color(theme().muted_foreground))
-                .caret_color(|| color(theme().primary))
+                .caret_color(|| color(tokens::accent_ink()))
                 .min_h(px(120.0))
                 .p_3()
                 .text_size(px(13.0))
@@ -197,7 +197,7 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
                 .border_1()
                 .border_color(move || theme().background.opacity(0.0))
                 .focus(|s| s.border_color(tokens::accent))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                 .transition_colors()
                 .duration(tokens::ms(tokens::MOTION_INSTANT_MS)),
         )
@@ -503,7 +503,7 @@ fn note_menu(
                 })
                 .child(
                     text(move || if pinned() { "取消置顶" } else { "置顶" })
-                        .text_size(tokens::text_px(13.0))
+                        .text_size(px(13.0))
                         .text_color(tokens::fg_primary),
                 ),
         )
@@ -651,7 +651,7 @@ fn convert_dialog(store: Store, converting: Signal<Option<i64>>) -> impl IntoEle
                                             .bg(move || theme().background.opacity(0.0))
                                             .hover(|s| s.bg(tokens::control_hover))
                                             .focus_visible(|s| {
-                                                s.outline(px(2.0)).outline_color(tokens::accent)
+                                                s.outline(px(2.0)).outline_color(tokens::accent_ink)
                                             })
                                             .child(icon(|| Icon::Book, px(15.0)))
                                             .child(
@@ -693,7 +693,7 @@ pub(super) fn quick_capture_box(store: Store) -> impl IntoElement {
                 .on_change(move |text: &str| draft.set(text.to_owned()))
                 .placeholder("记下想法或摘录…")
                 .placeholder_color(|| color(theme().muted_foreground))
-                .caret_color(|| color(theme().primary))
+                .caret_color(|| color(tokens::accent_ink()))
                 .min_h(px(64.0))
                 .p_3()
                 .text_size(px(13.0))
@@ -702,7 +702,7 @@ pub(super) fn quick_capture_box(store: Store) -> impl IntoElement {
                 .border_1()
                 .border_color(move || theme().background.opacity(0.0))
                 .focus(|s| s.border_color(tokens::accent))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent)),
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink)),
         )
         .child(
             view()
@@ -771,7 +771,7 @@ pub(super) fn recent_notes(store: Store, limit: u32) -> impl IntoElement {
                             .border_color(tokens::border_subtle)
                             .bg(move || theme().card)
                             .hover(|s| s.bg(tokens::control_hover))
-                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                             .child(
                                 text(preview)
                                     .text_size(px(12.0))

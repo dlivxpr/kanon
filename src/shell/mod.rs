@@ -29,28 +29,32 @@ use tabs::Route;
 /// Builds the workbench. The root component provides the store.
 pub fn workbench(store: Store) -> View {
     crate::desktop::check_before_quit(move |answer| store.save_editors_before_quit(answer));
-    let accent = computed(move || store.preference(appearance::PREF_ACCENT));
-    effect(move || {
-        accent.with(|key| {
-            if let Some(key) = key {
-                untracked(|| tokens::apply_accent(Some(key)));
-            }
-        });
-    });
-    let presentation = computed(move || {
+    let theme_prefs = computed(move || {
         (
+            store.preference(appearance::PREF_ACCENT),
             store.preference(appearance::PREF_UI_FONT),
-            store.preference(appearance::PREF_TEXT_SIZE),
             store.preference(appearance::PREF_DENSITY),
         )
     });
     effect(move || {
-        presentation.with(|(font, size, density)| {
+        theme_prefs.with(|(accent, font, density)| {
+            let os_accent = (accent.as_deref() == Some(tokens::SYSTEM_ACCENT_KEY))
+                .then(accent_color)
+                .flatten();
             untracked(|| {
-                tokens::apply_ui_font(font.as_deref());
-                tokens::apply_text_size(size.as_deref());
-                tokens::apply_density(density.as_deref());
-            })
+                tokens::apply_theme_preferences(
+                    accent.as_deref(),
+                    os_accent,
+                    font.as_deref(),
+                    density.as_deref(),
+                );
+            });
+        });
+    });
+    let text_size = computed(move || store.preference(appearance::PREF_TEXT_SIZE));
+    effect(move || {
+        text_size.with(|size| {
+            untracked(|| tokens::apply_text_size(size.as_deref()));
         });
     });
     store.watch_clock();

@@ -349,7 +349,7 @@ pub(super) fn find_bar(
                                     })
                                     .test_id("document-find-count")
                                     .role(AccessibilityRole::Status)
-                                    .text_size(tokens::text_px(11.5))
+                                    .text_size(px(11.5))
                                     .tabular_nums()
                                     .text_color(tokens::fg_muted)
                                     .flex_none()

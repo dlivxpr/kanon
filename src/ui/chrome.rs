@@ -223,6 +223,7 @@ pub fn hint(label: impl IntoReactive<SharedString>) -> nsh_base::TooltipElement 
         .bg(move || theme().popover)
         .child(
             text(label)
+                .allow_font_scaling(false)
                 .text_size(px(12.0))
                 .text_color(move || theme().popover_foreground),
         )

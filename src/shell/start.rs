@@ -105,7 +105,7 @@ fn launcher(
         .accessibility_label(label)
         .min_w(px(112.0))
         .flex_1()
-        .h(px(88.0))
+        .min_h(px(88.0))
         .p_3()
         .gap_3()
         .items_start()
@@ -198,7 +198,8 @@ fn recent_section(store: Store) -> impl IntoElement {
             move |row, _| {
                 let id = move || row.with(|row| row.id);
                 view()
-                    .h(px(48.0))
+                    .min_h(px(48.0))
+                    .py_1()
                     .flex_row()
                     .items_center()
                     .gap_2()

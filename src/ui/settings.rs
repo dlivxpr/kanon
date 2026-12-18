@@ -32,14 +32,15 @@ pub(crate) fn setting_select(
         .item_class("rounded-md focus:bg-secondary selected:bg-secondary active:bg-accent-soft")
         .render_item(|entry: &nsh_base::SelectEntry| {
             text(entry.title.clone())
-                .text_size(tokens::text_px(13.0))
+                .text_size(px(13.0))
                 .text_color(tokens::fg_primary)
                 .px_3()
                 .py_2()
         })
         .trigger(
             view()
-                .h(tokens::control_h())
+                .min_h(tokens::control_h())
+                .py_1()
                 .px_3()
                 .gap_2()
                 .flex_row()
@@ -63,7 +64,7 @@ pub(crate) fn setting_select(
                             .find(|&&(key, _)| value.as_str() == key)
                             .map_or("", |&(_, title)| title)
                     })
-                    .text_size(tokens::text_px(13.0)),
+                    .text_size(px(13.0)),
                 )
                 .child(icon(|| Icon::Down, px(14.0))),
         )
@@ -81,7 +82,7 @@ pub(crate) fn setting_switch(
         .disabled(disabled)
         .disabled_style(|s| s.opacity(0.55))
         .on_change(move |checked: &bool| on_change(*checked))
-        .h(tokens::control_h())
+        .min_h(tokens::control_h())
         .min_w(px(38.0))
         .justify_center()
         .rounded_full()

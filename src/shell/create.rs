@@ -96,7 +96,8 @@ fn choice(
         .items_center()
         .justify_start()
         .gap_2()
-        .h(px(36.0))
+        .min_h(px(36.0))
+        .py_1p5()
         .px_2()
         .rounded(tokens::radius_row())
         .text_color(tokens::fg_primary)
@@ -151,7 +152,7 @@ fn creation_form(store: Store, active: Signal<Option<Create>>, screen: Create) -
         .gap_3()
         .child(text("名称").text_sm().text_color(tokens::fg_muted))
         .child(
-            view().h(px(32.0)).child(
+            view().min_h(tokens::control_h()).child(
                 input_field(
                     "输入名称…",
                     move || draft.get(),

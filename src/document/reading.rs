@@ -164,7 +164,7 @@ pub(super) fn reading_view(
                                             doc.as_ref().map(|doc| doc.title.clone()).unwrap_or_default()
                                         })
                                     })
-                                    .text_size(tokens::text_px(editor_ui::PAPER_TITLE_SIZE))
+                                    .text_size(px(editor_ui::PAPER_TITLE_SIZE))
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(tokens::fg_primary),
                                 )
@@ -190,7 +190,7 @@ pub(super) fn reading_view(
                                             .unwrap_or_default();
                                         format!("{} · {} 更新", book, updated)
                                     })
-                                    .text_size(tokens::text_px(11.0))
+                                    .text_size(px(11.0))
                                     .tabular_nums()
                                     .text_color(tokens::fg_muted)
                                     .mb_3(),
@@ -246,7 +246,7 @@ pub(super) fn reading_view(
                                                 .map(|doc| format!("{} 字", doc.word_count))
                                                 .unwrap_or_default()
                                         })
-                                        .text_size(tokens::text_px(11.0))
+                                        .text_size(px(11.0))
                                         .tabular_nums()
                                         .text_color(tokens::fg_muted)
                                         .pt_2()
@@ -296,7 +296,7 @@ fn lock_banner(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement 
             .child(
                 text("此文档正在其他标签页编辑 · 清单项已锁定")
                     .role(AccessibilityRole::Status)
-                    .text_size(tokens::text_px(12.0))
+                    .text_size(px(12.0))
                     .text_color(tokens::info),
             )
             .child(
@@ -327,7 +327,7 @@ fn export_notice_banner(notice: Signal<Option<String>>) -> impl IntoElement {
                 .child(
                     text(move || notice.get().unwrap_or_default())
                         .role(AccessibilityRole::Status)
-                        .text_size(tokens::text_px(12.0))
+                        .text_size(px(12.0))
                         .text_color(tokens::danger),
                 )
         },
@@ -377,13 +377,13 @@ fn reading_header(
                 .child(icon(Icon::Book, px(13.0)))
                 .child(
                     text(crumb)
-                        .text_size(tokens::text_px(12.0))
+                        .text_size(px(12.0))
                         .text_color(tokens::fg_muted),
                 ),
         )
         .child(
             text(title)
-                .text_size(tokens::text_px(14.0))
+                .text_size(px(14.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(tokens::fg_primary)
                 .flex_1()
@@ -535,7 +535,7 @@ fn outline_rail(
                                         .hover(|s| s.bg(tokens::control_hover))
                                         .child(
                                             text(move || item.with(|item| item.2.clone()))
-                                                .text_size(tokens::text_px(12.0))
+                                                .text_size(px(12.0))
                                                 .text_color(tokens::fg_body)
                                                 .number_of_lines(1)
                                                 .pl(move || {
@@ -549,7 +549,7 @@ fn outline_rail(
                                 move || headings_empty().is_empty(),
                                 || {
                                     text("添加标题后会显示大纲。")
-                                        .text_size(tokens::text_px(12.0))
+                                        .text_size(px(12.0))
                                         .text_color(tokens::fg_muted)
                                         .px_2()
                                         .py_1()
@@ -650,7 +650,7 @@ impl NodeView for ReadingTaskItem {
                     .indicator(when(checked, || {
                         icon(Icon::Check, px(10.0)).text_color(tokens::positive_foreground)
                     }))
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent)),
+                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink)),
             )
             .child(cx.take_content().expect("a task item's content"))
             .into_element()

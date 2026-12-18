@@ -111,7 +111,7 @@ pub fn task_row_reactive(
                                     .bg(tokens::info_soft)
                                     .child(
                                         text("进行中")
-                                            .text_size(tokens::text_px(11.0))
+                                            .text_size(px(11.0))
                                             .text_color(tokens::info),
                                     )
                             },
@@ -140,7 +140,8 @@ pub fn task_row_reactive(
                                     move || store.open_document(doc_id),
                                 )
                                 .accessibility_label(label)
-                                .h(px(22.0))
+                                .min_h(px(22.0))
+                                .py_0p5()
                                 .px_2()
                             })
                         }))
@@ -171,7 +172,7 @@ pub fn task_row_reactive(
                         .map(|time| store.format_time(time))
                         .unwrap_or_default()
                 })
-                .text_size(tokens::text_px(12.0))
+                .text_size(px(12.0))
                 .tabular_nums()
                 .text_color(tokens::fg_muted)
             },
@@ -280,7 +281,7 @@ fn title_button(
         .items_center()
         .child(
             text(title)
-                .text_size(tokens::text_px(14.0))
+                .text_size(px(14.0))
                 .text_color(move || {
                     if done() {
                         tokens::fg_muted()

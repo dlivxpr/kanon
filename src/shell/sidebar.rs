@@ -178,7 +178,8 @@ fn books_section(store: Store, open_book_form: impl Fn() + Copy + 'static) -> im
                     |book: &crate::domain::KnowledgeBase| book.id,
                     move |book, _| {
                         nsh_base::button()
-                            .h(px(32.0))
+                            .min_h(px(32.0))
+                            .py_1()
                             .flex_row()
                             .items_center()
                             .justify_start()
@@ -214,7 +215,8 @@ fn books_section(store: Store, open_book_form: impl Fn() + Copy + 'static) -> im
 
 fn section_toggle(label: &'static str, expanded: Signal<bool>) -> nsh_base::ButtonElement {
     nsh_base::button()
-        .h(px(26.0))
+        .min_h(px(26.0))
+        .py_0p5()
         .flex_row()
         .items_center()
         .gap_1()
@@ -258,7 +260,7 @@ fn projects_section(store: Store) -> impl IntoElement {
                 .items_center()
                 .gap_1()
                 .px_2()
-                .h(px(26.0))
+                .min_h(px(26.0))
                 .child(when(
                     move || !collapsed(),
                     move || section_toggle("项目", expanded).flex_1(),
@@ -324,7 +326,7 @@ fn project_row(
             }
         })
         .hover(|s| s.bg(tokens::shell_surface_active))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .child(
             text(move || project.with(|p| p.emoji.clone()))
                 .text_size(px(15.0))
@@ -401,7 +403,8 @@ fn nav_row(store: Store, route: &'static Route) -> impl IntoElement {
         .on_press(move || store.open_or_focus(route.clone()))
         .accessibility_label(Some(label.clone().into()))
         .test_id(&format!("nav-{}", route.title()))
-        .h(tokens::side_row_h())
+        .min_h(tokens::side_row_h())
+        .py_1()
         .flex_row()
         .items_center()
         .gap_2()
@@ -417,7 +420,7 @@ fn nav_row(store: Store, route: &'static Route) -> impl IntoElement {
             }
         })
         .hover(|s| s.bg(tokens::shell_surface_active))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(icon(move || glyph, px(16.0)).text_color(move || {
@@ -433,7 +436,7 @@ fn nav_row(store: Store, route: &'static Route) -> impl IntoElement {
             move || !collapsed(),
             move || {
                 text(label.clone())
-                    .text_size(tokens::text_px(13.0))
+                    .text_size(px(13.0))
                     .number_of_lines(1)
                     .text_color(move || {
                         if is_open() {

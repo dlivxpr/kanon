@@ -101,7 +101,8 @@ pub fn settings_view(store: Store) -> impl IntoElement {
                         .children(PAGES.map(|(item, title, glyph)| {
                             let selected = move || page.get() == item;
                             nsh_base::tab()
-                                .h(px(32.0))
+                                .min_h(px(32.0))
+                                .py_1()
                                 .px_2()
                                 .rounded(tokens::radius_row())
                                 .flex_row()
@@ -297,6 +298,10 @@ fn settings_page(store: Store, page: Page, failed: Signal<bool>) -> View {
                         (
                             tokens::TEXT_SIZE_PRESETS[2].key,
                             tokens::TEXT_SIZE_PRESETS[2].label,
+                        ),
+                        (
+                            tokens::TEXT_SIZE_PRESETS[3].key,
+                            tokens::TEXT_SIZE_PRESETS[3].label,
                         ),
                     ],
                 ),
@@ -813,13 +818,13 @@ fn preference_row(
                 .gap_1()
                 .child(
                     text(title.into())
-                        .text_size(tokens::text_px(13.0))
+                        .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens::fg_primary),
                 )
                 .child(
                     text(description)
-                        .text_size(tokens::text_px(12.0))
+                        .text_size(px(12.0))
                         .text_color(tokens::fg_muted),
                 ),
         )
@@ -927,8 +932,10 @@ fn preference_switch(
 /// preset (apply and restore share that one path).
 fn accent_choices(store: Store, failed: Signal<bool>) -> View {
     let current = computed(move || store.preference(PREF_ACCENT));
+    let system_selected = move || current.with(|pref| pref.as_deref() == Some(tokens::SYSTEM_ACCENT_KEY));
     view()
         .flex_row()
+        .flex_wrap()
         .gap_3()
         .items_center()
         .children(tokens::ACCENT_PRESETS.iter().map(|preset| {
@@ -970,6 +977,59 @@ fn accent_choices(store: Store, failed: Signal<bool>) -> View {
                     icon(Icon::Check, px(13.0)).text_color(move || preset.on_marker_color())
                 }))
         }))
+        .child(
+            button()
+                .test_id("accent-system")
+                .accessibility_label("跟随系统强调色")
+                .min_h(px(26.0))
+                .px_2p5()
+                .py_0p5()
+                .flex_row()
+                .items_center()
+                .gap_1p5()
+                .rounded_full()
+                .on_press(move || {
+                    failed.set(!store.set_preference(PREF_ACCENT, tokens::SYSTEM_ACCENT_KEY));
+                })
+                .selected(system_selected)
+                .bg(move || {
+                    if system_selected() {
+                        tokens::accent_soft()
+                    } else {
+                        tokens::control_bg()
+                    }
+                })
+                .border_2()
+                .border_color(move || {
+                    if system_selected() {
+                        tokens::accent_ink()
+                    } else {
+                        tokens::border_default()
+                    }
+                })
+                .text_color(move || {
+                    if system_selected() {
+                        tokens::accent_ink()
+                    } else {
+                        tokens::fg_body()
+                    }
+                })
+                .hover(|s| s.bg(tokens::control_hover))
+                .active(|s| s.scale(press_scale(0.96)))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                .transition_colors()
+                .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
+                .child(
+                    view()
+                        .size(px(12.0))
+                        .rounded_full()
+                        .bg(tokens::accent),
+                )
+                .child(text("跟随系统").text_size(px(12.0)))
+                .child(when(system_selected, move || {
+                    icon(Icon::Check, px(12.0)).text_color(tokens::accent_ink)
+                })),
+        )
 }
 
 fn theme_option(

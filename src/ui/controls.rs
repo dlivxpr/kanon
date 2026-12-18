@@ -36,7 +36,7 @@ pub fn app_button(
         .accessibility_label(Some(label.clone().into()))
         .child(
             text(label.clone().into())
-                .text_size(tokens::text_px(13.0))
+                .text_size(px(13.0))
                 .text_color(move || fg_of(kind)),
         )
 }
@@ -51,7 +51,7 @@ pub fn app_button_with(
         .accessibility_label(move || Some(label()))
         .child(
             text(label)
-                .text_size(tokens::text_px(13.0))
+                .text_size(px(13.0))
                 .text_color(move || fg_of(kind)),
         )
 }
@@ -71,7 +71,7 @@ pub fn app_button_icon(
         .child(icon(glyph, px(14.0)))
         .child(
             text(label.clone().into())
-                .text_size(tokens::text_px(13.0))
+                .text_size(px(13.0))
                 .text_color(move || fg_of(kind)),
         )
 }
@@ -91,7 +91,7 @@ pub fn app_button_with_icon(
         .child(icon(glyph, px(14.0)))
         .child(
             text(label)
-                .text_size(tokens::text_px(13.0))
+                .text_size(px(13.0))
                 .text_color(move || fg_of(kind)),
         )
 }
@@ -129,7 +129,8 @@ fn hover_bg_of(kind: ButtonKind) -> nsh_core::element::AdaptiveColor {
 fn button_base(kind: ButtonKind, on_press: impl Fn() + 'static) -> nsh_base::ButtonElement {
     button()
         .on_press(on_press)
-        .h(tokens::control_h())
+        .min_h(tokens::control_h())
+        .py_1()
         .px_4()
         .items_center()
         .justify_center()
@@ -141,7 +142,7 @@ fn button_base(kind: ButtonKind, on_press: impl Fn() + 'static) -> nsh_base::But
         // Press feedback per docs/ui-design.md §6.2: scale to 0.97 on
         // the fast token (reduced motion: instant, wash only).
         .active(|s| s.opacity(0.85).scale(press_scale(0.97)))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .disabled_style(|s| s.opacity(0.5))
         .transition_colors()
         .transition_transform()
@@ -203,7 +204,7 @@ pub(crate) fn app_menu_item(
     let label = label.into();
     app_menu_item_row().on_select(on_select).child(
         text(label)
-            .text_size(tokens::text_px(13.0))
+            .text_size(px(13.0))
             .text_color(tokens::fg_primary),
     )
 }
@@ -216,7 +217,7 @@ pub(crate) fn app_menu_danger_item(
     let label = label.into();
     app_menu_item_row().on_select(on_select).child(
         text(label)
-            .text_size(tokens::text_px(13.0))
+            .text_size(px(13.0))
             .text_color(tokens::danger),
     )
 }
@@ -272,14 +273,14 @@ fn dialog_shell(
         .child(
             text(title)
                 .role(AccessibilityRole::Header)
-                .text_size(tokens::text_px(20.0))
+                .text_size(px(20.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(tokens::fg_primary),
         );
     if let Some(desc) = description {
         card = card.child(
             text(desc)
-                .text_size(tokens::text_px(14.0))
+                .text_size(px(14.0))
                 .text_color(tokens::fg_muted),
         );
     }
@@ -390,7 +391,7 @@ pub(crate) fn segmented_control<T: Copy + PartialEq + 'static>(
             .justify_center()
             .gap_1()
             .active(|s| s.opacity(0.85).scale(press_scale(0.97)))
-            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
             .transition_colors()
             .transition_transform()
             .duration(tokens::ms(tokens::MOTION_FAST_MS));
@@ -401,7 +402,8 @@ pub(crate) fn segmented_control<T: Copy + PartialEq + 'static>(
 
         item = match kind {
             SegmentedKind::Track => item
-                .h(px(28.0))
+                .min_h(px(28.0))
+                .py_0p5()
                 .px_3()
                 .rounded(move || theme().radius)
                 .hover(|s| {
@@ -421,7 +423,8 @@ pub(crate) fn segmented_control<T: Copy + PartialEq + 'static>(
                     }
                 }),
             SegmentedKind::Pills => item
-                .h(px(26.0))
+                .min_h(px(26.0))
+                .py_0p5()
                 .px_2p5()
                 .rounded_full()
                 .border_1()
@@ -461,7 +464,7 @@ pub(crate) fn segmented_control<T: Copy + PartialEq + 'static>(
             item = item.child(icon(glyph, px(14.0)));
         }
 
-        item.child(text(option.label).text_size(tokens::text_px(12.0)))
+        item.child(text(option.label).text_size(px(12.0)))
     }))
 }
 
@@ -485,7 +488,7 @@ pub fn panel_icon_button(
                 .text_color(tokens::fg_primary)
         })
         .active(|s| s.opacity(0.7).scale(press_scale(0.95)))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .transition_transform()
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
@@ -503,16 +506,17 @@ pub fn input_field(
         .on_change(on_change)
         .placeholder(placeholder)
         .placeholder_color(|| color(theme().muted_foreground))
-        .caret_color(|| color(theme().primary))
-        .h(tokens::control_h())
+        .caret_color(|| color(tokens::accent_ink()))
+        .min_h(tokens::control_h())
+        .py_1()
         .px_3()
-        .text_size(tokens::text_px(13.0))
+        .text_size(px(13.0))
         .rounded(move || theme().radius)
         .bg(tokens::control_bg)
         .border_1()
         .border_color(move || theme().background.opacity(0.0))
         .focus(|s| s.border_color(tokens::accent))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .flex_1()
@@ -529,7 +533,7 @@ pub(crate) fn field_error(
         move || message().is_some(),
         move || {
             text(move || message().unwrap_or_default())
-                .text_size(tokens::text_px(12.0))
+                .text_size(px(12.0))
                 .text_color(tokens::danger)
         },
     )
@@ -564,16 +568,17 @@ pub fn submit_field(
         .placeholder(move || placeholder_text.clone())
         .label(move || label.clone())
         .placeholder_color(|| color(theme().muted_foreground))
-        .caret_color(|| color(theme().primary))
-        .h(tokens::control_h())
+        .caret_color(|| color(tokens::accent_ink()))
+        .min_h(tokens::control_h())
+        .py_1()
         .px_3()
-        .text_size(tokens::text_px(13.0))
+        .text_size(px(13.0))
         .rounded(move || theme().radius)
         .bg(tokens::control_bg)
         .border_1()
         .border_color(move || theme().background.opacity(0.0))
         .focus(|s| s.border_color(tokens::accent))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .flex_1()
@@ -602,7 +607,7 @@ pub fn chip(label: impl IntoReactive<SharedString>) -> impl IntoElement {
         .bg(tokens::info_soft)
         .child(
             text(label)
-                .text_size(tokens::text_px(11.0))
+                .text_size(px(11.0))
                 .text_color(tokens::info),
         )
 }
@@ -616,7 +621,7 @@ pub fn overdue_badge() -> impl IntoElement {
         .bg(tokens::accent_soft)
         .child(
             text("逾期")
-                .text_size(tokens::text_px(11.0))
+                .text_size(px(11.0))
                 .text_color(tokens::accent),
         )
 }
@@ -658,7 +663,7 @@ pub fn task_circle<M>(
             icon(Icon::Check, px(12.0)).text_color(tokens::positive_foreground)
         }))
         .active(|s| s.opacity(0.8).scale(press_scale(0.9)))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .transition_transform()
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
@@ -682,7 +687,7 @@ pub fn list_row() -> View {
 /// A section heading inside a panel (`今天`, `收件箱`).
 pub fn section_heading(label: impl IntoReactive<SharedString>) -> impl IntoElement {
     text(label)
-        .text_size(tokens::text_px(13.0))
+        .text_size(px(13.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(tokens::fg_muted)
 }
@@ -699,13 +704,13 @@ pub fn empty_state(
         .gap_2()
         .child(
             text(title)
-                .text_size(tokens::text_px(16.0))
+                .text_size(px(16.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(tokens::fg_muted),
         )
         .child(
             text(hint)
-                .text_size(tokens::text_px(13.0))
+                .text_size(px(13.0))
                 .text_color(tokens::fg_muted),
         )
 }

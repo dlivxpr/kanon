@@ -147,7 +147,7 @@ fn date_nav(
         .text_color(tokens::fg_body)
         .hover(|s| s.bg(tokens::control_bg))
         .active(|s| s.opacity(0.7))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(icon(glyph, px(16.0)))
@@ -202,7 +202,7 @@ fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElemen
                 }
             })
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(

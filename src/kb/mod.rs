@@ -422,7 +422,7 @@ fn book_card(
                     }
                 })
                 .hover(|s| s.bg(tokens::control_bg))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                 .child(icon(
                     move || {
                         if store.knowledge_base(id).is_some_and(|kb| kb.favorited) {
@@ -1058,7 +1058,7 @@ pub fn catalog_sidebar(
                                             )
                                         })
                                         .focus_visible(|s| {
-                                            s.outline(px(2.0)).outline_color(tokens::accent)
+                                            s.outline(px(2.0)).outline_color(tokens::accent_ink)
                                         })
                                         .px_2()
                                         .py_1()
@@ -1302,8 +1302,9 @@ fn home_row(
             }
         })
         .accessibility_label("首页")
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
-        .h(px(30.0))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+        .min_h(px(30.0))
+        .py_0p5()
         .w_full()
         .flex_row()
         .justify_start()
@@ -1337,8 +1338,9 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
             nsh_base::button()
                 .accessibility_label("切换知识库")
                 .test_id("book-switcher")
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
-                .h(px(30.0))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                .min_h(px(30.0))
+                .py_0p5()
                 .w_full()
                 .flex_row()
                 .justify_start()
@@ -1549,7 +1551,8 @@ fn catalog_row(
         .gap_1()
         .pl(move || px(depth() as f32 * 12.0))
         .pr_1()
-        .h(px(30.0))
+        .min_h(px(30.0))
+        .py_0p5()
         .rounded(tokens::radius_row())
         .bind_translate_x(&drag_x)
         .bind_translate_y(&drag_y)
@@ -1759,7 +1762,7 @@ fn catalog_row(
                         }
                     })
                     .accessibility_label(move || Some(title().into()))
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                     .flex_1()
                     .min_w(px(0.0))
                     .flex_row()
@@ -1799,7 +1802,7 @@ fn catalog_row(
                         }
                     })
                     .accessibility_label("新建子文档")
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                     .size(px(22.0))
                     .items_center()
                     .justify_center()
@@ -1941,7 +1944,8 @@ pub fn book_home(
                                             store.set_kb_favorite(book_id, !favorited);
                                         })
                                         .accessibility_label("收藏本书")
-                                        .h(px(32.0))
+                                        .min_h(px(32.0))
+                                        .py_1()
                                         .px_3()
                                         .items_center()
                                         .gap_1p5()
@@ -1949,7 +1953,7 @@ pub fn book_home(
                                         .border_1()
                                         .border_color(tokens::border_subtle)
                                         .focus_visible(|s| {
-                                            s.outline(px(2.0)).outline_color(tokens::accent)
+                                            s.outline(px(2.0)).outline_color(tokens::accent_ink)
                                         })
                                         .text_color(move || {
                                             if store
@@ -2223,7 +2227,7 @@ fn home_catalog_row(
                     }
                 })
                 .accessibility_label(move || Some(title().into()))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                 .flex_row()
                 .items_center()
                 .justify_start()
