@@ -470,22 +470,37 @@ fn kanban_drag_moves_a_card_across_lanes_and_stays_put_on_a_short_drag() -> Resu
             .expect("task");
         }
     });
-    let mut app = start_sized(&path, "2026-11-20 09:00", 1440.0);
+    let mut app = start_desktop(&path, "2026-11-20 09:00", 1440.0);
     open_project_board(&mut app)?;
     app.wait_for("id:kanban-todo >> text:画稿")?;
-
-    // The lanes are a few hundred points each at this width: dragging the
-    // card 400 points right releases it above the 进行中 lane.
+    let card_layout = app
+        .screen()
+        .layout("id:kanban-todo >> id:kanban-card >> nth=0")?
+        .ok_or("card layout")?
+        .bounds;
+    let doing_layout = app
+        .screen()
+        .layout("id:kanban-doing")?
+        .ok_or("doing layout")?
+        .bounds;
     app.drag(
-        "text:画稿",
-        Point::new(Points(400.0), Points(0.0)),
+        "id:kanban-todo >> text:画稿",
+        Point::new(
+            Points(
+                (doing_layout.origin.x.0 + doing_layout.size.width.0 * 0.5)
+                    - (card_layout.origin.x.0 + card_layout.size.width.0 * 0.5),
+            ),
+            Points(
+                (doing_layout.origin.y.0 + doing_layout.size.height.0 * 0.3)
+                    - (card_layout.origin.y.0 + card_layout.size.height.0 * 0.5),
+            ),
+        ),
         Default::default(),
     )?;
     app.wait_for("id:kanban-doing >> text:画稿")?;
     app.wait_for_gone("id:kanban-todo >> text:画稿", Duration::from_secs(2))?;
 
-    // A short drag that releases inside the same lane keeps the status
-    // (the card springs back where it was).
+    // A short drag that releases inside the same lane keeps the status.
     app.drag(
         "id:kanban-doing >> text:画稿",
         Point::new(Points(20.0), Points(0.0)),

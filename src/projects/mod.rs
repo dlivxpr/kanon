@@ -10,9 +10,9 @@
 use std::collections::{HashMap, HashSet};
 
 use nsh_base::theme;
+use nsh_core::PointerEvents;
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
-use nsh_core::{TouchEvent, TouchPhase};
 
 use crate::domain::{
     LocalDate, Milestone, Priority, ProjectBinding, ProjectPatch, TaskAggregate, TaskStatus,
@@ -25,8 +25,8 @@ use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
     ButtonKind, DATE_CORRECTION, SegmentedKind, SegmentedOption, app_button, app_button_with_icon,
     app_menu, app_menu_danger_item, app_menu_item, app_menu_item_row, app_menu_separator,
-    empty_state, field_error, input_field, panel_icon_button, popup_surface, section_heading,
-    segmented_control, submit_field,
+    drag_preview_capsule, empty_state, field_error, input_field, panel_icon_button, popup_surface,
+    section_heading, segmented_control, submit_field,
 };
 use crate::ui::motion::press_scale;
 use crate::ui::theme as tokens;
@@ -1160,132 +1160,90 @@ fn task_list(store: Store, project_id: i64) -> impl IntoElement {
 
 /// The kanban: one lane per status (`todo`/`doing`/`done`, plus `cancel`
 /// only while the project holds cancelled tasks — the optional column).
-/// Cards move across lanes by dragging them onto another column (the
-/// release hit-tests the lanes' measured rectangles), or through their
-/// 移动 menu, which stays for the keyboard.
+/// Cards move across lanes via native view-to-view DnD (`drag_value` +
+/// `drag_preview` + `can_drop` + `on_drop`) or through their 移动 menu.
 fn board(store: Store, project_id: i64) -> impl IntoElement {
-    let tasks = move || store.project_tasks(project_id);
-    let lane = move |status: TaskStatus| {
-        tasks()
-            .into_iter()
-            .filter(|a| a.task.status == status)
-            .collect::<Vec<_>>()
+    let tasks = computed(move || store.project_tasks(project_id));
+    let lane_memo = |status: TaskStatus| {
+        computed(move || {
+            tasks.with(|items| {
+                items
+                    .iter()
+                    .filter(|a| a.task.status == status)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+        })
     };
+    let todo_items = lane_memo(TaskStatus::Todo);
+    let doing_items = lane_memo(TaskStatus::Doing);
+    let done_items = lane_memo(TaskStatus::Done);
+    let cancel_items = lane_memo(TaskStatus::Cancelled);
     let drag = BoardDrag {
-        rects: signal(Vec::new()),
-        lane_refs: [
-            (TaskStatus::Todo, element_ref()),
-            (TaskStatus::Doing, element_ref()),
-            (TaskStatus::Done, element_ref()),
-            (TaskStatus::Cancelled, element_ref()),
-        ]
-        .into_iter()
-        .collect(),
+        active: signal(None),
+        over: signal(None),
     };
-    view().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(
-        scroll().flex_1().child(
-            view()
-                .flex_row()
-                .items_start()
-                .gap_3()
-                .p_5()
-                .h_full()
-                .child(lane_column(
-                    store,
-                    "待办",
-                    TaskStatus::Todo,
-                    move || lane(TaskStatus::Todo),
-                    drag.clone(),
-                    drag.lane_refs[0].1,
-                ))
-                .child(lane_column(
-                    store,
-                    "进行中",
-                    TaskStatus::Doing,
-                    move || lane(TaskStatus::Doing),
-                    drag.clone(),
-                    drag.lane_refs[1].1,
-                ))
-                .child(lane_column(
-                    store,
-                    "已完成",
-                    TaskStatus::Done,
-                    move || lane(TaskStatus::Done),
-                    drag.clone(),
-                    drag.lane_refs[2].1,
-                ))
-                .child(when(
-                    move || !lane(TaskStatus::Cancelled).is_empty(),
-                    move || {
-                        lane_column(
-                            store,
-                            "已取消",
-                            TaskStatus::Cancelled,
-                            move || lane(TaskStatus::Cancelled),
-                            drag.clone(),
-                            drag.lane_refs[3].1,
-                        )
-                    },
-                )),
-        ),
-    )
-}
-
-/// The cross-column drag's shared state: the lane rectangles in surface
-/// coordinates (those of touches' `pageX`/`pageY`), measured when a drag
-/// starts, for the release hit-test.
-#[derive(Clone)]
-struct BoardDrag {
-    rects: Signal<Vec<(TaskStatus, Bounds<Points>)>>,
-    lane_refs: Vec<(TaskStatus, ElementRef)>,
-}
-
-impl BoardDrag {
-    /// Remeasures every mounted lane; unmounted lanes (the optional cancel
-    /// column while hidden) drop out of the hit-test.
-    fn measure_lanes(&self) {
-        let rects = self.rects;
-        let refs = self.lane_refs.clone();
-        spawn(async move {
-            let mut measured = Vec::with_capacity(refs.len());
-            for (status, reference) in refs {
-                if let Some(measurement) = reference.measure().await {
-                    measured.push((
-                        status,
-                        Bounds {
-                            origin: measurement.page,
-                            size: measurement.frame.size,
-                        },
-                    ));
-                }
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .min_h(px(0.0))
+        .flex_row()
+        .items_stretch()
+        .gap_3()
+        .p_5()
+        .can_drop(|value: &DragValue| value.downcast_ref::<BoardCardDrag>().is_some())
+        .on_drag_enter(move |event: &DragEvent| {
+            
+            if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>() {
+                drag.active.set(Some(dragged.task_id));
             }
-            rects.set(measured);
-        });
-    }
+            drag.over.set(None);
+        })
+        .on_drag_leave(move |_: &DragEvent| {
+            
+            drag.active.set(None);
+            drag.over.set(None);
+        })
+        .on_drop(move |_: &DragEvent| {
+            
+            drag.active.set(None);
+            drag.over.set(None);
+        })
+        .child(lane_column(store, "待办", TaskStatus::Todo, todo_items, drag))
+        .child(lane_column(store, "进行中", TaskStatus::Doing, doing_items, drag))
+        .child(lane_column(store, "已完成", TaskStatus::Done, done_items, drag))
+        .child(when(
+            move || !cancel_items.with(Vec::is_empty),
+            move || lane_column(store, "已取消", TaskStatus::Cancelled, cancel_items, drag),
+        ))
 }
 
-/// The lane under `at`, if any: the point falls inside the lane's
-/// rectangle in surface coordinates.
-fn lane_at(rects: &[(TaskStatus, Bounds<Points>)], at: Point<Points>) -> Option<TaskStatus> {
-    rects
-        .iter()
-        .find(|(_, bounds)| bounds.contains(&at))
-        .map(|(status, _)| *status)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct BoardCardDrag {
+    task_id: i64,
+    from_status: TaskStatus,
+}
+
+/// Shared native drag state across the kanban columns.
+#[derive(Clone, Copy)]
+struct BoardDrag {
+    active: Signal<Option<i64>>,
+    over: Signal<Option<TaskStatus>>,
 }
 
 fn lane_column(
     store: Store,
     title: &'static str,
     status: TaskStatus,
-    items: impl Fn() -> Vec<TaskAggregate> + Copy + 'static,
+    items: Memo<Vec<TaskAggregate>>,
     drag: BoardDrag,
-    lane_ref: ElementRef,
 ) -> impl IntoElement {
     // The prototype's `.lane`: equal-width flexible columns sharing the
-    // board's width (docs/kanon.html).
+    // board's height, each with a virtualized card list.
     view()
         .flex_1()
         .min_w(px(180.0))
+        .min_h(px(240.0))
         .flex_col()
         .gap_2()
         .child(
@@ -1301,7 +1259,7 @@ fn lane_column(
                         .text_color(tokens::fg_primary),
                 )
                 .child(
-                    text(move || format!("{}", items().len()))
+                    text(move || format!("{}", items.with(Vec::len)))
                         .text_size(px(11.0))
                         .tabular_nums()
                         .text_color(tokens::fg_muted),
@@ -1309,60 +1267,128 @@ fn lane_column(
         )
         .child(
             view()
-                .flex_col()
-                .gap_2()
+                .flex_1()
                 .min_h(px(240.0))
+                .flex_col()
                 .p_2()
                 .rounded(tokens::radius_card())
-                .bg(tokens::panel_subtle)
-                .element_ref(&lane_ref)
+                .bg(move || {
+                    let over = drag.over.get();
+                    if over == Some(status) {
+                        tokens::accent_soft()
+                    } else {
+                        tokens::panel_subtle()
+                    }
+                })
                 .test_id(&format!("kanban-{}", status.as_str()))
                 .child(when(
-                    move || items().is_empty(),
-                    move || {
+                    move || drag.over.get() == Some(status),
+                    || {
+                        view()
+                            .test_id("kanban-hover-active")
+                            .pointer_events(PointerEvents::None)
+                            .absolute()
+                            .inset_0()
+                    },
+                ))
+                .can_drop(move |value: &DragValue| {
+                    value
+                        .downcast_ref::<BoardCardDrag>()
+                        .is_some_and(|dragged| dragged.from_status != status)
+                })
+                .on_drag_enter(move |event: &DragEvent| {
+                    if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>() {
+                        drag.active.set(Some(dragged.task_id));
+                    }
+                    drag.over.set(Some(status));
+                })
+                .on_drag_over(move |event: &DragEvent| {
+                    if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>() {
+                        drag.active.set(Some(dragged.task_id));
+                    }
+                    drag.over.set(Some(status));
+                })
+                .on_drag_leave(move |_: &DragEvent| {
+                    drag.active.set(None);
+                    if drag.over.get_untracked() == Some(status) {
+                        drag.over.set(None);
+                    }
+                })
+                .on_drop(move |event: &DragEvent| {
+                    if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>()
+                        && dragged.from_status != status
+                    {
+                        store.set_task_status(dragged.task_id, status);
+                    }
+                    drag.active.set(None);
+                    drag.over.set(None);
+                })
+                .child(
+                    list(
+                        move || items.with(Vec::len),
+                        move |at| {
+                            let card =
+                                computed(move || items.with(|rows| rows.get(at.index()).cloned()));
+                            board_card(store, card, status, drag)
+                        },
+                    )
+                    .test_id(&format!("kanban-list-{}", status.as_str()))
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .key_at(move |index| {
+                        items.with(|rows| rows.get(index).map_or(0, |a| a.task.id))
+                    })
+                    .estimated_item_size(px(76.0))
+                    .row_gap(px(8.0))
+                    .empty(
                         text("暂无任务")
                             .text_size(px(12.0))
                             .text_color(tokens::fg_muted)
-                            .p_2()
-                    },
-                ))
-                .child(dynamic(move || {
-                    view().flex_col().gap_2().children(
-                        items()
-                            .into_iter()
-                            .map(|aggregate| {
-                                board_card(store, aggregate, status, drag.clone()).into_element()
-                            })
-                            .collect::<Vec<_>>(),
-                    )
-                })),
+                            .p_2(),
+                    ),
+                ),
         )
 }
 
-/// One kanban card: title (opens the Task Detail), the meta line (Due
-/// indicator, priority, subtask progress, linked-document chip), the move
-/// menu to change its status, and a drag onto another lane to move it.
+/// One kanban card (recycled by the column's virtualized `list()`): all
+/// fields read `card` reactively without snapshotting at cell creation.
 fn board_card(
     store: Store,
-    aggregate: TaskAggregate,
+    card: Memo<Option<TaskAggregate>>,
     current: TaskStatus,
     drag: BoardDrag,
 ) -> impl IntoElement {
-    let id = aggregate.task.id;
-    let title = aggregate.task.title.clone();
-    let due = aggregate.task.due_date;
-    let priority = aggregate.task.priority;
-    let overdue = computed(move || aggregate.task.is_overdue_at(store.now()));
-    let (done_subs, total_subs) = crate::domain::Task::subtask_progress(&aggregate.subtasks);
-    // The drag: native pan values move the card with the finger (the spec's
-    // 1:1 follow), the touch-down position plus the pan's translation gives
-    // the release point, and a spring settles the card back when the release
-    // lands nowhere (or the system cancels the drag).
-    let drag_x = animated_value(0.0);
-    let drag_y = animated_value(0.0);
-    let down = signal(None::<Point<Points>>);
-    let document = computed(move || store.task_documents(id, Some(1)).into_iter().next());
+    let task_id = move || card.with(|c| c.as_ref().map(|a| a.task.id));
+    let title = move || {
+        card.with(|c| {
+            c.as_ref()
+                .map_or_else(String::new, |a| a.task.title.clone())
+        })
+    };
+    let due = move || card.with(|c| c.as_ref().and_then(|a| a.task.due_date));
+    let priority = move || {
+        card.with(|c| {
+            c.as_ref()
+                .map_or(Priority::None, |a| a.task.priority)
+        })
+    };
+    let overdue = computed(move || {
+        card.with(|c| {
+            c.as_ref()
+                .is_some_and(|a| a.task.is_overdue_at(store.now()))
+        })
+    });
+    let subtask_counts = move || {
+        card.with(|c| {
+            c.as_ref()
+                .map_or((0, 0), |a| crate::domain::Task::subtask_progress(&a.subtasks))
+        })
+    };
+    let document = computed(move || {
+        task_id().and_then(|id| store.task_documents(id, Some(1)).into_iter().next())
+    });
     view()
+        .test_id("kanban-card")
         .flex_col()
         .gap_1()
         .p_2()
@@ -1370,35 +1396,23 @@ fn board_card(
         .border_1()
         .border_color(tokens::border_subtle)
         .bg(move || theme().card)
-        .bind_translate_x(&drag_x)
-        .bind_translate_y(&drag_y)
-        .pan_values(Some(&drag_x), Some(&drag_y))
-        .on_touch(move |touch: &TouchEvent| {
-            if matches!(touch.phase, TouchPhase::Start)
-                && let Some(point) = touch.points.first()
-            {
-                down.set(Some(point.page));
-            }
+        .drag_value(move || {
+            task_id().map_or_else(DragValue::default, |id| {
+                DragValue::new(BoardCardDrag {
+                    task_id: id,
+                    from_status: current,
+                })
+            })
         })
-        .on_pan_start({
-            let drag = drag.clone();
-            move |_: &PanEvent| drag.measure_lanes()
-        })
-        .on_pan_end(move |event: &PanEvent| {
-            let released = down
-                .get()
-                .map(|origin| origin + event.translation)
-                .filter(|_| !event.cancelled);
-            match released.and_then(|at| lane_at(&drag.rects.get(), at)) {
-                Some(status) if status != current => store.set_task_status(id, status),
-                _ if reduce_motion() => {
-                    drag_x.set(0.0);
-                    drag_y.set(0.0);
-                }
-                _ => {
-                    drag_x.spring(0.0, Spring::default());
-                    drag_y.spring(0.0, Spring::default());
-                }
+        .drag_preview(drag_preview_capsule(Icon::Tasks, move || {
+            SharedString::from(title())
+        }))
+        .opacity(move || {
+            let active = drag.active.get();
+            if active.is_some() && active == task_id() {
+                0.4_f32
+            } else {
+                1.0_f32
             }
         })
         .child(
@@ -1408,19 +1422,23 @@ fn board_card(
                 .gap_1()
                 .child(
                     nsh_base::button()
-                        .on_press(move || store.open_task(id))
-                        .accessibility_label(Some(format!("打开任务 {}", title).into()))
+                        .on_press(move || {
+                            if let Some(id) = task_id() {
+                                store.open_task(id);
+                            }
+                        })
+                        .accessibility_label(move || Some(format!("打开任务 {}", title()).into()))
                         .flex_1()
                         .min_w(px(0.0))
                         .items_start()
                         .child(
-                            text(title.clone())
+                            text(title)
                                 .text_size(px(13.0))
                                 .text_color(tokens::fg_primary)
                                 .number_of_lines(2),
                         ),
                 )
-                .child(card_move_menu(store, id, current, title)),
+                .child(card_move_menu(store, task_id, current, title)),
         )
         .child(
             view()
@@ -1429,9 +1447,9 @@ fn board_card(
                 .gap_2()
                 .flex_wrap()
                 .child(when(
-                    move || due.is_some(),
+                    move || due().is_some(),
                     move || {
-                        text(move || due.map(|d| d.to_string()).unwrap_or_default())
+                        text(move || due().map(|d| d.to_string()).unwrap_or_default())
                             .text_size(px(11.0))
                             .text_color(move || {
                                 if overdue.get() {
@@ -1443,7 +1461,7 @@ fn board_card(
                     },
                 ))
                 .child(when(
-                    move || priority == Priority::High,
+                    move || priority() == Priority::High,
                     || {
                         text("高优先级")
                             .text_size(px(11.0))
@@ -1451,12 +1469,15 @@ fn board_card(
                     },
                 ))
                 .child(when(
-                    move || total_subs > 0,
+                    move || subtask_counts().1 > 0,
                     move || {
-                        text(format!("{}/{}", done_subs, total_subs))
-                            .text_size(px(11.0))
-                            .tabular_nums()
-                            .text_color(tokens::fg_muted)
+                        text(move || {
+                            let (done_subs, total_subs) = subtask_counts();
+                            format!("{done_subs}/{total_subs}")
+                        })
+                        .text_size(px(11.0))
+                        .tabular_nums()
+                        .text_color(tokens::fg_muted)
                     },
                 ))
                 .child(dynamic(move || {
@@ -1477,9 +1498,9 @@ fn board_card(
 /// The card's move menu: every status but the current one.
 fn card_move_menu(
     store: Store,
-    task_id: i64,
+    task_id: impl Fn() -> Option<i64> + Copy + 'static,
     current: TaskStatus,
-    title: String,
+    title: impl Fn() -> String + Copy + 'static,
 ) -> impl IntoElement {
     let targets = [
         TaskStatus::Todo,
@@ -1494,14 +1515,16 @@ fn card_move_menu(
         .popup_style(|s| popup_surface(s).w(px(160.0)))
         .trigger(
             panel_icon_button(Icon::More, "移动", || {})
-                .accessibility_label(Some(format!("移动 {}", title).into())),
+                .accessibility_label(move || Some(format!("移动 {}", title()).into())),
         )
         .children(
             targets
                 .into_iter()
                 .map(|status| {
                     app_menu_item(format!("移到{}", status.label()), move || {
-                        store.set_task_status(task_id, status)
+                        if let Some(id) = task_id() {
+                            store.set_task_status(id, status);
+                        }
                     })
                     .into_element()
                 })

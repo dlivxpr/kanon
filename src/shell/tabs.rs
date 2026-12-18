@@ -367,6 +367,7 @@ impl TabStrip {
     /// cancelled release. The active tab keeps its identity: `active`
     /// follows the same tab id to its new index, so reordering never
     /// activates a different tab.
+    #[cfg(test)]
     pub fn reorder(&mut self, id: u64, target: u64) -> bool {
         if id == target {
             return false;
@@ -380,6 +381,51 @@ impl TabStrip {
         let active_id = self.tabs[self.active].id;
         let tab = self.tabs.remove(from);
         self.tabs.insert(to, tab);
+        self.active = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == active_id)
+            .unwrap_or(0);
+        true
+    }
+
+    /// Computes `(from_index, insert_index)` in the post-removal list when
+    /// moving tab `id` before (`after = false`) or after (`after = true`)
+    /// `target`, returning `None` if the move is invalid or a no-op.
+    fn relative_insert_indices(&self, id: u64, target: u64, after: bool) -> Option<(usize, usize)> {
+        if id == target {
+            return None;
+        }
+        let from = self.tabs.iter().position(|tab| tab.id == id)?;
+        let target_idx = self.tabs.iter().position(|tab| tab.id == target)?;
+        let target_without_from = if target_idx > from {
+            target_idx - 1
+        } else {
+            target_idx
+        };
+        let insert_at = if after {
+            target_without_from + 1
+        } else {
+            target_without_from
+        };
+        (insert_at != from).then_some((from, insert_at))
+    }
+
+    /// Whether dropping `id` before/after `target` would change tab order.
+    pub fn would_reorder_relative(&self, id: u64, target: u64, after: bool) -> bool {
+        self.relative_insert_indices(id, target, after).is_some()
+    }
+
+    /// Moves the tab `id` before (`after = false`) or after (`after = true`)
+    /// `target`, preserving active tab identity and returning `false` on a
+    /// no-op or unknown tab.
+    pub fn reorder_relative(&mut self, id: u64, target: u64, after: bool) -> bool {
+        let Some((from, insert_at)) = self.relative_insert_indices(id, target, after) else {
+            return false;
+        };
+        let active_id = self.tabs[self.active].id;
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(insert_at, tab);
         self.active = self
             .tabs
             .iter()
@@ -700,5 +746,39 @@ mod tests {
             strip.tabs[2].id, middle,
             "the pinned tab took the right target's prior index"
         );
+    }
+
+    #[test]
+    fn reorder_relative_handles_before_after_noops_and_active_identity() {
+        let mut strip = TabStrip::new(Route::Today, today());
+        strip.open_tab(Route::Tasks, today());
+        strip.open_tab(Route::Calendar, today());
+        let first = strip.tabs[0].id;
+        let second = strip.tabs[1].id;
+        let third = strip.tabs[2].id;
+        // Active is third (index 2).
+        assert_eq!(strip.active, 2);
+
+        // Adjacent no-op edges return false without altering tabs.
+        assert!(!strip.reorder_relative(first, second, false));
+        assert!(!strip.reorder_relative(third, second, true));
+        assert!(!strip.reorder_relative(first, first, true));
+
+        // Dragging first after second -> [second, first, third], active stays third (index 2).
+        assert!(strip.reorder_relative(first, second, true));
+        assert_eq!(
+            strip.tabs.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![second, first, third]
+        );
+        assert_eq!(strip.tabs[strip.active].id, third);
+
+        // Dragging third before second -> [third, second, first], active stays third (index 0).
+        assert!(strip.reorder_relative(third, second, false));
+        assert_eq!(
+            strip.tabs.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![third, second, first]
+        );
+        assert_eq!(strip.active, 0);
+        assert_eq!(strip.tabs[strip.active].id, third);
     }
 }

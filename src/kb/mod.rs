@@ -7,8 +7,8 @@
 use std::collections::{HashMap, HashSet};
 
 use nsh_base::theme;
+use nsh_core::PointerEvents;
 use nsh_core::prelude::*;
-use nsh_core::{TouchEvent, TouchPhase};
 
 use crate::domain::{BookStats, CatalogEntry, KnowledgeBase, KnowledgeBasePatch};
 use crate::shell::store::Store;
@@ -16,8 +16,8 @@ use crate::shell::tabs::Route;
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
     ButtonKind, app_button, app_button_icon, app_context_menu, app_menu, app_menu_danger_item,
-    app_menu_item, app_menu_item_row, app_menu_separator, dialog_card, empty_state, input_field,
-    panel_icon_button, popup_surface, section_heading, submit_field,
+    app_menu_item, app_menu_item_row, app_menu_separator, dialog_card, drag_preview_capsule,
+    empty_state, input_field, panel_icon_button, popup_surface, section_heading, submit_field,
 };
 use crate::ui::theme as tokens;
 
@@ -63,6 +63,7 @@ enum PendingCreate {
 #[derive(Clone, Copy)]
 struct CatalogCtx {
     store: Store,
+    book_id: i64,
     focus: CatalogFocus,
     nav: CatalogNav,
     filter: Signal<String>,
@@ -74,9 +75,14 @@ struct CatalogCtx {
     /// Per-node rename drafts keyed by Catalog Node ID so cell
     /// recycling never carries a draft onto an unrelated node.
     rename_drafts: Signal<HashMap<i64, String>>,
-    /// The row drag's shared state (measure registry, live target,
-    /// dragged node), like the board's `BoardDrag`.
+    /// Native drag-and-drop state shared across the catalog tree.
     drag: CatalogDrag,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CatalogNodeDrag {
+    book_id: i64,
+    node_id: i64,
 }
 
 /// Where a dragged row would land on its target (docs/kanon.html's
@@ -96,58 +102,22 @@ struct DropTarget {
     zone: DropZone,
 }
 
-/// The catalog row drag's shared state: every mounted row's ref for the
-/// pan-start measurement, the measured rectangles for the release
-/// hit-test, the dragged node, and the live target for the row
-/// highlight. Rows register/unregister themselves; the pan lives on each
-/// row like the board card's, committed through
-/// `Store::move_catalog_node`.
+/// Shared native drag state for the catalog tree (`drag_value` +
+/// `drag_preview` + `can_drop` + `on_drag_over` + `on_drop`).
 #[derive(Clone, Copy)]
 struct CatalogDrag {
-    /// Mounted rows' current node id and element refs.
-    rows: Stored<Vec<(Memo<Option<i64>>, ElementRef)>>,
-    /// Row bounds in root coordinates, measured when a drag starts.
-    rects: Signal<Vec<(i64, Bounds<Points>)>>,
     /// The node being dragged (`None` while no drag runs).
     active: Signal<Option<i64>>,
-    /// The drop target under the pointer, for the row highlight.
+    /// The drop target under the pointer, for the row indicator.
     target: Signal<Option<DropTarget>>,
 }
 
 impl CatalogDrag {
     fn new() -> Self {
         Self {
-            rows: stored(Vec::new()),
-            rects: signal(Vec::new()),
             active: signal(None),
             target: signal(None),
         }
-    }
-
-    /// Remeasures every mounted row; unmounted rows (filtered or
-    /// trashed) drop out of the hit-test.
-    fn measure_rows(&self) {
-        let rects = self.rects;
-        let rows = self.rows.get();
-        rects.set(Vec::new());
-        spawn(async move {
-            let mut measured = Vec::with_capacity(rows.len());
-            for (node_id, reference) in rows {
-                let Some(node) = node_id.get_untracked() else {
-                    continue;
-                };
-                if let Some(measurement) = reference.measure().await {
-                    measured.push((
-                        node,
-                        Bounds {
-                            origin: measurement.page,
-                            size: measurement.frame.size,
-                        },
-                    ));
-                }
-            }
-            rects.set(measured);
-        });
     }
 }
 
@@ -960,6 +930,7 @@ pub fn catalog_sidebar(
                     catalog_row(
                         CatalogCtx {
                             store,
+                            book_id,
                             focus,
                             nav,
                             filter,
@@ -986,6 +957,25 @@ pub fn catalog_sidebar(
             .row_gap(px(2.0))
             .flex_1()
             .min_h(px(0.0))
+            .can_drop(move |value: &DragValue| {
+                value
+                    .downcast_ref::<CatalogNodeDrag>()
+                    .is_some_and(|dragged| dragged.book_id == book_id)
+            })
+            .on_drag_enter(move |event: &DragEvent| {
+                if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>() {
+                    drag.active.set(Some(dragged.node_id));
+                }
+                drag.target.set(None);
+            })
+            .on_drag_leave(move |_: &DragEvent| {
+                drag.active.set(None);
+                drag.target.set(None);
+            })
+            .on_drop(move |_: &DragEvent| {
+                drag.active.set(None);
+                drag.target.set(None);
+            })
             .empty(when(
                 move || outline.with(Vec::is_empty),
                 move || {
@@ -1145,36 +1135,18 @@ fn move_catalog_node_to_top(store: Store, id: i64) {
     store.move_catalog_node(id, None, 0);
 }
 
-/// The drop target under `at` (root coordinates): the first measured row
-/// the point falls in, other than the dragged node and its descendants
-/// (a drop there would cycle). The zone follows docs/kanon.html's
-/// catalog drop — the top quarter inserts before the row, the center
-/// half nests into it, the bottom quarter inserts after.
-fn catalog_drop_target(
-    rects: &[(i64, Bounds<Points>)],
-    outline: &[CatalogEntry],
-    dragged: i64,
-    at: Point<Points>,
-) -> Option<DropTarget> {
-    rects
-        .iter()
-        .find(|(node, bounds)| {
-            *node != dragged
-                && bounds.contains(&at)
-                && !ancestor_ids(outline, *node).contains(&dragged)
-        })
-        .map(|(node, bounds)| {
-            let span = bounds.size.height.0.max(1.0);
-            let pos = (at.y - bounds.origin.y).0 / span;
-            let zone = if pos <= 0.25 {
-                DropZone::Before
-            } else if pos >= 0.75 {
-                DropZone::After
-            } else {
-                DropZone::Child
-            };
-            DropTarget { node: *node, zone }
-        })
+/// Maps a pointer position inside a catalog row to its 3-zone drop intent:
+/// top 25% inserts before, middle 50% reparents as child, bottom 25% inserts after.
+fn catalog_drop_zone(position: Point<Points>, size: Size<Points>) -> DropZone {
+    let span = size.height.0.max(1.0);
+    let ratio = position.y.0 / span;
+    if ratio <= 0.25 {
+        DropZone::Before
+    } else if ratio >= 0.75 {
+        DropZone::After
+    } else {
+        DropZone::Child
+    }
 }
 
 /// Commits a catalog drop through `Store::move_catalog_node`: the child
@@ -1434,6 +1406,7 @@ fn catalog_row(
 ) -> impl IntoElement {
     let CatalogCtx {
         store,
+        book_id,
         focus,
         nav,
         filter,
@@ -1491,21 +1464,6 @@ fn catalog_row(
             .with(|entry| entry.as_ref().and_then(|entry| entry.node.document_id))
             .is_some_and(|doc_id| store.editing_locked(doc_id))
     };
-    // The drag (docs/kanon.html's catalog drop): the row pans with the
-    // pointer (its values move it), the rows measured at pan start
-    // hit-test the release — top quarter before, center half child,
-    // bottom quarter after — and a release nowhere, a cancel, or an
-    // invalid target springs back and changes nothing. Only the desktop
-    // arms the pan, so touch drags keep scrolling the tree.
-    let row_ref = element_ref();
-    drag.rows.with(|rows| rows.push((current_id, row_ref)));
-    cleanup(move || {
-        drag.rows
-            .try_with(|rows| rows.retain(|(_, reference)| *reference != row_ref));
-    });
-    let drag_x = animated_value(0.0);
-    let drag_y = animated_value(0.0);
-    let down = signal(None::<Point<Points>>);
     let dragging_this = move || {
         let id = node_id();
         id != 0 && drag.active.get() == Some(id)
@@ -1535,9 +1493,7 @@ fn catalog_row(
             rename_locked,
         )
     };
-    let pan_armed = move || is_desktop() && !renaming_this();
     let row = view()
-        .element_ref(&row_ref)
         .test_id("catalog-row")
         .role(AccessibilityRole::TreeItem)
         .accessibility_level(move || depth() as u32 + 1)
@@ -1554,99 +1510,122 @@ fn catalog_row(
         .min_h(px(30.0))
         .py_0p5()
         .rounded(tokens::radius_row())
-        .bind_translate_x(&drag_x)
-        .bind_translate_y(&drag_y)
-        .pan_values(Some(&drag_x), Some(&drag_y))
-        .pan_enabled(pan_armed)
-        .on_touch(move |touch: &TouchEvent| match touch.phase {
-            TouchPhase::Start => down.set(touch.points.first().map(|p| p.page)),
-            TouchPhase::Move | TouchPhase::End => {
-                if let Some(row_id) = current_id.get_untracked()
-                    && drag.active.get_untracked() == Some(row_id)
-                    && let Some(at) = touch.points.first().map(|p| p.page)
-                {
-                    drag.target.set(drag.rects.with_untracked(|rects| {
-                        outline.with_untracked(|entries| {
-                            catalog_drop_target(rects, entries, row_id, at)
-                        })
-                    }));
+        .drag_value(move || {
+            if renaming_this() {
+                DragValue::default()
+            } else if let Some(id) = current_id.get() {
+                DragValue::new(CatalogNodeDrag {
+                    book_id,
+                    node_id: id,
+                })
+            } else {
+                DragValue::default()
+            }
+        })
+        .drag_preview(drag_preview_capsule(
+            move || {
+                if is_document() {
+                    Icon::Document
+                } else {
+                    Icon::Folder
                 }
-            }
-            TouchPhase::Cancel => drag.target.set(None),
-        })
-        .on_pan_start(move |_: &PanEvent| {
-            if let Some(row_id) = current_id.get_untracked() {
-                drag.active.set(Some(row_id));
-                drag.measure_rows();
-            }
-        })
-        .on_pan_end(move |event: &PanEvent| {
-            let Some(row_id) = current_id.get_untracked() else {
-                drag.active.set(None);
-                drag.target.set(None);
-                drag_x.set(0.0);
-                drag_y.set(0.0);
-                return;
+            },
+            move || SharedString::from(title()),
+        ))
+        .opacity(move || if dragging_this() { 0.4_f32 } else { 1.0_f32 })
+        .can_drop(move |value: &DragValue| {
+            let Some(dragged) = value.downcast_ref::<CatalogNodeDrag>() else {
+                return false;
             };
-            let released = down
-                .get()
-                .map(|origin| origin + event.translation)
-                .filter(|_| !event.cancelled);
-            let target = released.and_then(|at| {
-                outline.with_untracked(|entries| {
-                    catalog_drop_target(&drag.rects.get(), entries, row_id, at)
-                })
-            });
-            let committed = target.is_some_and(|target| {
-                outline.with_untracked(|entries| {
-                    catalog_commit_drop(store, entries, row_id, target)
-                })
-            });
+            if dragged.book_id != book_id {
+                return false;
+            }
+            let Some(target_id) = current_id.get_untracked() else {
+                return false;
+            };
+            if dragged.node_id == target_id {
+                return false;
+            }
+            !outline.with_untracked(|entries| {
+                ancestor_ids(entries, target_id).contains(&dragged.node_id)
+            })
+        })
+        .on_drag_enter(move |event: &DragEvent| {
+            if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>() {
+                drag.active.set(Some(dragged.node_id));
+            }
+        })
+        .on_drag_over(move |event: &DragEvent| {
+            if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>()
+                && let Some(target_id) = current_id.get_untracked()
+            {
+                drag.active.set(Some(dragged.node_id));
+                let z = catalog_drop_zone(event.position, event.size);
+                drag.target.set(Some(DropTarget {
+                    node: target_id,
+                    zone: z,
+                }));
+            }
+        })
+        .on_drag_leave(move |_: &DragEvent| {
             drag.active.set(None);
             drag.target.set(None);
-            if committed || reduce_motion() {
-                drag_x.set(0.0);
-                drag_y.set(0.0);
-            } else {
-                drag_x.spring(0.0, Spring::default());
-                drag_y.spring(0.0, Spring::default());
-            }
         })
-        // The dragged row lifts above its neighbors; the drop target
-        // answers the zone — a child nest tints the row, the outer
-        // quarters draw the accent edge (the prototype's `.over`).
-        .z_index(move || if dragging_this() { 10 } else { 0 })
-        // The current document's row highlights; locate-current expands
-        // the chain to it, so no separate marker is needed (a stale one
-        // would keep the old row lit after switching documents).
+        .on_drop(move |event: &DragEvent| {
+            if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>()
+                && let Some(target_id) = current_id.get_untracked()
+            {
+                let drop_target = DropTarget {
+                    node: target_id,
+                    zone: catalog_drop_zone(event.position, event.size),
+                };
+                outline.with_untracked(|entries| {
+                    catalog_commit_drop(store, entries, dragged.node_id, drop_target);
+                });
+            }
+            drag.active.set(None);
+            drag.target.set(None);
+        })
+        // The current document's row highlights, and a middle-50% child
+        // drop hovers with `accent_soft`.
         .bg(move || {
             if zone() == Some(DropZone::Child) || is_current() {
                 tokens::accent_soft()
-            } else if dragging_this() {
-                tokens::panel_raised()
             } else {
                 theme().background.opacity(0.0)
             }
         })
-        .border_t(move || {
-            if zone() == Some(DropZone::Before) {
-                px(2.0)
-            } else {
-                px(0.0)
-            }
-        })
-        .border_b(move || {
-            if zone() == Some(DropZone::After) {
-                px(2.0)
-            } else {
-                px(0.0)
-            }
-        })
-        .border_color(move || match zone() {
-            Some(DropZone::Before) | Some(DropZone::After) => tokens::accent(),
-            _ => tokens::border_subtle(),
-        })
         .hover(|s| s.bg(tokens::control_hover))
+        .child(when(
+            move || zone() == Some(DropZone::Before),
+            || {
+                view()
+                    .test_id("catalog-drop-before")
+                    .pointer_events(PointerEvents::None)
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(2.0))
+                    .rounded_full()
+                    .bg(tokens::accent_ink)
+            },
+        ))
+        .child(when(
+            move || zone() == Some(DropZone::After),
+            || {
+                view()
+                    .test_id("catalog-drop-after")
+                    .pointer_events(PointerEvents::None)
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(2.0))
+                    .rounded_full()
+                    .bg(tokens::accent_ink)
+            },
+        ))
         .child(view().w(px(26.0)).child(when(
             move || has_children() && !filtering(),
             move || {

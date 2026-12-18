@@ -714,3 +714,33 @@ pub fn empty_state(
                 .text_color(tokens::fg_muted),
         )
 }
+
+/// Floating compact capsule shown under the pointer while dragging a work
+/// tab, Catalog Node, or kanban Task card.
+pub fn drag_preview_capsule(
+    glyph: impl IntoReactive<Icon>,
+    label: impl IntoReactive<SharedString>,
+) -> impl IntoElement {
+    view()
+        .test_id("drag-preview-capsule")
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .px_3()
+        .py_1()
+        .min_h(px(28.0))
+        .max_w(px(220.0))
+        .rounded_full()
+        .bg(tokens::panel_raised)
+        .border_1()
+        .border_color(tokens::border_default)
+        .shadow_md()
+        .child(icon(glyph, px(13.0)).text_color(tokens::accent_ink))
+        .child(
+            text(label)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(tokens::fg_primary)
+                .number_of_lines(1),
+        )
+}
