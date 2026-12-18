@@ -7,6 +7,8 @@
 //! sub-view and the open Document of the Linked Documents sub-view are
 //! remembered per tab (like the Today view's selected date).
 
+use std::collections::{HashMap, HashSet};
+
 use nsh_base::{menu, menu_item, menu_separator, theme};
 use nsh_core::prelude::*;
 use nsh_core::{TouchEvent, TouchPhase};
@@ -17,7 +19,7 @@ use crate::domain::{
 use crate::kb::{self, CatalogFocus, CatalogNav};
 use crate::shell::store::Store;
 use crate::shell::tabs::ProjectSection;
-use crate::shell::task_row::task_row;
+use crate::shell::task_row::{task_row, task_row_reactive};
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
     ButtonKind, DATE_CORRECTION, app_button, app_button_with_icon, empty_state, field_error,
@@ -461,13 +463,22 @@ fn metrics(store: Store, project_id: i64) -> impl IntoElement {
         ))
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+struct MilestoneEditDraft {
+    title: String,
+    date: String,
+    error: Option<&'static str>,
+}
+
 /// The milestone list: one row per milestone with its target date, live
 /// progress and the assigned Tasks, plus the inline add row. Deleting a
 /// milestone clears the tasks' reference without deleting them
 /// (ADR-0001).
 fn milestones(store: Store, project_id: i64) -> impl IntoElement {
-    let list = computed(move || store.milestones(project_id));
-    let tasks = move || store.project_tasks(project_id);
+    let list_items = computed(move || store.milestones(project_id));
+    let tasks = computed(move || store.project_tasks(project_id));
+    let expanded = signal(HashSet::<i64>::new());
+    let drafts = signal(HashMap::<i64, MilestoneEditDraft>::new());
     view()
         .flex_col()
         .gap_2()
@@ -478,48 +489,96 @@ fn milestones(store: Store, project_id: i64) -> impl IntoElement {
                 .justify_between()
                 .child(section_heading("里程碑"))
                 .child(
-                    text(move || list.with(Vec::len).to_string())
+                    text(move || list_items.with(Vec::len).to_string())
                         .text_size(px(11.0))
                         .text_color(tokens::fg_muted),
                 ),
         )
-        .child(when(
-            move || list.with(Vec::is_empty),
-            move || empty_state("还没有里程碑", "在下方添加第一个阶段性目标。"),
-        ))
-        .child(each(
-            list,
-            |milestone: &Milestone| milestone.id,
-            move |milestone, _| milestone_row(store, project_id, milestone, tasks),
-        ))
-        .child(milestone_form(store, project_id, None))
+        .child(
+            list(
+                move || list_items.with(Vec::len),
+                move |at| {
+                    let milestone_id = move || {
+                        list_items.with(|items| items.get(at.index()).map(|m| m.id))
+                    };
+                    milestone_row_reactive(
+                        store,
+                        project_id,
+                        milestone_id,
+                        list_items,
+                        tasks,
+                        expanded,
+                        drafts,
+                    )
+                },
+            )
+            .viewport(ListViewport::Parent)
+            .test_id("project-milestones-list")
+            .key_at(move |index| {
+                list_items.with(|items| items.get(index).map_or(0, |m| m.id))
+            })
+            .estimated_item_size(px(52.0))
+            .empty(empty_state(
+                "还没有里程碑",
+                "在下方添加第一个阶段性目标。",
+            )),
+        )
+        .child(milestone_add_form(store, project_id))
 }
 
-fn milestone_row(
+fn milestone_row_reactive(
     store: Store,
-    project_id: i64,
-    milestone: ReadSignal<Milestone>,
-    tasks: impl Fn() -> Vec<TaskAggregate> + Copy + 'static,
+    _project_id: i64,
+    milestone_id: impl Fn() -> Option<i64> + Copy + 'static,
+    list_items: Memo<Vec<Milestone>>,
+    tasks: Memo<Vec<TaskAggregate>>,
+    expanded: Signal<HashSet<i64>>,
+    drafts: Signal<HashMap<i64, MilestoneEditDraft>>,
 ) -> impl IntoElement {
-    let milestone_id = milestone.with_untracked(|milestone| milestone.id);
-    let editing = signal(false);
+    let milestone = computed(move || {
+        let id = milestone_id()?;
+        list_items.with(|items| items.iter().find(|m| m.id == id).cloned())
+    });
     let assigned = move || {
-        tasks()
-            .into_iter()
-            .filter(|a| a.task.milestone_id == Some(milestone_id))
-            .collect::<Vec<_>>()
+        let Some(id) = milestone_id() else {
+            return Vec::new();
+        };
+        tasks.with(|items| {
+            items
+                .iter()
+                .filter(|a| a.task.milestone_id == Some(id))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
     };
     let progress = move || {
-        let assigned = assigned();
-        let done = assigned
-            .iter()
-            .filter(|a| a.task.status == TaskStatus::Done)
-            .count();
-        (done, assigned.len())
+        let Some(id) = milestone_id() else {
+            return (0, 0);
+        };
+        tasks.with(|items| {
+            let mut done = 0;
+            let mut total = 0;
+            for a in items.iter().filter(|a| a.task.milestone_id == Some(id)) {
+                total += 1;
+                if a.task.status == TaskStatus::Done {
+                    done += 1;
+                }
+            }
+            (done, total)
+        })
     };
-    // The assigned-task list folds away behind the summary, like the
-    // prototype's `<details class="mile">` (docs/kanon.html).
-    let open = signal(false);
+    let is_open = move || milestone_id().is_some_and(|id| expanded.with(|s| s.contains(&id)));
+    let is_editing =
+        move || milestone_id().is_some_and(|id| drafts.with(|map| map.contains_key(&id)));
+    let toggle_open = move || {
+        if let Some(id) = milestone_id() {
+            expanded.update(|set| {
+                if !set.remove(&id) {
+                    set.insert(id);
+                }
+            });
+        }
+    };
     view()
         .flex_col()
         .gap_1()
@@ -533,7 +592,7 @@ fn milestone_row(
                 .gap_2()
                 .child(
                     nsh_base::button()
-                        .on_press(move || open.update(|value| *value = !*value))
+                        .on_press(toggle_open)
                         .accessibility_label("切换里程碑任务清单")
                         .size(px(22.0))
                         .items_center()
@@ -543,29 +602,33 @@ fn milestone_row(
                         .hover(|s| s.bg(tokens::control_hover))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent))
                         .child(icon(
-                            move || if open.get() { Icon::Down } else { Icon::Right },
+                            move || if is_open() { Icon::Down } else { Icon::Right },
                             px(12.0),
                         )),
                 )
                 .child(
                     nsh_base::button()
-                        .on_press(move || open.update(|value| *value = !*value))
+                        .on_press(toggle_open)
                         .accessibility_label("里程碑任务")
                         .items_center()
                         .flex_1()
                         .min_w(px(0.0))
                         .child(
-                            text(move || milestone.with(|milestone| milestone.title.clone()))
-                                .text_size(px(14.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens::fg_primary)
-                                .number_of_lines(1),
+                            text(move || {
+                                milestone.with(|m| {
+                                    m.as_ref().map_or_else(String::new, |m| m.title.clone())
+                                })
+                            })
+                            .text_size(px(14.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(tokens::fg_primary)
+                            .number_of_lines(1),
                         ),
                 )
                 .child(
                     text(move || {
                         milestone
-                            .with(|milestone| milestone.target_date)
+                            .with(|m| m.as_ref().and_then(|m| m.target_date))
                             .map(|date| date.to_string())
                             .unwrap_or_default()
                     })
@@ -607,14 +670,44 @@ fn milestone_row(
                     .text_color(tokens::fg_muted),
                 )
                 .child(
-                    app_button(ButtonKind::Ghost, "编辑日期", move || editing.set(true))
-                        .accessibility_label(move || {
-                            Some(milestone.with(|m| format!("编辑里程碑 {}", m.title)).into())
-                        }),
+                    app_button(ButtonKind::Ghost, "编辑日期", move || {
+                        if let Some(m) = milestone.get_untracked() {
+                            drafts.update(|map| {
+                                map.entry(m.id).or_insert_with(|| MilestoneEditDraft {
+                                    title: m.title,
+                                    date: m
+                                        .target_date
+                                        .map(|d| d.to_string())
+                                        .unwrap_or_default(),
+                                    error: None,
+                                });
+                            });
+                        }
+                    })
+                    .accessibility_label(move || {
+                        Some(
+                            milestone
+                                .with(|m| {
+                                    m.as_ref()
+                                        .map_or_else(String::new, |m| format!("编辑里程碑 {}", m.title))
+                                })
+                                .into(),
+                        )
+                    }),
                 )
                 .child(
                     nsh_base::button()
-                        .on_press(move || store.delete_milestone(milestone_id))
+                        .on_press(move || {
+                            if let Some(id) = milestone_id() {
+                                expanded.update(|set| {
+                                    set.remove(&id);
+                                });
+                                drafts.update(|map| {
+                                    map.remove(&id);
+                                });
+                                store.delete_milestone(id);
+                            }
+                        })
                         .accessibility_label("删除里程碑")
                         .size(px(22.0))
                         .items_center()
@@ -626,50 +719,149 @@ fn milestone_row(
                         .child(icon(Icon::Close, px(12.0))),
                 ),
         )
-        .child(when(editing, move || {
-            milestone_form(store, project_id, Some((milestone.get_untracked(), editing)))
+        .child(when(is_editing, move || {
+            milestone_edit_form(store, milestone_id, drafts)
         }))
         .child(when(
-            move || open.get() && assigned().is_empty(),
+            move || is_open() && assigned().is_empty(),
             move || {
                 text("在任务详情中为任务选择此里程碑。")
                     .text_size(px(11.0))
                     .text_color(tokens::fg_muted)
             },
         ))
-        .child(when(
-            move || open.get(),
-            move || {
-                dynamic(move || {
-                    view().flex_col().gap(px(2.0)).children(
-                        assigned()
-                            .into_iter()
-                            .map(|aggregate| task_row(store, aggregate.task.id).into_element())
-                            .collect::<Vec<_>>(),
-                    )
-                })
-            },
-        ))
+        .child(when(is_open, move || {
+            dynamic(move || {
+                view().flex_col().gap(px(2.0)).children(
+                    assigned()
+                        .into_iter()
+                        .map(|aggregate| task_row(store, aggregate.task.id).into_element())
+                        .collect::<Vec<_>>(),
+                )
+            })
+        }))
 }
 
-fn milestone_form(
+fn milestone_edit_form(
     store: Store,
-    project_id: i64,
-    existing: Option<(Milestone, Signal<bool>)>,
+    milestone_id: impl Fn() -> Option<i64> + Copy + 'static,
+    drafts: Signal<HashMap<i64, MilestoneEditDraft>>,
 ) -> impl IntoElement {
-    let (initial_title, initial_date, edit) = match existing {
-        Some((milestone, editing)) => (
-            milestone.title,
-            milestone
-                .target_date
-                .map(|date| date.to_string())
-                .unwrap_or_default(),
-            Some((milestone.id, editing)),
-        ),
-        None => (String::new(), String::new(), None),
+    let submit = move || {
+        let Some(id) = milestone_id() else {
+            return;
+        };
+        let Some(current) = drafts.with_untracked(|map| map.get(&id).cloned()) else {
+            return;
+        };
+        let target = {
+            let trimmed = current.date.trim();
+            if trimmed.is_empty() {
+                Some(None)
+            } else {
+                LocalDate::parse(trimmed).map(Some)
+            }
+        };
+        let Some(target) = target else {
+            drafts.update(|map| {
+                if let Some(entry) = map.get_mut(&id) {
+                    entry.error = Some(DATE_CORRECTION);
+                }
+            });
+            return;
+        };
+        let trimmed_title = current.title.trim();
+        if trimmed_title.is_empty() {
+            drafts.update(|map| {
+                if let Some(entry) = map.get_mut(&id) {
+                    entry.error = Some("请输入里程碑名称。");
+                }
+            });
+            return;
+        }
+        if store.update_milestone(id, trimmed_title, target) {
+            drafts.update(|map| {
+                map.remove(&id);
+            });
+        } else {
+            drafts.update(|map| {
+                if let Some(entry) = map.get_mut(&id) {
+                    entry.error = Some("无法保存里程碑，请重试。");
+                }
+            });
+        }
     };
-    let title = signal(initial_title);
-    let date = signal(initial_date);
+    view()
+        .gap_1()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    input_field(
+                        "里程碑名称",
+                        move || {
+                            milestone_id()
+                                .and_then(|id| drafts.with(|map| map.get(&id).map(|d| d.title.clone())))
+                                .unwrap_or_default()
+                        },
+                        move |value| {
+                            if let Some(id) = milestone_id() {
+                                drafts.update(|map| {
+                                    if let Some(entry) = map.get_mut(&id) {
+                                        entry.title = value.to_owned();
+                                        entry.error = None;
+                                    }
+                                });
+                            }
+                        },
+                    )
+                    .label("里程碑名称")
+                    .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
+                    .on_submit(move |_: &str| submit()),
+                )
+                .child(
+                    input_field(
+                        "目标日期（可选，YYYY-MM-DD）",
+                        move || {
+                            milestone_id()
+                                .and_then(|id| drafts.with(|map| map.get(&id).map(|d| d.date.clone())))
+                                .unwrap_or_default()
+                        },
+                        move |value| {
+                            if let Some(id) = milestone_id() {
+                                drafts.update(|map| {
+                                    if let Some(entry) = map.get_mut(&id) {
+                                        entry.date = value.to_owned();
+                                        entry.error = None;
+                                    }
+                                });
+                            }
+                        },
+                    )
+                    .label("目标日期")
+                    .auto_focus(true)
+                    .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
+                    .on_submit(move |_: &str| submit()),
+                )
+                .child(app_button(ButtonKind::Ghost, "取消", move || {
+                    if let Some(id) = milestone_id() {
+                        drafts.update(|map| {
+                            map.remove(&id);
+                        });
+                    }
+                }))
+                .child(app_button(ButtonKind::Positive, "保存里程碑", submit).test_id("milestone-save")),
+        )
+        .child(field_error(move || {
+            milestone_id().and_then(|id| drafts.with(|map| map.get(&id).and_then(|d| d.error)))
+        }))
+}
+
+fn milestone_add_form(store: Store, project_id: i64) -> impl IntoElement {
+    let title = signal(String::new());
+    let date = signal(String::new());
     let error = signal(None);
     let submit = move || {
         let target = date.with_untracked(|draft| {
@@ -689,32 +881,19 @@ fn milestone_form(
             if draft.is_empty() {
                 return Err("请输入里程碑名称。");
             }
-            match edit {
-                Some((id, _)) => store.update_milestone(id, draft, target),
-                None => store.create_milestone(project_id, draft, target),
-            }
-            .then_some(())
-            .ok_or("无法保存里程碑，请重试。")
+            store
+                .create_milestone(project_id, draft, target)
+                .then_some(())
+                .ok_or("无法保存里程碑，请重试。")
         });
-        match (saved, edit) {
-            (Err(message), _) => error.set(Some(message)),
-            (Ok(()), Some((_, editing))) => editing.set(false),
-            (Ok(()), None) => {
+        match saved {
+            Err(message) => error.set(Some(message)),
+            Ok(()) => {
                 title.set(String::new());
                 date.set(String::new());
                 error.set(None);
             }
         }
-    };
-    let (title_label, date_label, save_label, save_id) = if edit.is_some() {
-        ("里程碑名称", "目标日期", "保存里程碑", "milestone-save")
-    } else {
-        (
-            "里程碑名称，回车添加",
-            "新里程碑目标日期",
-            "添加里程碑",
-            "milestone-add",
-        )
     };
     view()
         .gap_1()
@@ -724,11 +903,11 @@ fn milestone_form(
                 .items_center()
                 .gap_2()
                 .child(
-                    input_field(title_label, move || title.get(), move |value| {
+                    input_field("里程碑名称，回车添加", move || title.get(), move |value| {
                         title.set(value.to_owned());
                         error.set(None);
                     })
-                    .label(title_label)
+                    .label("里程碑名称，回车添加")
                     .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
                     .on_submit(move |_: &str| submit()),
                 )
@@ -741,15 +920,11 @@ fn milestone_form(
                             error.set(None);
                         },
                     )
-                    .label(date_label)
-                    .auto_focus(edit.is_some())
+                    .label("新里程碑目标日期")
                     .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
                     .on_submit(move |_: &str| submit()),
                 )
-                .child(edit.map(|(_, editing)| {
-                    app_button(ButtonKind::Ghost, "取消", move || editing.set(false))
-                }))
-                .child(app_button(ButtonKind::Positive, save_label, submit).test_id(save_id)),
+                .child(app_button(ButtonKind::Positive, "添加里程碑", submit).test_id("milestone-add")),
         )
         .child(field_error(move || error.get()))
 }
@@ -757,6 +932,38 @@ fn milestone_form(
 // ---------------------------------------------------------------------
 // 任务列表
 // ---------------------------------------------------------------------
+
+#[derive(Clone, PartialEq, Eq)]
+enum ProjectTaskRow {
+    Header {
+        group_key: ProjectTaskGroupKey,
+        title: String,
+        count: usize,
+    },
+    Task(i64),
+}
+
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+enum ProjectTaskGroupKey {
+    Status(&'static str),
+    Milestone(i64),
+    UnassignedMilestone,
+}
+
+#[derive(Hash, PartialEq, Eq)]
+enum ProjectTaskRowKey {
+    Header(ProjectTaskGroupKey),
+    Task(i64),
+}
+
+impl ProjectTaskRow {
+    fn key(&self) -> ProjectTaskRowKey {
+        match self {
+            Self::Header { group_key, .. } => ProjectTaskRowKey::Header(*group_key),
+            Self::Task(id) => ProjectTaskRowKey::Task(*id),
+        }
+    }
+}
 
 /// The project task list, with a status filter independent of grouping.
 fn task_list(store: Store, project_id: i64) -> impl IntoElement {
@@ -776,150 +983,202 @@ fn task_list(store: Store, project_id: i64) -> impl IntoElement {
         TaskStatus::Done,
         TaskStatus::Cancelled,
     ];
-    let filtered_group = move |belongs: &dyn Fn(&TaskAggregate) -> bool| {
+    let rows = computed(move || {
         let status = filter.get();
+        let group_by_milestone = by_milestone.get();
+        let milestones = if group_by_milestone {
+            store.milestones(project_id)
+        } else {
+            Vec::new()
+        };
         tasks.with(|items| {
-            items
-                .iter()
-                .filter(|item| {
-                    status.is_none_or(|status| item.task.status == status) && belongs(item)
-                })
-                .cloned()
-                .collect::<Vec<_>>()
-        })
-    };
-    scroll().flex_1().min_h(px(0.0)).child(
-        view()
-            .flex_col()
-            .gap_2()
-            .p_5()
-            .max_w(px(860.0))
-            .w_full()
-            .self_center()
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(submit_field(
-                        "添加项目任务，回车创建",
-                        &field_ref,
-                        move || draft.get(),
-                        move |text: &str| draft.set(text.to_owned()),
-                        submit,
-                    ))
-                    .child(
-                        app_button(ButtonKind::Positive, "添加任务", move || {
-                            field_ref.commit_composition();
-                            submit(&draft.get_untracked())
+            let mut flat = Vec::new();
+            let push_group = |flat: &mut Vec<ProjectTaskRow>,
+                              group_key: ProjectTaskGroupKey,
+                              title: String,
+                              matching: Vec<i64>| {
+                if matching.is_empty() {
+                    return;
+                }
+                flat.push(ProjectTaskRow::Header {
+                    group_key,
+                    title,
+                    count: matching.len(),
+                });
+                flat.extend(matching.into_iter().map(ProjectTaskRow::Task));
+            };
+            if !group_by_milestone {
+                for state in states {
+                    if status.is_some_and(|wanted| wanted != state) {
+                        continue;
+                    }
+                    let matching = items
+                        .iter()
+                        .filter(|item| item.task.status == state)
+                        .map(|item| item.task.id)
+                        .collect::<Vec<_>>();
+                    push_group(
+                        &mut flat,
+                        ProjectTaskGroupKey::Status(state.as_str()),
+                        state.label().to_owned(),
+                        matching,
+                    );
+                }
+            } else {
+                for milestone in milestones {
+                    let matching = items
+                        .iter()
+                        .filter(|item| {
+                            status.is_none_or(|wanted| item.task.status == wanted)
+                                && item.task.milestone_id == Some(milestone.id)
                         })
-                        .test_id("project-quick-add"),
-                    ),
-            )
-            .child(view().flex_row().flex_wrap().gap_1().children(
-                [None].into_iter().chain(states.map(Some)).map(|status| {
-                    let label = status.map_or("全部", TaskStatus::label);
-                    app_button(ButtonKind::Soft, label, move || filter.set(status))
-                        .accessibility_label(format!("筛选项目任务 {label}"))
-                        .selected(move || filter.get() == status)
-                        .selected_style(|s| {
-                            s.bg(tokens::accent_soft).text_color(tokens::accent_ink)
-                        })
-                }),
-            ))
-            .child(view().flex_row().flex_wrap().gap_1().children(
-                [(false, "按状态分组"), (true, "按里程碑分组")].map(|(choice, label)| {
-                    app_button(ButtonKind::Soft, label, move || by_milestone.set(choice))
-                        .selected(move || by_milestone.get() == choice)
-                        .selected_style(|s| {
-                            s.bg(tokens::accent_soft).text_color(tokens::accent_ink)
-                        })
-                }),
-            ))
-            .child(when(
-                move || tasks.with(Vec::is_empty),
-                move || empty_state("这个项目还没有任务", "在上方输入一条任务开始推进项目。"),
-            ))
-            .child(when(
-                move || {
-                    filter.get().is_some_and(|status| {
-                        tasks.with(|items| {
-                            !items.is_empty()
-                                && !items.iter().any(|item| item.task.status == status)
-                        })
+                        .map(|item| item.task.id)
+                        .collect::<Vec<_>>();
+                    push_group(
+                        &mut flat,
+                        ProjectTaskGroupKey::Milestone(milestone.id),
+                        milestone.title,
+                        matching,
+                    );
+                }
+                let unassigned = items
+                    .iter()
+                    .filter(|item| {
+                        status.is_none_or(|wanted| item.task.status == wanted)
+                            && item.task.milestone_id.is_none()
                     })
-                },
-                || empty_state("没有符合筛选的项目任务", "选择其他任务状态查看。"),
-            ))
-            .child(when(
-                move || !by_milestone.get(),
-                move || {
-                    view().gap_2().children(states.map(|status| {
-                        project_task_group(
-                            store,
-                            move || status.label(),
-                            move || filtered_group(&|item| item.task.status == status),
-                        )
-                    }))
-                },
-            ))
-            .child(when(by_milestone, move || {
-                view()
-                    .gap_2()
-                    .child(each(
-                        move || store.milestones(project_id),
-                        |milestone: &crate::domain::Milestone| milestone.id,
-                        move |milestone, _index| {
-                            let id = milestone.with(|milestone| milestone.id);
-                            project_task_group(
-                                store,
-                                move || milestone.with(|milestone| milestone.title.clone()),
-                                move || filtered_group(&|item| item.task.milestone_id == Some(id)),
-                            )
-                        },
-                    ))
-                    .child(project_task_group(
-                        store,
-                        || "未分配里程碑",
-                        move || filtered_group(&|item| item.task.milestone_id.is_none()),
-                    ))
-            })),
-    )
-}
-
-fn project_task_group<T: Into<SharedString> + 'static>(
-    store: Store,
-    title: impl Fn() -> T + Copy + 'static,
-    items: impl Fn() -> Vec<TaskAggregate> + 'static,
-) -> impl IntoElement {
-    let items = computed(items);
-    view().flex_col().gap_1().child(when(
-        move || !items.with(Vec::is_empty),
-        move || {
+                    .map(|item| item.task.id)
+                    .collect::<Vec<_>>();
+                push_group(
+                    &mut flat,
+                    ProjectTaskGroupKey::UnassignedMilestone,
+                    "未分配里程碑".to_owned(),
+                    unassigned,
+                );
+            }
+            flat
+        })
+    });
+    let header_content = view()
+        .max_w(px(860.0))
+        .w_full()
+        .self_center()
+        .flex_col()
+        .gap_2()
+        .pb_2()
+        .child(
             view()
-                .flex_col()
-                .gap_1()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(section_heading(title))
-                        .child(
-                            text(move || items.with(|rows| rows.len().to_string()))
-                                .text_size(px(11.0))
-                                .text_color(tokens::fg_muted),
-                        ),
-                )
-                .child(each(
-                    items,
-                    |aggregate: &TaskAggregate| aggregate.task.id,
-                    move |aggregate, _| {
-                        task_row(store, aggregate.with(|a| a.task.id)).into_element()
-                    },
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(submit_field(
+                    "添加项目任务，回车创建",
+                    &field_ref,
+                    move || draft.get(),
+                    move |text: &str| draft.set(text.to_owned()),
+                    submit,
                 ))
-        },
-    ))
+                .child(
+                    app_button(ButtonKind::Positive, "添加任务", move || {
+                        field_ref.commit_composition();
+                        submit(&draft.get_untracked())
+                    })
+                    .test_id("project-quick-add"),
+                ),
+        )
+        .child(view().flex_row().flex_wrap().gap_1().children(
+            [None].into_iter().chain(states.map(Some)).map(|status| {
+                let label = status.map_or("全部", TaskStatus::label);
+                app_button(ButtonKind::Soft, label, move || filter.set(status))
+                    .accessibility_label(format!("筛选项目任务 {label}"))
+                    .selected(move || filter.get() == status)
+                    .selected_style(|s| {
+                        s.bg(tokens::accent_soft).text_color(tokens::accent_ink)
+                    })
+            }),
+        ))
+        .child(view().flex_row().flex_wrap().gap_1().children(
+            [(false, "按状态分组"), (true, "按里程碑分组")].map(|(choice, label)| {
+                app_button(ButtonKind::Soft, label, move || by_milestone.set(choice))
+                    .selected(move || by_milestone.get() == choice)
+                    .selected_style(|s| {
+                        s.bg(tokens::accent_soft).text_color(tokens::accent_ink)
+                    })
+            }),
+        ));
+
+    view().flex_1().min_h(px(0.0)).flex_col().child(
+        list(
+            move || rows.with(Vec::len),
+            move |at| {
+                let row = computed(move || rows.with(|r| r.get(at.index()).cloned()));
+                let is_header =
+                    move || row.with(|r| matches!(r, Some(ProjectTaskRow::Header { .. })));
+                let header_title = move || {
+                    row.with(|r| match r {
+                        Some(ProjectTaskRow::Header { title, .. }) => title.clone(),
+                        _ => String::new(),
+                    })
+                };
+                let header_count = move || {
+                    row.with(|r| match r {
+                        Some(ProjectTaskRow::Header { count, .. }) => *count,
+                        _ => 0,
+                    })
+                };
+                let task_id = move || {
+                    row.with(|r| match r {
+                        Some(ProjectTaskRow::Task(id)) => Some(*id),
+                        _ => None,
+                    })
+                };
+                view()
+                    .max_w(px(860.0))
+                    .w_full()
+                    .self_center()
+                    .child(when(is_header, move || {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .pt_2()
+                            .child(section_heading(header_title))
+                            .child(
+                                text(move || header_count().to_string())
+                                    .text_size(px(11.0))
+                                    .tabular_nums()
+                                    .text_color(tokens::fg_muted),
+                            )
+                    }))
+                    .child(when(
+                        move || task_id().is_some(),
+                        move || task_row_reactive(store, task_id),
+                    ))
+            },
+        )
+        .test_id("project-task-list")
+        .flex_1()
+        .min_h(px(0.0))
+        .key_at(move |index| rows.with(|r| r.get(index).map(ProjectTaskRow::key)))
+        .estimated_item_size(px(48.0))
+        .row_gap(px(4.0))
+        .content_padding(px(20.0))
+        .header(header_content)
+        .empty(
+            view()
+                .max_w(px(860.0))
+                .w_full()
+                .self_center()
+                .child(when(
+                    move || tasks.with(Vec::is_empty),
+                    || empty_state("这个项目还没有任务", "在上方输入一条任务开始推进项目。"),
+                ))
+                .child(when(
+                    move || !tasks.with(Vec::is_empty),
+                    || empty_state("没有符合筛选的项目任务", "选择其他任务状态查看。"),
+                )),
+        ),
+    )
 }
 
 // ---------------------------------------------------------------------

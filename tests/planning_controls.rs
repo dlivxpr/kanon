@@ -382,7 +382,7 @@ fn tasks_view_priority_and_unassigned_project_filters_narrow_rows() -> Result<()
     // Count rows on the Tasks view itself, without the overview panel.
     app.press("切换上下文面板")?;
     app.press("id:nav-待办")?;
-    app.wait_for("id:tasks-group-收件箱")?;
+    app.wait_for("id:tasks-list >> text:收件箱")?;
     app.wait_for("高优任务")?;
     app.wait_for("低优任务")?;
     app.wait_for("项内任务")?;

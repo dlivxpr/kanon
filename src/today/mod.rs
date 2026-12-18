@@ -12,7 +12,7 @@ use crate::ui::controls::{ButtonKind, app_button, empty_state, panel_icon_button
 use crate::ui::theme as tokens;
 
 use super::shell::store::{PREF_CARRYOVER, Store};
-use super::shell::task_row::task_row;
+use super::shell::task_row::{task_row, task_row_reactive};
 
 /// The Today view for the active tab (its selected date lives on the
 /// tab, so every tab plans its own day).
@@ -21,29 +21,61 @@ pub fn today_view(store: Store) -> impl IntoElement {
         let strip = store.strip.get();
         strip.tabs[strip.active].selected_date
     });
+    let tasks = computed(move || {
+        store.bump.get();
+        store.tasks_for_date(day.get())
+    });
+    let header_content = view()
+        .flex_col()
+        .gap_4()
+        .max_w(px(860.0))
+        .w_full()
+        .self_center()
+        .pb_4()
+        .child(date_header(store, day))
+        .child(date_strip(store, day))
+        .child(greeting_card(store, day))
+        .child(carryover_strip(store, day))
+        .child(
+            text("当日任务")
+                .role(AccessibilityRole::Header)
+                .text_lg()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens::fg_primary),
+        )
+        .child(quick_add(store, day));
+
     view().flex_1().min_h(px(0.0)).flex_col().child(
-        scroll().flex_1().child(
+        list(
+            move || tasks.with(Vec::len),
+            move |at| {
+                let task_id = move || {
+                    tasks.with(|items| items.get(at.index()).map(|agg| agg.task.id))
+                };
+                view()
+                    .max_w(px(860.0))
+                    .w_full()
+                    .self_center()
+                    .child(task_row_reactive(store, task_id))
+            },
+        )
+        .test_id("today-task-list")
+        .flex_1()
+        .min_h(px(0.0))
+        .key_at(move |index| tasks.with(|items| items.get(index).map_or(0, |agg| agg.task.id)))
+        .estimated_item_size(px(48.0))
+        .row_gap(px(4.0))
+        .content_padding(px(20.0))
+        .header(header_content)
+        .empty(
             view()
-                .flex_col()
-                .gap_4()
-                .p_5()
                 .max_w(px(860.0))
                 .w_full()
-                .items_stretch()
                 .self_center()
-                .child(date_header(store, day))
-                .child(date_strip(store, day))
-                .child(greeting_card(store, day))
-                .child(carryover_strip(store, day))
-                .child(
-                    text("当日任务")
-                        .role(AccessibilityRole::Header)
-                        .text_lg()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::fg_primary),
-                )
-                .child(quick_add(store, day))
-                .child(task_list(store, day)),
+                .child(empty_state(
+                    "这一天是空的",
+                    "在上方输入一条任务，或在右侧收件箱速记；也可以从顶部新建标签页。",
+                )),
         ),
     )
 }
@@ -412,31 +444,4 @@ fn quick_add(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
             })
             .test_id("quick-add"),
         )
-}
-
-/// The task list of the selected date: non-cancelled tasks with an
-/// overdue badge where due, and a quick circle toggle per row.
-fn task_list(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
-    let list = computed(move || {
-        store.bump.get();
-        store.tasks_for_date(day.get())
-    });
-    view()
-        .test_id("today-task-list")
-        .flex_col()
-        .gap_1()
-        .child(when(
-            move || list.get().is_empty(),
-            move || {
-                empty_state(
-                    "这一天是空的",
-                    "在上方输入一条任务，或在右侧收件箱速记；也可以从顶部新建标签页。",
-                )
-            },
-        ))
-        .child(each(
-            list,
-            |aggregate: &crate::domain::TaskAggregate| aggregate.task.id,
-            move |aggregate, _index| task_row(store, aggregate.with(|a| a.task.id)).into_element(),
-        ))
 }

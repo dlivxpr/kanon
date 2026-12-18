@@ -7,13 +7,58 @@ use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
 use crate::domain::{
-    Priority, ProjectFilter, TaskAggregate, TaskFilter, TaskGroups, TaskSort, TaskStatus,
+    Priority, ProjectFilter, TaskFilter, TaskGroups, TaskSort, TaskStatus,
 };
 use crate::ui::controls::{ButtonKind, app_button, empty_state, section_heading};
 use crate::ui::theme as tokens;
 
 use super::shell::store::Store;
-use super::shell::task_row::task_row;
+use super::shell::task_row::task_row_reactive;
+
+#[derive(Clone, PartialEq, Eq)]
+enum TasksRow {
+    Header { title: &'static str, count: usize },
+    Task(i64),
+}
+
+#[derive(Hash, PartialEq, Eq)]
+enum TasksRowKey {
+    Header(&'static str),
+    Task(i64),
+}
+
+impl TasksRow {
+    fn key(&self) -> TasksRowKey {
+        match self {
+            Self::Header { title, .. } => TasksRowKey::Header(title),
+            Self::Task(id) => TasksRowKey::Task(*id),
+        }
+    }
+}
+
+fn flatten_groups(groups: &TaskGroups) -> Vec<TasksRow> {
+    let mut rows = Vec::with_capacity(groups.total() + 7);
+    let sections = [
+        ("逾期", &groups.overdue),
+        ("今天", &groups.today),
+        ("即将到来", &groups.upcoming),
+        ("收件箱", &groups.inbox),
+        ("未排期", &groups.unscheduled),
+        ("已完成", &groups.done),
+        ("已取消", &groups.cancelled),
+    ];
+    for (title, items) in sections {
+        if items.is_empty() {
+            continue;
+        }
+        rows.push(TasksRow::Header {
+            title,
+            count: items.len(),
+        });
+        rows.extend(items.iter().map(|agg| TasksRow::Task(agg.task.id)));
+    }
+    rows
+}
 
 /// The Tasks view for the active tab.
 pub fn tasks_view(store: Store, create_task: impl Fn() + 'static) -> impl IntoElement {
@@ -32,20 +77,88 @@ pub fn tasks_view(store: Store, create_task: impl Fn() + 'static) -> impl IntoEl
             active,
         )
     });
-    view().flex_1().min_h(px(0.0)).child(
-        scroll().flex_1().child(
+    let rows = computed(move || data.with(|(groups, _, _)| flatten_groups(groups)));
+    let header_content = view()
+        .max_w(px(860.0))
+        .w_full()
+        .self_center()
+        .flex_col()
+        .gap_4()
+        .pb_4()
+        .child(header(data, create_task))
+        .child(filter_bar(store, filter, sort));
+
+    view().flex_1().min_h(px(0.0)).flex_col().child(
+        list(
+            move || rows.with(Vec::len),
+            move |at| {
+                let row = computed(move || rows.with(|r| r.get(at.index()).cloned()));
+                let is_header = move || row.with(|r| matches!(r, Some(TasksRow::Header { .. })));
+                let header_title = move || {
+                    row.with(|r| match r {
+                        Some(TasksRow::Header { title, .. }) => *title,
+                        _ => "",
+                    })
+                };
+                let header_count = move || {
+                    row.with(|r| match r {
+                        Some(TasksRow::Header { count, .. }) => *count,
+                        _ => 0,
+                    })
+                };
+                let task_id = move || {
+                    row.with(|r| match r {
+                        Some(TasksRow::Task(id)) => Some(*id),
+                        _ => None,
+                    })
+                };
+                view()
+                    .max_w(px(860.0))
+                    .w_full()
+                    .self_center()
+                    .child(when(is_header, move || {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .pt_3()
+                            .child(
+                                // docs/kanon.html `groupsList` names each
+                                // section with a page-level `<h2>`.
+                                text(header_title)
+                                    .role(AccessibilityRole::Header)
+                                    .text_size(px(18.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(tokens::fg_primary),
+                            )
+                            .child(
+                                text(move || format!("{}", header_count()))
+                                    .text_size(px(12.0))
+                                    .tabular_nums()
+                                    .text_color(tokens::fg_muted),
+                            )
+                    }))
+                    .child(when(
+                        move || task_id().is_some(),
+                        move || task_row_reactive(store, task_id),
+                    ))
+            },
+        )
+        .test_id("tasks-list")
+        .flex_1()
+        .min_h(px(0.0))
+        .key_at(move |index| rows.with(|r| r.get(index).map(TasksRow::key)))
+        .estimated_item_size(px(48.0))
+        .row_gap(px(4.0))
+        .content_padding(px(20.0))
+        .header(header_content)
+        .empty(
             view()
-                .flex_col()
-                .gap_4()
-                .p_5()
                 .max_w(px(860.0))
                 .w_full()
-                .items_stretch()
                 .self_center()
-                .child(header(data, create_task))
-                .child(filter_bar(store, filter, sort))
                 .child(when(
-                    move || data.get().1 == 0,
+                    move || data.with(|(_, total, _)| *total == 0),
                     || {
                         empty_state(
                             "暂无任务",
@@ -54,29 +167,14 @@ pub fn tasks_view(store: Store, create_task: impl Fn() + 'static) -> impl IntoEl
                     },
                 ))
                 .child(when(
-                    move || data.get().1 > 0 && groups_total(&data.get().0) == 0,
+                    move || data.with(|(groups, total, _)| *total > 0 && groups_total(groups) == 0),
                     || {
                         empty_state(
                             "没有符合筛选的任务",
                             "调整上方的状态、优先级或项目筛选条件。",
                         )
                     },
-                ))
-                .child(group_section(store, "逾期", move || data.get().0.overdue))
-                .child(group_section(store, "今天", move || data.get().0.today))
-                .child(group_section(store, "即将到来", move || {
-                    data.get().0.upcoming
-                }))
-                .child(group_section(store, "收件箱", move || {
-                    data.get().0.inbox
-                }))
-                .child(group_section(store, "未排期", move || {
-                    data.get().0.unscheduled
-                }))
-                .child(group_section(store, "已完成", move || data.get().0.done))
-                .child(group_section(store, "已取消", move || {
-                    data.get().0.cancelled
-                })),
+                )),
         ),
     )
 }
@@ -322,48 +420,4 @@ impl ProjectScope {
             Self::Project(id) => ProjectFilter::Project(id),
         }
     }
-}
-
-/// One group of the mutual-exclusion grouping: heading, count, rows.
-fn group_section(
-    store: Store,
-    title: &'static str,
-    items: impl Fn() -> Vec<TaskAggregate> + Copy + 'static,
-) -> impl IntoElement {
-    view().flex_col().gap_1().child(when(
-        move || !items().is_empty(),
-        move || {
-            view()
-                .test_id(&format!("tasks-group-{title}"))
-                .flex_col()
-                .gap_1()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            // docs/kanon.html `groupsList` names each
-                            // section with a page-level `<h2>`.
-                            text(title)
-                                .text_size(px(18.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens::fg_primary),
-                        )
-                        .child(
-                            text(move || format!("{}", items().len()))
-                                .text_size(px(12.0))
-                                .tabular_nums()
-                                .text_color(tokens::fg_muted),
-                        ),
-                )
-                .child(each(
-                    items,
-                    |aggregate: &crate::domain::TaskAggregate| aggregate.task.id,
-                    move |aggregate, _index| {
-                        task_row(store, aggregate.with(|a| a.task.id)).into_element()
-                    },
-                ))
-        },
-    ))
 }

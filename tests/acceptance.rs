@@ -930,7 +930,8 @@ fn trashing_a_project_updates_all_tabs_and_keeps_its_tasks() -> Result<(), Strin
     app.press("项目菜单")?;
     app.press("移入回收站")?;
 
-    app.wait_for("id:tasks-group-未排期 >> text:联系供应商")?;
+    app.wait_for("id:tasks-list >> text:未排期")?;
+    app.wait_for("id:tasks-list >> text:联系供应商")?;
     assert_eq!(app.screen().count("label:标签页 待办")?, 2);
     assert!(!app.screen().matches("id:project-view")?);
     assert!(!app.screen().matches("id:project-quick-add")?);
@@ -953,7 +954,8 @@ fn trashing_a_project_updates_all_tabs_and_keeps_its_tasks() -> Result<(), Strin
     app.wait_for("label:标签页 小记")?;
     app.press("label:标签页 待办")?;
     assert!(active_tab(&app, 2)?);
-    app.wait_for("id:tasks-group-未排期 >> text:联系供应商")?;
+    app.wait_for("id:tasks-list >> text:未排期")?;
+    app.wait_for("id:tasks-list >> text:联系供应商")?;
 
     app.press("label:标签页 今天")?;
     assert!(active_tab(&app, 0)?);

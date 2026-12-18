@@ -386,12 +386,29 @@ fn tab_chip(
 
 /// A compact row for the overview lists: circle, title, meta on the
 /// right. Reused by the right context panel.
-pub fn mini_task_row(
+pub fn mini_task_row_reactive(
     store: Store,
-    row: ReadSignal<crate::domain::TaskAggregate>,
+    task_id: impl Fn() -> Option<i64> + Copy + 'static,
 ) -> impl IntoElement {
-    let id = row.with(|row| row.task.id);
-    let overdue = move || row.with(|row| row.task.is_overdue_at(store.now()));
+    let live = computed(move || task_id().and_then(|id| store.task(id)));
+    let title = move || {
+        live.with(|row| {
+            row.as_ref()
+                .map_or_else(String::new, |a| a.task.title.clone())
+        })
+    };
+    let done = move || {
+        live.with(|row| {
+            row.as_ref()
+                .is_some_and(|a| a.task.status == crate::domain::TaskStatus::Done)
+        })
+    };
+    let overdue = move || {
+        live.with(|row| {
+            row.as_ref()
+                .is_some_and(|a| a.task.is_overdue_at(store.now()))
+        })
+    };
     view()
         .flex_row()
         .items_center()
@@ -401,16 +418,22 @@ pub fn mini_task_row(
         .rounded(tokens::radius_row())
         .hover(|s| s.bg(tokens::control_bg))
         .child(task_circle(
-            move || row.with(|row| row.task.status == crate::domain::TaskStatus::Done),
-            move || Some(format!("完成 {}", row.with(|row| row.task.title.clone())).into()),
-            move || store.toggle_circle(id),
+            done,
+            move || Some(format!("完成 {}", title()).into()),
+            move || {
+                if let Some(id) = task_id() {
+                    store.toggle_circle(id);
+                }
+            },
         ))
         .child(
             nsh_base::button()
-                .on_press(move || store.open_task(id))
-                .accessibility_label(move || {
-                    Some(format!("打开任务 {}", row.with(|row| row.task.title.clone())).into())
+                .on_press(move || {
+                    if let Some(id) = task_id() {
+                        store.open_task(id);
+                    }
                 })
+                .accessibility_label(move || Some(format!("打开任务 {}", title()).into()))
                 .flex_1()
                 .min_w(px(0.0))
                 .items_center()
@@ -422,7 +445,7 @@ pub fn mini_task_row(
                         .items_center()
                         .gap_1()
                         .child(
-                            text(move || row.with(|row| row.task.title.clone()))
+                            text(title)
                                 .text_size(px(13.0))
                                 .text_color(tokens::fg_primary)
                                 .number_of_lines(1),

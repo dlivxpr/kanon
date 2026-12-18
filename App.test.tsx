@@ -186,8 +186,8 @@ test("tasks view groups tasks without duplicates and filters by status", async (
   // The Tasks view groups them exclusively; count without the overview panel.
   await app.press("切换上下文面板");
   await app.press("id:nav-待办");
-  await app.waitFor("id:tasks-group-收件箱");
-  await app.waitFor("id:tasks-group-今天");
+  await app.waitFor("id:tasks-list >> text:收件箱");
+  await app.waitFor("id:tasks-list >> text:今天");
   const texts = app.texts();
   for (const title of ["写季度总结", "整理相册", "买牛奶"]) {
     expect(texts.filter((t) => t === title)).toHaveLength(1);
@@ -197,7 +197,7 @@ test("tasks view groups tasks without duplicates and filters by status", async (
   await app.press("label:状态筛选 已完成");
   await app.waitFor("没有符合筛选的任务");
   await app.press("label:状态筛选 全部");
-  await app.waitFor("id:tasks-group-收件箱");
+  await app.waitFor("id:tasks-list >> text:收件箱");
 });
 
 test("upcoming view lists future tasks with due indicators in both modes", async () => {

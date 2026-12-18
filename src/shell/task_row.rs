@@ -21,8 +21,17 @@ use super::store::Store;
 
 /// One Task row of a grouped list; the list decides the grouping.
 pub fn task_row(store: Store, id: i64) -> impl IntoElement {
+    task_row_reactive(store, move || Some(id))
+}
+
+/// Reactive variant of [`task_row`] for virtualized `list()` cells whose
+/// domain task ID updates on cell recycle without rebuilding the row tree.
+pub fn task_row_reactive(
+    store: Store,
+    id: impl Fn() -> Option<i64> + Copy + 'static,
+) -> impl IntoElement {
     // A keyed row outlives its initial aggregate. Share one lookup among its bindings.
-    let live = computed(move || store.task(id));
+    let live = computed(move || id().and_then(|id| store.task(id)));
     let title = move || {
         live.with(|task| {
             task.as_ref()
@@ -59,7 +68,9 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
         })
     };
     let tags = move || live.with(|task| task.as_ref().map(|a| a.tags.clone()).unwrap_or_default());
-    let document = computed(move || store.task_documents(id, Some(1)).into_iter().next());
+    let document = computed(move || {
+        id().and_then(|id| store.task_documents(id, Some(1)).into_iter().next())
+    });
     list_row()
         .items_start()
         .pt_3()
@@ -67,7 +78,11 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
         .child(view().pt(px(2.0)).child(task_circle(
             done,
             move || Some(SharedString::from(format!("完成 {}", title()))),
-            move || store.toggle_circle(id),
+            move || {
+                if let Some(id) = id() {
+                    store.toggle_circle(id);
+                }
+            },
         )))
         .child(
             view()
@@ -117,12 +132,12 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
                             move || project_meta(project),
                         ))
                         .child(dynamic(move || {
-                            document.get().map(|(id, title)| {
+                            document.get().map(|(doc_id, title)| {
                                 let label = format!("关联文档 {title}");
                                 crate::ui::controls::app_button(
                                     crate::ui::controls::ButtonKind::Ghost,
                                     title,
-                                    move || store.open_document(id),
+                                    move || store.open_document(doc_id),
                                 )
                                 .accessibility_label(label)
                                 .h(px(22.0))
@@ -221,7 +236,7 @@ pub fn board_card(store: Store, aggregate: TaskAggregate) -> impl IntoElement {
                     move || Some(SharedString::from(format!("完成 {}", title()))),
                     move || store.toggle_circle(id),
                 ))
-                .child(title_button(store, id, title, done))
+                .child(title_button(store, move || Some(id), title, done))
                 .child(when(overdue, overdue_badge)),
         )
         .child(
@@ -251,12 +266,16 @@ pub fn board_card(store: Store, aggregate: TaskAggregate) -> impl IntoElement {
 /// `.task-row.done .task-name`).
 fn title_button(
     store: Store,
-    id: i64,
+    id: impl Fn() -> Option<i64> + Copy + 'static,
     title: impl Fn() -> String + Copy + 'static,
     done: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
     button()
-        .on_press(move || store.open_task(id))
+        .on_press(move || {
+            if let Some(id) = id() {
+                store.open_task(id);
+            }
+        })
         .accessibility_label(move || Some(SharedString::from(format!("打开任务 {}", title()))))
         .items_center()
         .child(

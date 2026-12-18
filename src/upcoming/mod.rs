@@ -12,7 +12,7 @@ use crate::ui::controls::empty_state;
 use crate::ui::theme as tokens;
 
 use super::shell::store::Store;
-use super::shell::task_row::{board_card, task_row};
+use super::shell::task_row::{board_card, task_row_reactive};
 
 /// How the Upcoming view lays its days out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,65 +134,105 @@ fn group_by_day(tasks: Vec<TaskAggregate>) -> Vec<(LocalDate, Vec<TaskAggregate>
     days.into_iter().collect()
 }
 
-/// `列表` mode: one section per day, task rows beneath its heading.
-fn list_mode(store: Store, days: Memo<Vec<(LocalDate, Vec<TaskAggregate>)>>) -> impl IntoElement {
-    scroll().test_id("upcoming-list").flex_1().child(
-        view()
-            .flex_col()
-            .gap_4()
-            .px_5()
-            .pb_5()
-            .max_w(px(860.0))
-            .w_full()
-            .items_stretch()
-            .self_center()
-            .child(dynamic(move || {
-                view()
-                    .flex_col()
-                    .gap_4()
-                    .children(
-                        days.get()
-                            .into_iter()
-                            .map(|(date, items)| day_section(store, date, items).into_element())
-                            .collect::<Vec<_>>(),
-                    )
-                    .into_element()
-            })),
-    )
+#[derive(Clone, PartialEq, Eq)]
+enum UpcomingRow {
+    DayHeader { date: LocalDate, count: usize },
+    Task(i64),
 }
 
-fn day_section(store: Store, date: LocalDate, items: Vec<TaskAggregate>) -> impl IntoElement {
-    let count = items.len();
-    view()
-        .flex_col()
-        .gap_1()
-        .child(
+#[derive(Hash, PartialEq, Eq)]
+enum UpcomingRowKey {
+    DayHeader(LocalDate),
+    Task(i64),
+}
+
+impl UpcomingRow {
+    fn key(&self) -> UpcomingRowKey {
+        match self {
+            Self::DayHeader { date, .. } => UpcomingRowKey::DayHeader(*date),
+            Self::Task(id) => UpcomingRowKey::Task(*id),
+        }
+    }
+}
+
+/// `列表` mode: flattened day headers and task rows in a virtualized list.
+fn list_mode(store: Store, days: Memo<Vec<(LocalDate, Vec<TaskAggregate>)>>) -> impl IntoElement {
+    let rows = computed(move || {
+        days.with(|groups| {
+            let mut flat = Vec::new();
+            for (date, items) in groups {
+                flat.push(UpcomingRow::DayHeader {
+                    date: *date,
+                    count: items.len(),
+                });
+                flat.extend(items.iter().map(|agg| UpcomingRow::Task(agg.task.id)));
+            }
+            flat
+        })
+    });
+    list(
+        move || rows.with(Vec::len),
+        move |at| {
+            let row = computed(move || rows.with(|r| r.get(at.index()).cloned()));
+            let is_header = move || row.with(|r| matches!(r, Some(UpcomingRow::DayHeader { .. })));
+            let header_label = move || {
+                row.with(|r| match r {
+                    Some(UpcomingRow::DayHeader { date, .. }) => date.long_label(),
+                    _ => String::new(),
+                })
+            };
+            let header_count = move || {
+                row.with(|r| match r {
+                    Some(UpcomingRow::DayHeader { count, .. }) => *count,
+                    _ => 0,
+                })
+            };
+            let task_id = move || {
+                row.with(|r| match r {
+                    Some(UpcomingRow::Task(id)) => Some(*id),
+                    _ => None,
+                })
+            };
             view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(
-                    // docs/kanon.html `groupsList` names each day with a
-                    // page-level `<h2>`.
-                    text(date.long_label())
-                        .text_size(px(18.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::fg_primary),
-                )
-                .child(
-                    text(format!("{count} 项"))
-                        .text_size(px(12.0))
-                        .tabular_nums()
-                        .text_color(tokens::fg_muted),
-                ),
-        )
-        .child(
-            view().flex_col().gap(px(2.0)).children(
-                items
-                    .into_iter()
-                    .map(|aggregate| task_row(store, aggregate.task.id).into_element()),
-            ),
-        )
+                .max_w(px(860.0))
+                .w_full()
+                .self_center()
+                .child(when(is_header, move || {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .pt_3()
+                        .child(
+                            // docs/kanon.html `groupsList` names each day with a
+                            // page-level `<h2>`.
+                            text(header_label)
+                                .role(AccessibilityRole::Header)
+                                .text_size(px(18.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tokens::fg_primary),
+                        )
+                        .child(
+                            text(move || format!("{} 项", header_count()))
+                                .text_size(px(12.0))
+                                .tabular_nums()
+                                .text_color(tokens::fg_muted),
+                        )
+                }))
+                .child(when(
+                    move || task_id().is_some(),
+                    move || task_row_reactive(store, task_id),
+                ))
+        },
+    )
+    .test_id("upcoming-list")
+    .flex_1()
+    .min_h(px(0.0))
+    .key_at(move |index| rows.with(|r| r.get(index).map(UpcomingRow::key)))
+    .estimated_item_size(px(48.0))
+    .row_gap(px(4.0))
+    .content_padding_x(px(20.0))
+    .content_padding_bottom(px(20.0))
 }
 
 /// `看板` mode: one column per day, task cards inside, scrolled

@@ -674,7 +674,7 @@ fn tasks_view_groups_without_duplicates_and_filters_and_sorts() -> Result<(), St
         "已完成",
         "已取消",
     ] {
-        app.wait_for(&format!("id:tasks-group-{group}"))?;
+        app.wait_for(&format!("id:tasks-list >> text:{group}"))?;
     }
 
     // Mutual exclusion: every Task appears in exactly one group.
@@ -2788,7 +2788,7 @@ fn trashing_a_project_keeps_its_tasks_visible_and_restore_is_lossless() -> Resul
     app.press("项目菜单")?;
     app.wait_for("移入回收站")?;
     app.press("移入回收站")?;
-    app.wait_for("id:tasks-group-未排期")?;
+    app.wait_for("id:tasks-list >> text:未排期")?;
 
     // The task stays visible in the regular task views (ADR-0001).
     app.wait_for("收尾任务")?;

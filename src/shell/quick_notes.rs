@@ -284,6 +284,27 @@ fn focused_note(store: Store, id: i64, converting: Signal<Option<i64>>) -> impl 
 
 /// The search-filtered stream. Pinned notes head the list (the domain
 /// order); the query matches content and Tag names, case-insensitive.
+#[derive(Clone, PartialEq, Eq)]
+enum NoteStreamRow {
+    Single(i64),
+    Pair(i64, Option<i64>),
+}
+
+#[derive(Hash, PartialEq, Eq)]
+enum NoteStreamKey {
+    Single(i64),
+    Pair(i64, Option<i64>),
+}
+
+impl NoteStreamRow {
+    fn key(&self) -> NoteStreamKey {
+        match self {
+            Self::Single(id) => NoteStreamKey::Single(*id),
+            Self::Pair(left, right) => NoteStreamKey::Pair(*left, *right),
+        }
+    }
+}
+
 fn note_stream(
     store: Store,
     converting: Signal<Option<i64>>,
@@ -310,6 +331,19 @@ fn note_stream(
             })
             .collect::<Vec<_>>()
     });
+    let rows = computed(move || {
+        let layout = store.quick_notes_layout();
+        notes.with(|entries| match layout {
+            NotesLayout::Stream => entries
+                .iter()
+                .map(|note| NoteStreamRow::Single(note.id))
+                .collect::<Vec<_>>(),
+            NotesLayout::Grid => entries
+                .chunks(2)
+                .map(|pair| NoteStreamRow::Pair(pair[0].id, pair.get(1).map(|n| n.id)))
+                .collect::<Vec<_>>(),
+        })
+    });
     view()
         .flex_1()
         .min_w(px(0.0))
@@ -320,39 +354,92 @@ fn note_stream(
             move || query.get(),
             move |text: &str| query.set(text.to_owned()),
         ))
-        .child(when(
-            move || notes.with(|list| list.is_empty()),
-            move || {
-                if query.get().trim().is_empty() && archived.get() {
-                    empty_state("暂无归档小记", "转为知识库文档的小记会保留在这里。").into_element()
-                } else if query.get().trim().is_empty() {
-                    empty_state(
-                        "还没有小记",
-                        "在左侧写下第一条小记；右栏的收件箱面板也可以速记。",
-                    )
-                    .into_element()
-                } else {
-                    empty_state("没有匹配的小记", "换个关键词，或清空搜索框。").into_element()
-                }
-            },
-        ))
-        .child(dynamic(move || {
-            let cards = notes
-                .get()
-                .into_iter()
-                .map(|note| note_card(store, note, converting).into_element())
-                .collect::<Vec<_>>();
-            match store.quick_notes_layout() {
-                NotesLayout::Grid => view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_3()
-                    .children(cards)
-                    .into_element(),
-                NotesLayout::Stream => view().flex_col().gap_3().children(cards).into_element(),
-            }
-        }))
+        .child(
+            list(
+                move || rows.with(Vec::len),
+                move |at| {
+                    let row = computed(move || rows.with(|r| r.get(at.index()).cloned()));
+                    let is_single =
+                        move || row.with(|r| matches!(r, Some(NoteStreamRow::Single(_))));
+                    let is_pair =
+                        move || row.with(|r| matches!(r, Some(NoteStreamRow::Pair(_, _))));
+                    let single_id = move || {
+                        row.with(|r| match r {
+                            Some(NoteStreamRow::Single(id)) => Some(*id),
+                            _ => None,
+                        })
+                    };
+                    let left_id = move || {
+                        row.with(|r| match r {
+                            Some(NoteStreamRow::Pair(id, _)) => Some(*id),
+                            _ => None,
+                        })
+                    };
+                    let right_id = move || {
+                        row.with(|r| match r {
+                            Some(NoteStreamRow::Pair(_, right)) => *right,
+                            _ => None,
+                        })
+                    };
+                    view()
+                        .w_full()
+                        .min_w(px(0.0))
+                        .child(when(is_single, move || {
+                            note_card_reactive(store, single_id, converting)
+                        }))
+                        .child(when(is_pair, move || {
+                            view()
+                                .flex_row()
+                                .items_start()
+                                .gap_3()
+                                .w_full()
+                                .min_w(px(0.0))
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .child(note_card_reactive(store, left_id, converting)),
+                                )
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .child(when(
+                                            move || right_id().is_some(),
+                                            move || {
+                                                note_card_reactive(store, right_id, converting)
+                                            },
+                                        )),
+                                )
+                        }))
+                },
+            )
+            .viewport(ListViewport::Parent)
+            .test_id("quick-notes-list")
+            .key_at(move |index| rows.with(|r| r.get(index).map(NoteStreamRow::key)))
+            .estimated_item_size(px(120.0))
+            .row_gap(px(12.0))
+            .empty(
+                view()
+                    .child(when(
+                        move || query.get().trim().is_empty() && archived.get(),
+                        || empty_state("暂无归档小记", "转为知识库文档的小记会保留在这里。"),
+                    ))
+                    .child(when(
+                        move || query.get().trim().is_empty() && !archived.get(),
+                        || {
+                            empty_state(
+                                "还没有小记",
+                                "在左侧写下第一条小记；右栏的收件箱面板也可以速记。",
+                            )
+                        },
+                    ))
+                    .child(when(
+                        move || !query.get().trim().is_empty(),
+                        || empty_state("没有匹配的小记", "换个关键词，或清空搜索框。"),
+                    )),
+            ),
+        )
 }
 
 /// One note card: date and pin in the header, the content's display
@@ -362,14 +449,25 @@ fn note_card(
     note: QuickNoteRow,
     converting: Signal<Option<i64>>,
 ) -> impl IntoElement {
-    let id = note.id;
-    let pinned = note.pinned;
-    let date = format!(
-        "{}/{}",
-        note.created_at.date.month, note.created_at.date.day
-    );
-    let grid = store.quick_notes_layout() == NotesLayout::Grid;
-    let mut card = view()
+    note_card_reactive(store, move || Some(note.id), converting)
+}
+
+fn note_card_reactive(
+    store: Store,
+    note_id: impl Fn() -> Option<i64> + Copy + 'static,
+    converting: Signal<Option<i64>>,
+) -> impl IntoElement {
+    let live = computed(move || note_id().and_then(|id| store.live_quick_note(id)));
+    let pinned = move || live.with(|n| n.as_ref().is_some_and(|note| note.pinned));
+    let archived = move || live.with(|n| n.as_ref().is_some_and(|note| note.archived));
+    let date = move || {
+        live.with(|n| {
+            n.as_ref()
+                .map(|note| format!("{}/{}", note.created_at.date.month, note.created_at.date.day))
+                .unwrap_or_default()
+        })
+    };
+    view()
         .flex_col()
         .gap_2()
         .p_4()
@@ -382,21 +480,18 @@ fn note_card(
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(when(
-                    move || pinned,
-                    || {
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .child(icon(|| Icon::Pin, px(12.0)))
-                            .child(
-                                text("已置顶")
-                                    .text_size(px(11.0))
-                                    .text_color(tokens::accent),
-                            )
-                    },
-                ))
+                .child(when(pinned, || {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(icon(|| Icon::Pin, px(12.0)))
+                        .child(
+                            text("已置顶")
+                                .text_size(px(11.0))
+                                .text_color(tokens::accent),
+                        )
+                }))
                 .child(
                     text(date)
                         .text_size(px(11.0))
@@ -404,29 +499,35 @@ fn note_card(
                         .text_color(tokens::fg_muted),
                 )
                 .child(view().flex_1())
-                .child((!note.archived).then(|| note_menu(store, id, pinned, converting))),
+                .child(when(
+                    move || !archived(),
+                    move || note_menu(store, note_id, pinned, converting),
+                )),
         )
-        .child(note_lines(store, &note));
-    if grid {
-        card = card.w(px(220.0)).flex_shrink_0();
-    }
-    if !note.tags.is_empty() {
-        card = card.child(
-            view().flex_row().flex_wrap().gap_1().children(
-                note.tags
-                    .into_iter()
-                    .map(|tag| chip(format!("#{}", tag.name))),
-            ),
-        );
-    }
-    card
+        .child(dynamic(move || {
+            live.get()
+                .map(|note| note_lines(store, &note).into_element())
+        }))
+        .child(dynamic(move || {
+            let tags = live.with(|n| {
+                n.as_ref()
+                    .map(|note| note.tags.clone())
+                    .unwrap_or_default()
+            });
+            (!tags.is_empty()).then(|| {
+                view().flex_row().flex_wrap().gap_1().children(
+                    tags.into_iter()
+                        .map(|tag| chip(format!("#{}", tag.name))),
+                )
+            })
+        }))
 }
 
 /// The card menu: pin, the two conversions, and Trash.
 fn note_menu(
     store: Store,
-    id: i64,
-    pinned: bool,
+    note_id: impl Fn() -> Option<i64> + Copy + 'static,
+    pinned: impl Fn() -> bool + Copy + 'static,
     converting: Signal<Option<i64>>,
 ) -> nsh_base::MenuElement {
     menu()
@@ -439,25 +540,34 @@ fn note_menu(
                 .w(px(180.0))
         })
         .trigger(
-            panel_icon_button(Icon::More, "小记操作", || {})
-                .accessibility_label(Some(format!("小记操作 {id}").into())),
+            panel_icon_button(Icon::More, "小记操作", || {}).accessibility_label(move || {
+                Some(format!("小记操作 {}", note_id().unwrap_or_default()).into())
+            }),
         )
         .child(
             menu_item()
-                .on_select(move || store.set_quick_note_pinned(id, !pinned))
+                .on_select(move || {
+                    if let Some(id) = note_id() {
+                        store.set_quick_note_pinned(id, !pinned());
+                    }
+                })
                 .px_3()
                 .py_2()
                 .rounded(tokens::radius_row())
                 .hover(|s| s.bg(tokens::control_hover))
                 .child(
-                    text(if pinned { "取消置顶" } else { "置顶" })
+                    text(move || if pinned() { "取消置顶" } else { "置顶" })
                         .text_size(px(13.0))
                         .text_color(tokens::fg_primary),
                 ),
         )
         .child(
             menu_item()
-                .on_select(move || converting.set(Some(id)))
+                .on_select(move || {
+                    if let Some(id) = note_id() {
+                        converting.set(Some(id));
+                    }
+                })
                 .px_3()
                 .py_2()
                 .rounded(tokens::radius_row())
@@ -471,7 +581,9 @@ fn note_menu(
         .child(
             menu_item()
                 .on_select(move || {
-                    if let Some(task_id) = store.extract_quick_note_task(id) {
+                    if let Some(id) = note_id()
+                        && let Some(task_id) = store.extract_quick_note_task(id)
+                    {
                         store.open_task(task_id);
                     }
                 })
@@ -493,7 +605,11 @@ fn note_menu(
         )
         .child(
             menu_item()
-                .on_select(move || store.trash_quick_note(id))
+                .on_select(move || {
+                    if let Some(id) = note_id() {
+                        store.trash_quick_note(id);
+                    }
+                })
                 .px_3()
                 .py_2()
                 .rounded(tokens::radius_row())
