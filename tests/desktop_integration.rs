@@ -1,7 +1,7 @@
 //! Desktop integration tests (#46): auxiliary mouse clicks (`on_aux_click`),
 //! macOS application/Dock menus, and Settings Data & Backup `reveal_path`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use nsh_app_kanon::AppProps;
@@ -176,6 +176,18 @@ fn aux_click_back_and_forward_navigate_active_tab_history() -> Result<(), String
     Ok(())
 }
 
+fn has_reveal_path(requests: &[FileRequest], expected: &Path) -> bool {
+    let expected_canonical = std::fs::canonicalize(expected).unwrap_or_else(|_| expected.to_path_buf());
+    requests.iter().any(|req| match req {
+        FileRequest::RevealPath(actual) => {
+            actual == expected
+                || std::fs::canonicalize(actual).unwrap_or_else(|_| actual.clone())
+                    == expected_canonical
+        }
+        _ => false,
+    })
+}
+
 #[test]
 fn settings_data_page_reveals_workspace_and_backup_paths_on_macos_and_windows()
 -> Result<(), String> {
@@ -192,11 +204,8 @@ fn settings_data_page_reveals_workspace_and_backup_paths_on_macos_and_windows()
     mac.wait_for("id:reveal-workspace-path >> text:在访达中显示")?;
     mac.press("id:reveal-workspace-path")?;
     mac.settle();
-    let canonical_db = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
     assert!(
-        mac.screen()
-            .file_requests()
-            .contains(&FileRequest::RevealPath(canonical_db.clone())),
+        has_reveal_path(mac.screen().file_requests(), &path),
         "expected RevealPath for workspace DB, got {:?}",
         mac.screen().file_requests()
     );
@@ -208,9 +217,7 @@ fn settings_data_page_reveals_workspace_and_backup_paths_on_macos_and_windows()
     mac.press("id:reveal-export-path")?;
     mac.settle();
     assert!(
-        mac.screen()
-            .file_requests()
-            .contains(&FileRequest::RevealPath(backup_path.clone())),
+        has_reveal_path(mac.screen().file_requests(), &backup_path),
         "expected RevealPath for exported backup, got {:?}",
         mac.screen().file_requests()
     );
@@ -227,9 +234,7 @@ fn settings_data_page_reveals_workspace_and_backup_paths_on_macos_and_windows()
     win.press("id:reveal-workspace-path")?;
     win.settle();
     assert!(
-        win.screen()
-            .file_requests()
-            .contains(&FileRequest::RevealPath(canonical_db)),
+        has_reveal_path(win.screen().file_requests(), &path),
         "expected RevealPath on Windows, got {:?}",
         win.screen().file_requests()
     );
