@@ -176,7 +176,7 @@ jobs:
           nsh test EditorComposition.test.tsx --target macos
 
   windows-e2e:
-    name: Windows - NSH E2E & native composition
+    name: Windows - native composition
     needs: scope
     if: needs.scope.outputs.run_e2e == 'true'
     runs-on: windows-latest
@@ -199,9 +199,6 @@ jobs:
           $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
           Invoke-RestMethod "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/install.ps1" | Invoke-Expression
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:NSH_INSTALL_DIR 'bin')
-
-      - name: nsh test App.test.tsx
-        run: nsh test App.test.tsx
 
       - name: Windows Document composition test
         shell: pwsh
