@@ -11,7 +11,7 @@ permissions:
 
 env:
   # Pinned to the `nsh-*` crate versions in Cargo.toml; keep in sync on upgrades.
-  NSH_VERSION: v0.9.0
+  NSH_VERSION: v0.10.1
 
 jobs:
   macos:
@@ -119,3 +119,11 @@ jobs:
 
       - name: nsh test
         run: nsh test
+
+      - name: Windows Document composition test
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP ("kanon-composition-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Force -Path $fixture | Out-Null
+          $env:KANON_WORKSPACE_PATH = Join-Path $fixture 'workspace.sqlite3'
+          nsh test EditorComposition.test.tsx --target windows

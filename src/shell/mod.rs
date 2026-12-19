@@ -18,6 +18,7 @@ pub mod tabs;
 pub mod task_detail;
 pub mod task_row;
 pub mod topbar;
+mod desktop_menus;
 
 use nsh_core::prelude::*;
 
@@ -29,28 +30,32 @@ use tabs::Route;
 /// Builds the workbench. The root component provides the store.
 pub fn workbench(store: Store) -> View {
     crate::desktop::check_before_quit(move |answer| store.save_editors_before_quit(answer));
-    let accent = computed(move || store.preference(appearance::PREF_ACCENT));
-    effect(move || {
-        accent.with(|key| {
-            if let Some(key) = key {
-                untracked(|| tokens::apply_accent(Some(key)));
-            }
-        });
-    });
-    let presentation = computed(move || {
+    let theme_prefs = computed(move || {
         (
+            store.preference(appearance::PREF_ACCENT),
             store.preference(appearance::PREF_UI_FONT),
-            store.preference(appearance::PREF_TEXT_SIZE),
             store.preference(appearance::PREF_DENSITY),
         )
     });
     effect(move || {
-        presentation.with(|(font, size, density)| {
+        theme_prefs.with(|(accent, font, density)| {
+            let os_accent = (accent.as_deref() == Some(tokens::SYSTEM_ACCENT_KEY))
+                .then(accent_color)
+                .flatten();
             untracked(|| {
-                tokens::apply_ui_font(font.as_deref());
-                tokens::apply_text_size(size.as_deref());
-                tokens::apply_density(density.as_deref());
-            })
+                tokens::apply_theme_preferences(
+                    accent.as_deref(),
+                    os_accent,
+                    font.as_deref(),
+                    density.as_deref(),
+                );
+            });
+        });
+    });
+    let text_size = computed(move || store.preference(appearance::PREF_TEXT_SIZE));
+    effect(move || {
+        text_size.with(|size| {
+            untracked(|| tokens::apply_text_size(size.as_deref()));
         });
     });
     store.watch_clock();
@@ -77,8 +82,16 @@ pub fn workbench(store: Store) -> View {
             untracked(|| store.record_document_visit(id));
         }
     });
+    keymap::provide_action_bus();
     register_workbench_shortcuts(store, search_open);
+    desktop_menus::register(store, search_open, create_open);
     view()
+        .test_id("workbench-root")
+        .on_aux_click(move |event: &AuxClickEvent| match event.button {
+            AuxClickButton::Back => store.back(),
+            AuxClickButton::Forward => store.forward(),
+            _ => {}
+        })
         .flex_1()
         .min_h(px(0.0))
         .flex_col()
@@ -139,6 +152,20 @@ pub fn workbench(store: Store) -> View {
                 .child(when(
                     move || window().width.0 < 680.0 && store.sidebar_temp_expand.get(),
                     move || {
+                        on_key_with(
+                            "escape",
+                            nsh_core::element::KeyOptions {
+                                when: nsh_core::keymap::When::Always,
+                                ..Default::default()
+                            },
+                            move |_| {
+                                if !search_open.get_untracked()
+                                    && create_open.with_untracked(Option::is_none)
+                                {
+                                    store.sidebar_temp_expand.set(false);
+                                }
+                            },
+                        );
                         view()
                             .absolute()
                             .inset_0()
@@ -216,6 +243,7 @@ fn context_body(
 fn register_workbench_shortcuts(store: Store, search_open: Signal<bool>) {
     keymap::register(keymap::GLOBAL_ACTIONS, move |action| match action.name() {
         keymap::OPEN_SEARCH => search_open.set(true),
+        keymap::OPEN_SETTINGS => store.open_or_focus(Route::Settings),
         keymap::NEW_TAB => store.open_new_tab(),
         keymap::CLOSE_TAB => close_active_tab(store),
         keymap::REOPEN_TAB => store.reopen_tab(),

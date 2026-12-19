@@ -8,12 +8,14 @@
 //! list-shaped regions (subtasks, tags) rebuild with the data.
 
 use nsh_base::{button, input, theme};
+use nsh_core::element::linked_signal;
 use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, LocalTime, Priority, TaskAggregate, TaskPatch, TaskStatus};
+use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, DATE_CORRECTION, app_button, field_error, input_field, panel_icon_button,
-    section_heading, task_circle,
+    ButtonKind, DATE_CORRECTION, SegmentedKind, SegmentedOption, app_button, field_error,
+    input_field, panel_icon_button, section_heading, segmented_control, task_circle,
 };
 use crate::ui::theme as tokens;
 
@@ -72,10 +74,10 @@ fn detail_header(store: Store, id: i64, aggregate: Detail, title: String) -> imp
                     .unwrap_or_default()
             })
             .text_size(px(12.0))
-            .text_color(tokens::fg_muted()),
+            .text_color(tokens::fg_muted),
         )
         .child(view().flex_1())
-        .child(panel_icon_button("✕", "关闭任务详情", move || {
+        .child(panel_icon_button(Icon::Close, "关闭任务详情", move || {
             store.close_task()
         }))
 }
@@ -94,135 +96,92 @@ fn title_field(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
         })
         .placeholder("任务标题")
         .placeholder_color(|| color(theme().muted_foreground))
+        .caret_color(|| color(tokens::accent_ink()))
         .text_size(px(16.0))
         .font_weight(FontWeight::SEMIBOLD)
-        .h(px(34.0))
+        .min_h(px(34.0))
+        .py_1()
         .px_2()
         .rounded(tokens::radius_row())
-        .bg(tokens::control_bg())
+        .bg(tokens::control_bg)
         .border_1()
         .border_color(move || theme().background.opacity(0.0))
-        .focus(|s| s.border_color(tokens::accent()))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus(|s| s.border_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .label("任务标题")
 }
 
 fn status_segmented(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
-    dynamic(move || {
-        let current = aggregate.get().map(|a| a.task.status).unwrap_or_default();
-        segmented(
-            "状态",
-            vec![
-                (TaskStatus::Todo.label(), current == TaskStatus::Todo),
-                (TaskStatus::Doing.label(), current == TaskStatus::Doing),
-                (TaskStatus::Done.label(), current == TaskStatus::Done),
-                (
-                    TaskStatus::Cancelled.label(),
-                    current == TaskStatus::Cancelled,
-                ),
-            ],
-            move |index| {
-                let status = [
-                    TaskStatus::Todo,
-                    TaskStatus::Doing,
-                    TaskStatus::Done,
-                    TaskStatus::Cancelled,
-                ][index];
-                store.update_task(
-                    id,
-                    &TaskPatch {
-                        status: Some(status),
-                        ..Default::default()
-                    },
-                );
-            },
-        )
-        .into_element()
-    })
+    let options = [
+        TaskStatus::Todo,
+        TaskStatus::Doing,
+        TaskStatus::Done,
+        TaskStatus::Cancelled,
+    ];
+    segmented(
+        "状态",
+        options
+            .into_iter()
+            .map(|status| SegmentedOption::new(status, status.label()))
+            .collect(),
+        move || aggregate.get().map(|a| a.task.status).unwrap_or_default(),
+        move |status| {
+            store.update_task(
+                id,
+                &TaskPatch {
+                    status: Some(status),
+                    ..Default::default()
+                },
+            );
+        },
+    )
 }
 
 fn priority_segmented(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
-    dynamic(move || {
-        let current = aggregate.get().map(|a| a.task.priority).unwrap_or_default();
-        segmented(
-            "优先级",
-            vec![
-                (Priority::None.label(), current == Priority::None),
-                (Priority::Low.label(), current == Priority::Low),
-                (Priority::Medium.label(), current == Priority::Medium),
-                (Priority::High.label(), current == Priority::High),
-            ],
-            move |index| {
-                let priority = [
-                    Priority::None,
-                    Priority::Low,
-                    Priority::Medium,
-                    Priority::High,
-                ][index];
-                store.update_task(
-                    id,
-                    &TaskPatch {
-                        priority: Some(priority),
-                        ..Default::default()
-                    },
-                );
-            },
-        )
-        .into_element()
-    })
+    let options = [
+        Priority::None,
+        Priority::Low,
+        Priority::Medium,
+        Priority::High,
+    ];
+    segmented(
+        "优先级",
+        options
+            .into_iter()
+            .map(|priority| SegmentedOption::new(priority, priority.label()))
+            .collect(),
+        move || aggregate.get().map(|a| a.task.priority).unwrap_or_default(),
+        move |priority| {
+            store.update_task(
+                id,
+                &TaskPatch {
+                    priority: Some(priority),
+                    ..Default::default()
+                },
+            );
+        },
+    )
 }
 
 /// A labelled row of small toggle buttons (a segmented control).
-fn segmented(
+fn segmented<T: Copy + PartialEq + 'static>(
     label: &'static str,
-    options: Vec<(&'static str, bool)>,
-    on_select: impl Fn(usize) + Copy + 'static,
+    options: Vec<SegmentedOption<T>>,
+    current: impl Fn() -> T + Copy + 'static,
+    on_select: impl Fn(T) + Copy + 'static,
 ) -> impl IntoElement {
     view()
         .flex_col()
         .gap_1()
         .child(section_heading(label))
-        .child(
-            view()
-                .flex_row()
-                .gap_1()
-                .children(options.iter().enumerate().map(|(index, (name, selected))| {
-                    let selected = *selected;
-                    button()
-                        .on_press(move |_: &()| on_select(index))
-                        .accessibility_label(Some((*name).into()))
-                        .h(px(26.0))
-                        .px_2()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(move || {
-                            if selected {
-                                tokens::accent()
-                            } else {
-                                tokens::border_default()
-                            }
-                        })
-                        .bg(move || {
-                            if selected {
-                                tokens::accent_soft()
-                            } else {
-                                theme().background.opacity(0.0)
-                            }
-                        })
-                        .text_color(move || {
-                            if selected {
-                                tokens::accent()
-                            } else {
-                                tokens::fg_body()
-                            }
-                        })
-                        .hover(|s| s.bg(tokens::control_bg()))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
-                        .child(text(*name).text_size(px(12.0)))
-                })),
-        )
+        .child(segmented_control(
+            label,
+            SegmentedKind::Pills,
+            false,
+            options,
+            current,
+            on_select,
+        ))
 }
 
 /// Scheduled and Due editors: independent date and optional time fields.
@@ -276,59 +235,27 @@ fn date_time_editor(
     time_of: fn(&crate::domain::Task) -> Option<LocalTime>,
     patch: fn(Option<Option<LocalDate>>, Option<Option<LocalTime>>) -> TaskPatch,
 ) -> impl IntoElement {
-    let initial = aggregate.get_untracked();
-    let initial_date = initial.as_ref().and_then(|a| date_of(&a.task));
-    let date_draft = signal(initial_date.map(|d| d.to_string()).unwrap_or_default());
-    let date_error = signal(
-        initial_date
-            .is_some_and(|date| !date.is_valid())
-            .then_some(DATE_CORRECTION),
-    );
-    let time_draft = signal(
-        initial
-            .as_ref()
-            .map(|a| time_of(&a.task))
+    let committed_date =
+        computed(move || aggregate.with(|task| task.as_ref().and_then(|a| date_of(&a.task))));
+    let date_draft = linked_signal(move || {
+        committed_date
+            .get()
+            .map(|d| d.to_string())
             .unwrap_or_default()
-            .map(|t| t.to_string())
-            .unwrap_or_default(),
-    );
-    // External writes refresh the drafts while they still agree with the
-    // previously committed value; a draft the user diverged from (a
-    // partial edit) is left alone.
-    let date_seen = signal(initial_date);
-    let time_seen = signal(
-        initial
-            .as_ref()
-            .map(|a| time_of(&a.task))
-            .unwrap_or_default(),
-    );
-    effect(move || {
-        let committed = aggregate.with(|task| task.as_ref().and_then(|a| date_of(&a.task)));
-        let previous = date_seen.get_untracked();
-        if committed == previous {
-            return;
-        }
-        let matches_previous = date_draft.with_untracked(|draft| {
-            previous.map_or_else(|| draft.is_empty(), |date| *draft == date.to_string())
-        });
-        date_seen.set(committed);
-        if matches_previous {
-            date_draft.set(committed.map(|d| d.to_string()).unwrap_or_default());
-            date_error.set(None);
-        }
     });
-    effect(move || {
-        let committed = store.task(id).map(|a| time_of(&a.task)).unwrap_or_default();
-        if committed == time_seen.get() {
-            return;
-        }
-        let draft = time_draft.get_untracked();
-        let matches_seen = LocalTime::parse(draft.trim()) == time_seen.get()
-            || (draft.trim().is_empty() && time_seen.get().is_none());
-        time_seen.set(committed);
-        if matches_seen {
-            time_draft.set(committed.map(|t| t.to_string()).unwrap_or_default());
-        }
+    let date_error = linked_signal(move || {
+        committed_date
+            .get()
+            .is_some_and(|date| !date.is_valid())
+            .then_some(DATE_CORRECTION)
+    });
+    let committed_time =
+        computed(move || aggregate.with(|task| task.as_ref().and_then(|a| time_of(&a.task))));
+    let time_draft = linked_signal(move || {
+        committed_time
+            .get()
+            .map(|t| t.to_string())
+            .unwrap_or_default()
     });
     let date_label = format!("{label}日");
     let time_label = format!("{label}时间");
@@ -352,7 +279,7 @@ fn date_time_editor(
                                 (date.is_none() && text.len() >= 10).then_some(DATE_CORRECTION),
                             );
                             if let Some(date) = date
-                                && Some(date) != date_seen.get_untracked()
+                                && Some(date) != committed_date.get_untracked()
                             {
                                 store.update_task(id, &patch(Some(Some(date)), None));
                             }
@@ -363,7 +290,7 @@ fn date_time_editor(
                         if text.trim().is_empty() {
                             date_draft.set(String::new());
                             date_error.set(None);
-                            if date_seen.get_untracked().is_some() {
+                            if committed_date.get_untracked().is_some() {
                                 store.update_task(id, &patch(Some(None), None));
                             }
                         } else if LocalDate::parse(text).is_none() {
@@ -386,27 +313,29 @@ fn date_time_editor(
                         })
                         .placeholder("时分 (HH:MM)")
                         .placeholder_color(|| color(theme().muted_foreground))
+                        .caret_color(|| color(tokens::accent_ink()))
                         .text_size(px(13.0))
-                        .h(px(30.0))
+                        .min_h(px(30.0))
+                        .py_1()
                         .w(px(76.0))
                         .px_2()
                         .rounded(tokens::radius_row())
-                        .bg(tokens::control_bg())
+                        .bg(tokens::control_bg)
                         .border_1()
                         .border_color(move || theme().background.opacity(0.0))
-                        .focus(|s| s.border_color(tokens::accent()))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                        .focus(|s| s.border_color(tokens::accent))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                         .label(time_label)
                         .tabular_nums(),
                 )
                 .child(when(
                     move || {
-                        date_seen.get().is_some()
+                        committed_date.get().is_some()
                             || !date_draft.get().trim().is_empty()
                             || !time_draft.get().trim().is_empty()
                     },
                     move || {
-                        panel_icon_button("✕", clear_label, move || {
+                        panel_icon_button(Icon::Close, clear_label, move || {
                             date_draft.set(String::new());
                             date_error.set(None);
                             time_draft.set(String::new());
@@ -485,7 +414,7 @@ fn milestone_section(store: Store, id: i64, _aggregate: Detail) -> impl IntoElem
             move || {
                 text("先关联项目，再选择里程碑")
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
             },
         ))
         .child(when(
@@ -526,7 +455,8 @@ fn option_chip(
     button()
         .on_press(move |_: &()| on_press())
         .accessibility_label(Some(format!("选择 {name}").into()))
-        .h(px(26.0))
+        .min_h(px(26.0))
+        .py_0p5()
         .px_2()
         .items_center()
         .justify_center()
@@ -553,8 +483,8 @@ fn option_chip(
                 tokens::fg_body()
             }
         })
-        .hover(|s| s.bg(tokens::control_bg()))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .hover(|s| s.bg(tokens::control_bg))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .child(text(name).text_size(px(12.0)))
 }
 
@@ -588,15 +518,17 @@ fn subtasks_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElemen
                         })
                         .placeholder("添加子任务，回车保存")
                         .placeholder_color(|| color(theme().muted_foreground))
+                        .caret_color(|| color(tokens::accent_ink()))
                         .text_size(px(13.0))
-                        .h(px(30.0))
+                        .min_h(px(30.0))
+                        .py_1()
                         .px_2()
                         .rounded(tokens::radius_row())
-                        .bg(tokens::control_bg())
+                        .bg(tokens::control_bg)
                         .border_1()
                         .border_color(move || theme().background.opacity(0.0))
-                        .focus(|s| s.border_color(tokens::accent()))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                        .focus(|s| s.border_color(tokens::accent))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                         .label("新子任务"),
                 )
                 .child(app_button(ButtonKind::Soft, "添加", move || {
@@ -643,18 +575,18 @@ fn subtask_row(store: Store, subtask: crate::domain::Subtask) -> impl IntoElemen
                         theme().background.opacity(0.0)
                     }
                 })
-                .text_color(theme().primary_foreground)
-                .child(text(move || if subtask.done { "✓" } else { "" }).text_size(px(11.0))),
+                .text_color(move || theme().primary_foreground)
+                .child(when(move || subtask.done, || icon(Icon::Check, px(11.0)))),
         )
         .child(
             text(subtask.title.clone())
                 .flex_1()
                 .min_w(px(0.0))
                 .text_size(px(13.0))
-                .text_color(tokens::fg_body())
+                .text_color(tokens::fg_body)
                 .style_when(subtask.done, |s| s.line_through()),
         )
-        .child(panel_icon_button("✕", "删除子任务", move || {
+        .child(panel_icon_button(Icon::Close, "删除子任务", move || {
             store.remove_subtask(subtask_id);
         }))
 }
@@ -678,11 +610,11 @@ fn tags_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
                             .px_1p5()
                             .py(px(2.0))
                             .rounded(px(6.0))
-                            .bg(tokens::info_soft())
+                            .bg(tokens::info_soft)
                             .child(
                                 text(format!("#{}", tag.name))
                                     .text_size(px(11.0))
-                                    .text_color(tokens::info()),
+                                    .text_color(tokens::info),
                             )
                             .child(
                                 button()
@@ -690,10 +622,16 @@ fn tags_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
                                     .accessibility_label(Some(
                                         format!("移除标签 {}", tag.name).into(),
                                     ))
+                                    .size(px(16.0))
                                     .items_center()
                                     .justify_center()
-                                    .text_color(tokens::fg_muted())
-                                    .child(text("✕").text_size(px(9.0))),
+                                    .rounded_full()
+                                    .text_color(tokens::fg_muted)
+                                    .hover(|s| s.bg(tokens::control_hover).text_color(tokens::danger))
+                                    .focus_visible(|s| {
+                                        s.outline(px(2.0)).outline_color(tokens::accent_ink)
+                                    })
+                                    .child(icon(Icon::Close, px(10.0))),
                             )
                             .into_element()
                     })
@@ -715,15 +653,17 @@ fn tags_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
                         })
                         .placeholder("添加标签，回车保存")
                         .placeholder_color(|| color(theme().muted_foreground))
+                        .caret_color(|| color(tokens::accent_ink()))
                         .text_size(px(13.0))
-                        .h(px(30.0))
+                        .min_h(px(30.0))
+                        .py_1()
                         .px_2()
                         .rounded(tokens::radius_row())
-                        .bg(tokens::control_bg())
+                        .bg(tokens::control_bg)
                         .border_1()
                         .border_color(move || theme().background.opacity(0.0))
-                        .focus(|s| s.border_color(tokens::accent()))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                        .focus(|s| s.border_color(tokens::accent))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                         .label("新标签"),
                 )
                 .child(app_button(ButtonKind::Soft, "添加", move || {
@@ -747,16 +687,17 @@ fn memo_field(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
         })
         .placeholder("备注")
         .placeholder_color(|| color(theme().muted_foreground))
+        .caret_color(|| color(tokens::accent_ink()))
         .multiline(true)
         .text_size(px(13.0))
         .min_h(px(64.0))
         .p_2()
         .rounded(tokens::radius_row())
-        .bg(tokens::control_bg())
+        .bg(tokens::control_bg)
         .border_1()
         .border_color(move || theme().background.opacity(0.0))
-        .focus(|s| s.border_color(tokens::accent()))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus(|s| s.border_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .label("备注")
 }
 
@@ -773,7 +714,7 @@ fn linked_documents_section(store: Store, id: i64) -> impl IntoElement {
             move || {
                 text("还没有文档关联此任务。")
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
             },
         ))
         .child(dynamic(move || {
@@ -791,12 +732,12 @@ fn linked_documents_section(store: Store, id: i64) -> impl IntoElement {
                             .py_1()
                             .rounded(tokens::radius_row())
                             .bg(move || theme().background.opacity(0.0))
-                            .hover(|s| s.bg(tokens::control_bg()))
-                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                            .hover(|s| s.bg(tokens::control_bg))
+                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                             .child(
                                 text(title.clone())
                                     .text_size(px(13.0))
-                                    .text_color(tokens::fg_body())
+                                    .text_color(tokens::fg_body)
                                     .number_of_lines(1),
                             )
                             .into_element()

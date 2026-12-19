@@ -1,11 +1,11 @@
 //! The themed window chrome and the icon-only work tab strip.
 
+use nsh_core::{FadingEdge, PointerEvents};
 use nsh_core::element::desktop::title_bar;
 use nsh_core::prelude::*;
-use nsh_core::{TouchEvent, TouchPhase};
 
 use crate::ui::chrome::{Icon, chrome_button, icon};
-use crate::ui::controls::task_circle;
+use crate::ui::controls::{app_menu, app_menu_item, drag_preview_capsule, task_circle};
 use crate::ui::theme as tokens;
 
 use super::ContextChoice;
@@ -133,13 +133,7 @@ fn panel_modes(store: Store) -> impl IntoElement {
             .on_press(move || store.choose_panel(mode))
     };
     let menu_item = move |mode: ContextChoice, label: &'static str| {
-        nsh_base::menu_item()
-            .on_select(move || store.choose_panel(mode))
-            .px_3()
-            .py_2()
-            .rounded(tokens::radius_row())
-            .hover(|s| s.bg(tokens::control_hover))
-            .child(text(label).text_sm().text_color(tokens::fg_primary))
+        app_menu_item(label, move || store.choose_panel(mode))
     };
     view()
         .flex_row()
@@ -160,15 +154,7 @@ fn panel_modes(store: Store) -> impl IntoElement {
             move || mode_button(ContextChoice::Calendar, Icon::Calendar, "迷你日历"),
         ))
         .child(when(narrow, move || {
-            nsh_base::menu()
-                .popup_style(|s| {
-                    s.p_1()
-                        .rounded(tokens::radius_card())
-                        .border_1()
-                        .border_color(tokens::border_default)
-                        .bg(tokens::panel_raised)
-                        .shadow_md()
-                })
+            app_menu()
                 .trigger(
                     view()
                         .size(px(32.0))
@@ -200,10 +186,7 @@ fn tab_strip(store: Store) -> View {
         let strip = store.strip.get();
         strip.tabs.get(strip.active).map(|tab| tab.id).unwrap_or(0)
     });
-    let drag = TabDrag {
-        chips: signal(Vec::new()),
-        rects: signal(Vec::new()),
-    };
+    let drag = TabDrag::new();
     view()
         .flex_row()
         .items_center()
@@ -217,14 +200,30 @@ fn tab_strip(store: Store) -> View {
             scroll()
                 .horizontal()
                 .scrollbar(false)
+                .fading_edge_length(|| FadingEdge::both(px(12.0)))
                 .window_drag(false)
                 .h_full()
                 .test_id("tab-strip")
                 .w(move || px(8.0 + 92.0 * tabs.with(Vec::len) as f32))
                 .flex_shrink(1.0)
                 .min_w(px(0.0))
+                .can_drop(|value: &DragValue| value.downcast_ref::<TabDragValue>().is_some())
+                .on_drag_enter(move |event: &DragEvent| {
+                    if let Some(dragged) = event.value.downcast_ref::<TabDragValue>() {
+                        drag.enter(dragged.0);
+                    }
+                    drag.target.set(None);
+                })
+                .on_drag_leave(move |_: &DragEvent| {
+                    drag.schedule_leave_clear();
+                })
+                .on_drop(move |_: &DragEvent| {
+                    drag.clear();
+                })
                 .child(
                     view()
+                        .role(AccessibilityRole::Tablist)
+                        .label("工作区标签页")
                         .flex_row()
                         .items_center()
                         .h_full()
@@ -233,7 +232,7 @@ fn tab_strip(store: Store) -> View {
                         .child(each(
                             tabs,
                             |tab: &Tab| tab.id,
-                            move |tab, _index| tab_chip(store, tab, active_id, drag.clone()),
+                            move |tab, _index| tab_chip(store, tab, active_id, drag),
                         )),
                 ),
         )
@@ -243,51 +242,97 @@ fn tab_strip(store: Store) -> View {
         )
 }
 
-/// The tab reorder's shared state (docs/ui-design.md §3.1 拖拽重排):
-/// one element ref per mounted chip, for the release hit-test measured
-/// when a drag starts.
-#[derive(Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TabDragValue(u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TabDropSide {
+    Before,
+    After,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TabDropTarget {
+    tab: u64,
+    side: TabDropSide,
+}
+
+/// Shared native drag state for the tab strip (docs/ui-design.md §3.1).
+#[derive(Clone, Copy)]
 struct TabDrag {
-    chips: Signal<Vec<(u64, ElementRef)>>,
-    rects: Signal<Vec<(u64, Bounds<Points>)>>,
+    active: Signal<Option<u64>>,
+    target: Signal<Option<TabDropTarget>>,
+    seq: Signal<u64>,
+    owner: Owner,
 }
 
 impl TabDrag {
-    /// Remeasures every mounted chip; unmounted chips (closed since the
-    /// last drag) drop out of the hit-test, and the pruned registry is
-    /// kept so it stays the size of the strip.
-    fn measure_chips(&self) {
-        let chips = self.chips;
-        let rects = self.rects;
-        rects.set(Vec::new());
-        spawn(async move {
-            let mut measured = Vec::with_capacity(chips.with(Vec::len));
-            let mut alive = Vec::with_capacity(chips.with(Vec::len));
-            for (id, reference) in chips.get() {
-                if let Some(measurement) = reference.measure().await {
-                    alive.push((id, reference));
-                    measured.push((
-                        id,
-                        Bounds {
-                            origin: measurement.page,
-                            size: measurement.frame.size,
-                        },
-                    ));
+    fn new() -> Self {
+        Self {
+            active: signal(None),
+            target: signal(None),
+            seq: signal(0),
+            owner: Owner::current(),
+        }
+    }
+
+    fn enter(self, dragged: u64) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(Some(dragged));
+    }
+
+    fn schedule_leave_clear(self) {
+        let seq = self.seq.get_untracked();
+        self.owner.run(|| {
+            spawn(async move {
+                if self.seq.get_untracked() == seq {
+                    self.active.set(None);
                 }
-            }
-            chips.set(alive);
-            rects.set(measured);
+            });
         });
+    }
+
+    fn clear(self) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(None);
+        self.target.set(None);
     }
 }
 
-/// The chip under `at` that isn't the dragged one: the release
-/// hit-test, against the frames measured at the drag's start.
-fn chip_at(rects: &[(u64, Bounds<Points>)], dragged: u64, at: Point<Points>) -> Option<u64> {
-    rects
-        .iter()
-        .find(|(id, bounds)| *id != dragged && bounds.contains(&at))
-        .map(|(id, _)| *id)
+/// Resolves whether dropping `dragged` onto `target` at `position` inserts
+/// before or after `target`, returning `None` when the drop is a no-op.
+fn tab_drop_side(
+    store: Store,
+    dragged: u64,
+    target: u64,
+    position: Point<Points>,
+    size: Size<Points>,
+) -> Option<TabDropSide> {
+    if dragged == target {
+        return None;
+    }
+    let width = size.width.0.max(1.0);
+    let ratio = position.x.0 / width;
+    let side = if (ratio - 0.5).abs() < 1e-4 {
+        let (from, to) = store.strip.with_untracked(|strip| {
+            (
+                strip.tabs.iter().position(|tab| tab.id == dragged),
+                strip.tabs.iter().position(|tab| tab.id == target),
+            )
+        });
+        match (from, to) {
+            (Some(f), Some(t)) if f < t => TabDropSide::After,
+            _ => TabDropSide::Before,
+        }
+    } else if ratio < 0.5 {
+        TabDropSide::Before
+    } else {
+        TabDropSide::After
+    };
+    let valid = store.strip.with_untracked(|strip| {
+        strip.would_reorder_relative(dragged, target, side == TabDropSide::After)
+    });
+    valid.then_some(side)
 }
 
 fn tab_chip(
@@ -300,54 +345,69 @@ fn tab_chip(
     let is_active = move || id() == active_id.get();
     let pinned = move || tab.with(|tab| tab.pinned);
     let title = move || store.route_title(&tab.with(|tab| tab.current.clone()));
-    // The drag: a horizontal pan follows the finger with the chip (the
-    // strip is icon-only, so an x-only pan value keeps the drag
-    // axis-specific natively and leaves vertical drags to presses); the
-    // touch-down point plus the pan's translation gives the release
-    // point, hit-tested against the chips' measured frames; a release
-    // that lands on no chip, or a cancelled pan, springs back without
-    // touching the order. A plain press still activates (the pan claims
-    // the gesture only past the drag slop).
-    let chip_id = tab.with(|tab| tab.id);
-    let chip_ref = element_ref();
-    drag.chips.update(|chips| chips.push((chip_id, chip_ref)));
-    let drag_x = animated_value(0.0);
-    let down = signal(None::<Point<Points>>);
+    let chip_id = tab.with_untracked(|tab| tab.id);
+    let drop_side = move || {
+        let current = id();
+        drag.target
+            .get()
+            .and_then(|target| (target.tab == current).then_some(target.side))
+    };
     view()
         .test_id(&format!("tab-chip-{chip_id}"))
-        .element_ref(&chip_ref)
-        .bind_translate_x(&drag_x)
-        .pan_values(Some(&drag_x), None)
-        .on_touch(move |touch: &TouchEvent| {
-            if matches!(touch.phase, TouchPhase::Start)
-                && let Some(point) = touch.points.first()
-            {
-                down.set(Some(point.page));
+        .on_aux_click(move |event: &AuxClickEvent| {
+            if event.button == AuxClickButton::Middle {
+                store.close_tab(id());
             }
         })
-        .on_pan_start({
-            let drag = drag.clone();
-            move |_: &PanEvent| drag.measure_chips()
-        })
-        .on_pan_end(move |event: &PanEvent| {
-            let released = down
-                .get()
-                .map(|origin| origin + event.translation)
-                .filter(|_| !event.cancelled);
-            down.set(None);
-            if let Some(target) = released.and_then(|at| {
-                drag.rects
-                    .with_untracked(|rects| chip_at(rects, chip_id, at))
-            }) {
-                store.strip.update(|strip| {
-                    strip.reorder(chip_id, target);
-                });
-                drag_x.set(0.0);
-            } else if reduce_motion() {
-                drag_x.set(0.0);
+        .drag_value(move || DragValue::new(TabDragValue(id())))
+        .drag_preview(drag_preview_capsule(
+            move || tab.with(|tab| tab.current.icon()),
+            move || SharedString::from(title()),
+        ))
+        .opacity(move || {
+            if drag.active.get() == Some(id()) {
+                0.4_f32
             } else {
-                drag_x.spring(0.0, Spring::default());
+                1.0_f32
             }
+        })
+        .can_drop(|value: &DragValue| value.downcast_ref::<TabDragValue>().is_some())
+        .on_drag_enter(move |event: &DragEvent| {
+            if let Some(dragged) = event.value.downcast_ref::<TabDragValue>() {
+                drag.enter(dragged.0);
+            }
+        })
+        .on_drag_over(move |event: &DragEvent| {
+            if let Some(dragged) = event.value.downcast_ref::<TabDragValue>() {
+                let target_id = id();
+                drag.enter(dragged.0);
+                drag.target.set(
+                    tab_drop_side(store, dragged.0, target_id, event.position, event.size)
+                        .map(|side| TabDropTarget {
+                            tab: target_id,
+                            side,
+                        }),
+                );
+            }
+        })
+        .on_drag_leave(move |_: &DragEvent| {
+            let current = id();
+            if drag.target.with_untracked(|t| t.is_some_and(|t| t.tab == current)) {
+                drag.target.set(None);
+            }
+            drag.schedule_leave_clear();
+        })
+        .on_drop(move |event: &DragEvent| {
+            if let Some(dragged) = event.value.downcast_ref::<TabDragValue>()
+                && let Some(side) =
+                    tab_drop_side(store, dragged.0, id(), event.position, event.size)
+            {
+                let target_id = id();
+                store.strip.update(|strip| {
+                    strip.reorder_relative(dragged.0, target_id, side == TabDropSide::After);
+                });
+            }
+            drag.clear();
         })
         .flex_row()
         .items_center()
@@ -373,6 +433,7 @@ fn tab_chip(
                 false,
             )
             .h(px(28.0))
+            .role(AccessibilityRole::Tab)
             .selected(is_active)
             .selected_style(|s| s.text_color(tokens::accent_ink))
             .on_press(move || store.activate_tab_by_id(id())),
@@ -382,16 +443,63 @@ fn tab_chip(
                 .disabled(pinned)
                 .on_press(move || store.close_tab(id())),
         )
+        .child(when(
+            move || drop_side() == Some(TabDropSide::Before),
+            || {
+                view()
+                    .test_id("tab-drop-before")
+                    .pointer_events(PointerEvents::None)
+                    .absolute()
+                    .left_0()
+                    .top_1()
+                    .bottom_1()
+                    .w(px(2.0))
+                    .rounded_full()
+                    .bg(tokens::accent_ink)
+            },
+        ))
+        .child(when(
+            move || drop_side() == Some(TabDropSide::After),
+            || {
+                view()
+                    .test_id("tab-drop-after")
+                    .pointer_events(PointerEvents::None)
+                    .absolute()
+                    .right_0()
+                    .top_1()
+                    .bottom_1()
+                    .w(px(2.0))
+                    .rounded_full()
+                    .bg(tokens::accent_ink)
+            },
+        ))
 }
 
 /// A compact row for the overview lists: circle, title, meta on the
 /// right. Reused by the right context panel.
-pub fn mini_task_row(
+pub fn mini_task_row_reactive(
     store: Store,
-    row: ReadSignal<crate::domain::TaskAggregate>,
+    task_id: impl Fn() -> Option<i64> + Copy + 'static,
 ) -> impl IntoElement {
-    let id = row.with(|row| row.task.id);
-    let overdue = move || row.with(|row| row.task.is_overdue_at(store.now()));
+    let live = computed(move || task_id().and_then(|id| store.task(id)));
+    let title = move || {
+        live.with(|row| {
+            row.as_ref()
+                .map_or_else(String::new, |a| a.task.title.clone())
+        })
+    };
+    let done = move || {
+        live.with(|row| {
+            row.as_ref()
+                .is_some_and(|a| a.task.status == crate::domain::TaskStatus::Done)
+        })
+    };
+    let overdue = move || {
+        live.with(|row| {
+            row.as_ref()
+                .is_some_and(|a| a.task.is_overdue_at(store.now()))
+        })
+    };
     view()
         .flex_row()
         .items_center()
@@ -399,18 +507,24 @@ pub fn mini_task_row(
         .px_2()
         .py_1p5()
         .rounded(tokens::radius_row())
-        .hover(|s| s.bg(tokens::control_bg()))
+        .hover(|s| s.bg(tokens::control_bg))
         .child(task_circle(
-            move || row.with(|row| row.task.status == crate::domain::TaskStatus::Done),
-            move || Some(format!("完成 {}", row.with(|row| row.task.title.clone())).into()),
-            move || store.toggle_circle(id),
+            done,
+            move || Some(format!("完成 {}", title()).into()),
+            move || {
+                if let Some(id) = task_id() {
+                    store.toggle_circle(id);
+                }
+            },
         ))
         .child(
             nsh_base::button()
-                .on_press(move || store.open_task(id))
-                .accessibility_label(move || {
-                    Some(format!("打开任务 {}", row.with(|row| row.task.title.clone())).into())
+                .on_press(move || {
+                    if let Some(id) = task_id() {
+                        store.open_task(id);
+                    }
                 })
+                .accessibility_label(move || Some(format!("打开任务 {}", title()).into()))
                 .flex_1()
                 .min_w(px(0.0))
                 .items_center()
@@ -422,9 +536,9 @@ pub fn mini_task_row(
                         .items_center()
                         .gap_1()
                         .child(
-                            text(move || row.with(|row| row.task.title.clone()))
+                            text(title)
                                 .text_size(px(13.0))
-                                .text_color(tokens::fg_primary())
+                                .text_color(tokens::fg_primary)
                                 .number_of_lines(1),
                         )
                         .child(when(overdue, crate::ui::controls::overdue_badge)),

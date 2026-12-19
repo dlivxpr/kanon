@@ -89,6 +89,8 @@ pub struct Store {
     editors: editor::Editors,
     /// The reading tab's latest outline-jump request.
     pub outline_request: Signal<Option<OutlineRequest>>,
+    /// The active page within Settings.
+    pub(crate) settings_page: Signal<super::appearance::SettingsPage>,
 }
 
 impl Store {
@@ -154,6 +156,7 @@ impl Store {
             panel_drawer: signal(false),
             editors: editor::Editors::new(),
             outline_request: signal(None),
+            settings_page: signal(super::appearance::SettingsPage::General),
         }
     }
 
@@ -219,6 +222,15 @@ impl Store {
         self.bump.get();
         self.workspace
             .with(|ws| ws.workspace_status().unwrap_or_default())
+    }
+
+    pub fn db_path(&self) -> Option<String> {
+        self.workspace.with(|ws| ws.db_path())
+    }
+
+    pub(crate) fn open_settings_page(&self, page: super::appearance::SettingsPage) {
+        self.settings_page.set(page);
+        self.open_or_focus(Route::Settings);
     }
 
     pub fn upcoming_tasks(&self) -> Vec<TaskAggregate> {

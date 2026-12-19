@@ -4,14 +4,16 @@
 //! date, and the task list with overdue badges and circle toggles.
 
 use nsh_base::{button, theme};
+use nsh_core::FadingEdge;
 use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, TaskStatus};
+use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{ButtonKind, app_button, empty_state, panel_icon_button, submit_field};
 use crate::ui::theme as tokens;
 
 use super::shell::store::{PREF_CARRYOVER, Store};
-use super::shell::task_row::task_row;
+use super::shell::task_row::{task_row, task_row_reactive};
 
 /// The Today view for the active tab (its selected date lives on the
 /// tab, so every tab plans its own day).
@@ -20,29 +22,61 @@ pub fn today_view(store: Store) -> impl IntoElement {
         let strip = store.strip.get();
         strip.tabs[strip.active].selected_date
     });
+    let tasks = computed(move || {
+        store.bump.get();
+        store.tasks_for_date(day.get())
+    });
+    let header_content = view()
+        .flex_col()
+        .gap_4()
+        .max_w(px(860.0))
+        .w_full()
+        .self_center()
+        .pb_4()
+        .child(date_header(store, day))
+        .child(date_strip(store, day))
+        .child(greeting_card(store, day))
+        .child(carryover_strip(store, day))
+        .child(
+            text("当日任务")
+                .role(AccessibilityRole::Header)
+                .text_lg()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens::fg_primary),
+        )
+        .child(quick_add(store, day));
+
     view().flex_1().min_h(px(0.0)).flex_col().child(
-        scroll().flex_1().child(
+        list(
+            move || tasks.with(Vec::len),
+            move |at| {
+                let task_id = move || {
+                    tasks.with(|items| items.get(at.index()).map(|agg| agg.task.id))
+                };
+                view()
+                    .max_w(px(860.0))
+                    .w_full()
+                    .self_center()
+                    .child(task_row_reactive(store, task_id))
+            },
+        )
+        .test_id("today-task-list")
+        .flex_1()
+        .min_h(px(0.0))
+        .key_at(move |index| tasks.with(|items| items.get(index).map_or(0, |agg| agg.task.id)))
+        .estimated_item_size(px(48.0))
+        .row_gap(px(4.0))
+        .content_padding(px(20.0))
+        .header(header_content)
+        .empty(
             view()
-                .flex_col()
-                .gap_4()
-                .p_5()
                 .max_w(px(860.0))
                 .w_full()
-                .items_stretch()
                 .self_center()
-                .child(date_header(store, day))
-                .child(date_strip(store, day))
-                .child(greeting_card(store, day))
-                .child(carryover_strip(store, day))
-                .child(
-                    text("当日任务")
-                        .role(AccessibilityRole::Header)
-                        .text_lg()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::fg_primary),
-                )
-                .child(quick_add(store, day))
-                .child(task_list(store, day)),
+                .child(empty_state(
+                    "这一天是空的",
+                    "在上方输入一条任务，或在右侧收件箱速记；也可以从顶部新建标签页。",
+                )),
         ),
     )
 }
@@ -60,7 +94,7 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                     text(move || day.get().long_label())
                         .text_size(px(12.0))
                         .tabular_nums()
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 )
                 .child(
                     text(move || {
@@ -75,7 +109,7 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                     .text_size(px(28.0))
                     .tabular_nums()
                     .font_weight(FontWeight::BOLD)
-                    .text_color(tokens::fg_primary()),
+                    .text_color(tokens::fg_primary),
                 ),
         )
         .child(
@@ -83,14 +117,14 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(date_nav(store, day, "‹", "前一天", -1))
+                .child(date_nav(store, day, Icon::Left, "前一天", -1))
                 .child(
                     app_button(ButtonKind::Soft, "今天", move || {
                         store.set_selected_date(store.today());
                     })
                     .test_id("goto-today"),
                 )
-                .child(date_nav(store, day, "›", "后一天", 1)),
+                .child(date_nav(store, day, Icon::Right, "后一天", 1)),
         )
 }
 
@@ -99,7 +133,7 @@ fn date_header(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
 fn date_nav(
     store: Store,
     day: Memo<LocalDate>,
-    glyph: &'static str,
+    glyph: Icon,
     label: &'static str,
     offset: i64,
 ) -> impl IntoElement {
@@ -111,23 +145,31 @@ fn date_nav(
         .justify_center()
         .rounded(move || theme().radius)
         .bg(move || theme().background.opacity(0.0))
-        .text_color(tokens::fg_body())
-        .hover(|s| s.bg(tokens::control_bg()))
+        .text_color(tokens::fg_body)
+        .hover(|s| s.bg(tokens::control_bg))
         .active(|s| s.opacity(0.7))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .child(text(glyph).text_size(px(16.0)))
+        .child(icon(glyph, px(16.0)))
 }
 
 /// The horizontal strip of 16 days, from two days before the selected
 /// one; today and the selected day are highlighted.
 fn date_strip(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
-    view()
+    scroll()
+        .horizontal()
+        .scrollbar(false)
+        .fading_edge_length(|| FadingEdge::both(px(12.0)))
         .test_id("date-strip")
-        .flex_row()
-        .gap_1()
-        .children((-2..14).map(|offset| date_cell(store, day, offset)))
+        .w_full()
+        .child(
+            view()
+                .flex_row()
+                .gap_1()
+                .w_full()
+                .children((-2..14).map(|offset| date_cell(store, day, offset))),
+        )
 }
 
 fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElement {
@@ -145,7 +187,7 @@ fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElemen
         .on_press(move || store.set_selected_date(cell_date()))
         .accessibility_label(move || Some(format!("选择 {}", cell_date()).into()))
         .flex_1()
-        .min_w(px(0.0))
+        .min_w(px(40.0))
         .flex_col()
         .items_center()
         .gap(px(2.0))
@@ -161,13 +203,15 @@ fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElemen
             }
         })
         .hover(move |s| {
-            if is_selected() {
-                s
-            } else {
-                s.bg(tokens::control_bg())
-            }
+            s.bg(move || {
+                if is_selected() {
+                    tokens::accent()
+                } else {
+                    tokens::control_bg()
+                }
+            })
         })
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(
@@ -331,7 +375,7 @@ fn carryover_strip(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                                 )
                                 .child(
                                     panel_icon_button(
-                                        move || if expanded.get() { "▴" } else { "▾" },
+                                        move || if expanded.get() { Icon::Up } else { Icon::Down },
                                         "展开结转任务",
                                         move || expanded.set(!expanded.get_untracked()),
                                     )
@@ -372,12 +416,12 @@ fn stat(label: &'static str, value: impl Fn() -> usize + 'static) -> impl IntoEl
                 .text_size(px(16.0))
                 .tabular_nums()
                 .font_weight(FontWeight::BOLD)
-                .text_color(tokens::fg_primary()),
+                .text_color(tokens::fg_primary),
         )
         .child(
             text(label)
                 .text_size(px(12.0))
-                .text_color(tokens::fg_muted()),
+                .text_color(tokens::fg_muted),
         )
 }
 
@@ -409,31 +453,4 @@ fn quick_add(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
             })
             .test_id("quick-add"),
         )
-}
-
-/// The task list of the selected date: non-cancelled tasks with an
-/// overdue badge where due, and a quick circle toggle per row.
-fn task_list(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
-    let list = computed(move || {
-        store.bump.get();
-        store.tasks_for_date(day.get())
-    });
-    view()
-        .test_id("today-task-list")
-        .flex_col()
-        .gap_1()
-        .child(when(
-            move || list.get().is_empty(),
-            move || {
-                empty_state(
-                    "这一天是空的",
-                    "在上方输入一条任务，或在右侧收件箱速记；也可以从顶部新建标签页。",
-                )
-            },
-        ))
-        .child(each(
-            list,
-            |aggregate: &crate::domain::TaskAggregate| aggregate.task.id,
-            move |aggregate, _index| task_row(store, aggregate.with(|a| a.task.id)).into_element(),
-        ))
 }

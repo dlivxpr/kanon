@@ -186,8 +186,8 @@ test("tasks view groups tasks without duplicates and filters by status", async (
   // The Tasks view groups them exclusively; count without the overview panel.
   await app.press("切换上下文面板");
   await app.press("id:nav-待办");
-  await app.waitFor("id:tasks-group-收件箱");
-  await app.waitFor("id:tasks-group-今天");
+  await app.waitFor("id:tasks-list >> text:收件箱");
+  await app.waitFor("id:tasks-list >> text:今天");
   const texts = app.texts();
   for (const title of ["写季度总结", "整理相册", "买牛奶"]) {
     expect(texts.filter((t) => t === title)).toHaveLength(1);
@@ -197,7 +197,7 @@ test("tasks view groups tasks without duplicates and filters by status", async (
   await app.press("label:状态筛选 已完成");
   await app.waitFor("没有符合筛选的任务");
   await app.press("label:状态筛选 全部");
-  await app.waitFor("id:tasks-group-收件箱");
+  await app.waitFor("id:tasks-list >> text:收件箱");
 });
 
 test("upcoming view lists future tasks with due indicators in both modes", async () => {
@@ -295,10 +295,10 @@ test("compact workbench opens and closes its navigation and calendar drawers", a
 });
 
 // Exercises the NSH runner (`nsh test`) end-to-end mount and focused-input
-// Escape path (spec #29 Testing Decisions #2), complementing the in-process
-// Rust `Headless` coverage in `tests/dialogs.rs`.
-test("quick create dismisses with Escape while its name field is focused", async () => {
-  const app = await open(".", { width: 1280, height: 800 });
+// native Escape path under NSH 0.10.0 (#5445 on desktop macOS), complementing
+// the in-process Rust `Headless` coverage in `tests/dialogs.rs`.
+test("quick create, tag rename, and quick note convert dismiss with Escape", async () => {
+  const app = await open(".", { width: 1280, height: 800, platform: "macos" });
   await app.waitFor("label:快速新建");
 
   await app.press("label:快速新建");
@@ -311,6 +311,30 @@ test("quick create dismisses with Escape while its name field is focused", async
   // Escape cancels: the task was not created.
   await app.press("id:nav-待办");
   await app.waitFor("暂无任务");
+
+  // Publish a tagged Quick Note, then verify Escape cancels both Quick Note
+  // conversion and Tag rename without persisting changes.
+  await app.press("id:nav-小记");
+  await app.type("label:小记正文", "测试退出对话框");
+  await app.type("label:小记标签", "原标签");
+  await app.press("id:publish-note");
+  await app.waitFor("text:#原标签");
+
+  await app.press("label:小记操作 1");
+  await app.press("text:转为知识库文档");
+  await app.waitFor("role:dialog[转为知识库文档]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:dialog[转为知识库文档]", { state: "gone" });
+  await app.waitFor("text:测试退出对话框");
+
+  await app.press("id:nav-标签");
+  await app.press("label:查看标签 原标签");
+  await app.press("label:重命名标签");
+  await app.waitFor("label:新名称");
+  await app.type("label:新名称", "改名草稿");
+  await app.keyboard.press("escape");
+  await app.waitFor("label:新名称", { state: "gone" });
+  await app.waitFor("label:查看标签 原标签");
 });
 
 test("quick create opens the intended form for each entity", async () => {
@@ -328,7 +352,7 @@ test("quick create opens the intended form for each entity", async () => {
   await app.waitFor("label:标签页 验收手册");
 
   await app.press(quick);
-  await app.press("label:新建文档");
+  await app.press("role:dialog[快速新建] >> label:新建文档");
   await app.type("label:名称", "空白验收文档");
   await app.press("text:创建");
   await app.waitFor("label:标签页 空白验收文档");
@@ -445,7 +469,7 @@ test("favorites open live documents and allow removing the star", async () => {
   await app.type("label:名称", "研究手册");
   await app.press("text:创建");
   await app.press("label:快速新建");
-  await app.press("label:新建文档");
+  await app.press("role:dialog[快速新建] >> label:新建文档");
   await app.type("label:名称", "收藏验证文档");
   await app.press("text:创建");
   await app.waitFor("label:标签页 收藏验证文档");
@@ -457,4 +481,57 @@ test("favorites open live documents and allow removing the star", async () => {
   await app.press("id:nav-收藏");
   await app.press("label:取消收藏 收藏验证文档");
   await app.waitFor("text:暂无收藏");
+});
+
+test("fontScale open option preserves deterministic layout and viewStyle without clipping", async () => {
+  const normal = await open(".", {
+    width: 1280,
+    height: 800,
+    colorScheme: "light",
+    reducedMotion: true,
+    fontScale: 1.0,
+  });
+  await normal.waitFor("id:window-topbar");
+  await normal.waitFor("id:date-strip");
+
+  const normalTopbar = normal.layout("id:window-topbar");
+  expect(normalTopbar).not.toBeNull();
+  expect(normalTopbar!.hidden).toBe(false);
+  expect(normalTopbar!.clipped).toBe(false);
+  expect(normalTopbar!.width).toBeGreaterThan(0);
+  expect(normalTopbar!.height).toBeGreaterThan(0);
+
+  const normalStyle = normal.viewStyle("id:window-topbar");
+  expect(normalStyle?.backgroundColor).toBe("#eceee7ff");
+  expect(normalStyle?.opacity).toBe(1);
+
+  const normalTitle = normal.layout("id:nav-今天 >> text:今天");
+  expect(normalTitle).not.toBeNull();
+  expect(normalTitle!.clipped).toBe(false);
+  expect(normalTitle!.height).toBeGreaterThan(0);
+
+  const scaled = await open(".", {
+    width: 1280,
+    height: 800,
+    colorScheme: "light",
+    reducedMotion: true,
+    fontScale: 1.5,
+  });
+  await scaled.waitFor("id:window-topbar");
+  await scaled.waitFor("id:date-strip");
+
+  const scaledTopbar = scaled.layout("id:window-topbar");
+  expect(scaledTopbar).not.toBeNull();
+  expect(scaledTopbar!.hidden).toBe(false);
+  expect(scaledTopbar!.clipped).toBe(false);
+  expect(scaledTopbar!.height).toBe(normalTopbar!.height);
+
+  const scaledStyle = scaled.viewStyle("id:window-topbar");
+  expect(scaledStyle?.backgroundColor).toBe("#eceee7ff");
+  expect(scaledStyle?.opacity).toBe(1);
+
+  const scaledTitle = scaled.layout("id:nav-今天 >> text:今天");
+  expect(scaledTitle).not.toBeNull();
+  expect(scaledTitle!.clipped).toBe(false);
+  expect(scaledTitle!.height).toBeGreaterThanOrEqual(normalTitle!.height);
 });

@@ -25,6 +25,14 @@ pub fn toolbar_enter() -> Motion {
     )
 }
 
+pub fn find_bar_enter() -> Motion {
+    motion().entering(
+        MotionSpec::new(KeyframeTiming::new(MOTION_FAST_MS).easing(Easing::EaseOut))
+            .values(MotionChannel::Opacity, [0.0, 1.0])
+            .values(MotionChannel::TranslateY, [TOOLBAR_ENTER_DISTANCE, 0.0]),
+    )
+}
+
 pub fn dialog_enter() -> Motion {
     motion().entering(
         MotionSpec::new(KeyframeTiming::new(SLOW_MS).easing(Easing::EaseOut))
@@ -32,6 +40,10 @@ pub fn dialog_enter() -> Motion {
             .values(MotionChannel::TranslateY, [DIALOG_RISE, 0.0])
             .values(MotionChannel::Scale, [DIALOG_ENTER_SCALE, 1.0]),
     )
+}
+
+pub fn press_scale(scale: f32) -> impl Fn() -> f32 + Copy + 'static {
+    move || if reduce_motion() { 1.0 } else { scale }
 }
 
 pub fn tab_change() {

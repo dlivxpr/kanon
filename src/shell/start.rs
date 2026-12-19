@@ -3,7 +3,10 @@
 use nsh_core::prelude::*;
 
 use crate::domain::RecentScope;
-use crate::ui::controls::{ButtonKind, app_button, app_button_with};
+use crate::ui::controls::{
+    ButtonKind, SegmentedKind, SegmentedOption, app_button_with, app_menu, app_menu_item,
+    segmented_control,
+};
 
 use super::{Store, create::Create, tabs::Route};
 use crate::ui::{
@@ -102,7 +105,7 @@ fn launcher(
         .accessibility_label(label)
         .min_w(px(112.0))
         .flex_1()
-        .h(px(88.0))
+        .min_h(px(88.0))
         .p_3()
         .gap_3()
         .items_start()
@@ -140,36 +143,20 @@ fn recent_section(store: Store) -> impl IntoElement {
                 .gap_2()
                 .items_center()
                 .justify_between()
+                .child(segmented_control(
+                    "最近文档范围",
+                    SegmentedKind::Track,
+                    false,
+                    vec![
+                        SegmentedOption::new(RecentScope::Edited, "最近编辑"),
+                        SegmentedOption::new(RecentScope::Viewed, "最近浏览"),
+                        SegmentedOption::new(RecentScope::Favorites, "已收藏"),
+                    ],
+                    move || scope.get(),
+                    move |choice| scope.set(choice),
+                ))
                 .child(
-                    view()
-                        .flex_row()
-                        .gap_1()
-                        .p_1()
-                        .rounded(tokens::radius_row())
-                        .bg(tokens::control_bg)
-                        .children(
-                            [
-                                (RecentScope::Edited, "最近编辑"),
-                                (RecentScope::Viewed, "最近浏览"),
-                                (RecentScope::Favorites, "已收藏"),
-                            ]
-                            .map(|(choice, label)| {
-                                app_button(ButtonKind::Ghost, label, move || scope.set(choice))
-                                    .selected(move || scope.get() == choice)
-                                    .selected_style(|s| s.bg(tokens::panel_raised))
-                            }),
-                        ),
-                )
-                .child(
-                    nsh_base::menu()
-                        .popup_style(|s| {
-                            s.p_1()
-                                .rounded(tokens::radius_card())
-                                .bg(tokens::panel_raised)
-                                .border_1()
-                                .border_color(tokens::border_default)
-                                .shadow_md()
-                        })
+                    app_menu()
                         .trigger(
                             app_button_with(
                                 ButtonKind::Soft,
@@ -183,24 +170,15 @@ fn recent_section(store: Store) -> impl IntoElement {
                             .max_w(px(164.0))
                             .test_id("recent-book-filter"),
                         )
-                        .child(
-                            nsh_base::menu_item()
-                                .on_select(move || book.set(None))
-                                .p_2()
-                                .child(text("全部知识库").text_sm().text_color(tokens::fg_primary)),
-                        )
+                        .child(app_menu_item("全部知识库", move || book.set(None)))
                         .child(each(
                             move || store.knowledge_bases(),
                             |b: &crate::domain::KnowledgeBase| b.id,
                             move |b, _| {
-                                nsh_base::menu_item()
-                                    .on_select(move || book.set(Some(b.with(|b| b.id))))
-                                    .p_2()
-                                    .child(
-                                        text(move || b.with(|b| b.name.clone()))
-                                            .text_sm()
-                                            .text_color(tokens::fg_primary),
-                                    )
+                                app_menu_item(
+                                    move || b.with(|b| b.name.clone()),
+                                    move || book.set(Some(b.with(|b| b.id))),
+                                )
                             },
                         )),
                 ),
@@ -220,12 +198,18 @@ fn recent_section(store: Store) -> impl IntoElement {
             move |row, _| {
                 let id = move || row.with(|row| row.id);
                 view()
-                    .h(px(48.0))
+                    .min_h(px(48.0))
+                    .py_1()
                     .flex_row()
                     .items_center()
                     .gap_2()
                     .border_b_1()
                     .border_color(tokens::border_subtle)
+                    .on_aux_click(move |event: &AuxClickEvent| {
+                        if event.button == AuxClickButton::Middle {
+                            store.open_in_new_tab_route(Route::Document(id()));
+                        }
+                    })
                     .child(
                         nsh_base::button()
                             .on_press(move || store.open_document(id()))
@@ -269,7 +253,13 @@ fn recent_section(store: Store) -> impl IntoElement {
                     )
                     .child(
                         crate::ui::chrome::chrome_button(
-                            || Icon::Star,
+                            move || {
+                                if row.with(|row| row.favorited) {
+                                    Icon::StarFilled
+                                } else {
+                                    Icon::Star
+                                }
+                            },
                             || "切换文档收藏".into(),
                             true,
                         )

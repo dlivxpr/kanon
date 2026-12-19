@@ -310,7 +310,7 @@ fn create_book(app: &mut Headless, name: &str) -> Result<(), String> {
     app.press("id:nav-知识库")?;
     app.wait_for("书架是空的")
         .or_else(|_| app.wait_for("全部知识库"))?;
-    app.press("＋ 新建知识库")?;
+    app.press("text:新建知识库")?;
     app.type_text("text:知识库名称，回车创建", name)?;
     app.press("id:kb-create")?;
     app.wait_for("这本知识库还没有简介。")?;
@@ -674,7 +674,7 @@ fn tasks_view_groups_without_duplicates_and_filters_and_sorts() -> Result<(), St
         "已完成",
         "已取消",
     ] {
-        app.wait_for(&format!("id:tasks-group-{group}"))?;
+        app.wait_for(&format!("id:tasks-list >> text:{group}"))?;
     }
 
     // Mutual exclusion: every Task appears in exactly one group.
@@ -2525,7 +2525,7 @@ fn open_project(app: &mut Headless) -> Result<(), String> {
 fn trash_linked_group(app: &mut Headless) -> Result<(), String> {
     // The project catalog starts at the bound group's children. Open
     // the owning book to manage the group itself.
-    app.press("📚 手册 / 第一章")?;
+    app.press("手册 / 第一章")?;
     app.press("id:catalog-tree >> label:第一章")?;
     app.wait_for("节点菜单")?;
     app.press("id:catalog-tree >> label:节点菜单")?;
@@ -2549,7 +2549,7 @@ fn creating_a_project_with_a_same_named_knowledge_base_lists_both() -> Result<()
 
     // The project view opens, bound to the fresh book.
     app.wait_for("id:project-view")?;
-    app.wait_for("📚 发布会")?;
+    app.wait_for("发布会")?;
     app.wait_for("还没有关联知识库")
         .expect_err("bound projects skip the unbound state");
 
@@ -2788,7 +2788,7 @@ fn trashing_a_project_keeps_its_tasks_visible_and_restore_is_lossless() -> Resul
     app.press("项目菜单")?;
     app.wait_for("移入回收站")?;
     app.press("移入回收站")?;
-    app.wait_for("id:tasks-group-未排期")?;
+    app.wait_for("id:tasks-list >> text:未排期")?;
 
     // The task stays visible in the regular task views (ADR-0001).
     app.wait_for("收尾任务")?;
@@ -2993,7 +2993,7 @@ fn rebinding_a_project_to_a_grouping_node_scopes_new_documents() -> Result<(), S
 
     // Back on the project, the linked scope names the node.
     app.wait_for("id:project-view")?;
-    app.wait_for("📚 手册 / 第一章")?;
+    app.wait_for("手册 / 第一章")?;
     app.press("关联文档")?;
     app.wait_for("新建文档将落在关联目录「第一章」下")?;
     let _ = std::fs::remove_file(path);
@@ -3116,5 +3116,465 @@ fn settings_about_copy_version_info_writes_the_build_string_to_the_clipboard() -
     assert_eq!(app.screen().clipboard(), Some(expected.as_str()));
     drop(app);
     let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+fn assert_no_ui_icon_glyphs(app: &Headless, screen_name: &str) {
+    const FORBIDDEN_CHARS: &[char] = &[
+        '▾', '▸', '▴', '‹', '›', '✕', '☰', '⋯', '✓', '⤢', '⤡', '★', '☆', '▦', '▣', '＋',
+        '◎', '◇', '🕘', '📄', '📁', '🏠', '📚', '⚠',
+    ];
+    for text in app.screen().texts() {
+        for ch in FORBIDDEN_CHARS {
+            assert!(
+                !text.contains(*ch),
+                "{screen_name}: unexpected Unicode/emoji icon glyph {ch:?} in rendered text {text:?}"
+            );
+        }
+    }
+}
+
+fn assert_square_hit_target(app: &Headless, selector: &str) -> Result<(), String> {
+    let layout = app
+        .screen()
+        .layout(selector)?
+        .ok_or_else(|| format!("missing layout for {selector}"))?;
+    let size = layout.bounds.size;
+    assert!(
+        size.width.0 > 0.0 && (size.width.0 - size.height.0).abs() < 0.01,
+        "{selector} should have a non-zero square hit target, got {}x{}",
+        size.width.0,
+        size.height.0
+    );
+    Ok(())
+}
+
+#[test]
+fn workbench_renders_svg_icons_without_unicode_or_emoji_glyphs() -> Result<(), String> {
+    use nsh_app_kanon::domain::{NewTask, TaskPatch};
+    let path = temp_db("svg-icons");
+    let now = "2026-11-20 09:00";
+    seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").expect("book");
+        let group = ws
+            .create_catalog_node(book.id, None, "第一章")
+            .expect("group");
+        let doc = ws
+            .create_document(book.id, Some(group.id), "架构设计")
+            .expect("doc");
+        ws.save_document(doc.id, "架构设计", "# 概览\n\n- [ ] 评审")
+            .expect("save doc");
+        let project = ws
+            .create_project("发布计划", "#ff4f4f", "🚀", Some(book.id), Some(group.id))
+            .expect("project");
+        ws.create_milestone(project.id, "上线", Some(date("2026-11-21")))
+            .expect("milestone");
+        let task = ws
+            .create_task(&NewTask {
+                title: "准备发布".to_owned(),
+                project_id: Some(project.id),
+                scheduled_date: Some(date("2026-11-20")),
+                ..Default::default()
+            })
+            .expect("task");
+        ws.add_subtask(task.task.id, "核对清单").expect("subtask");
+        let tag = ws.ensure_tag("关键").expect("tag");
+        ws.attach_tag(task.task.id, tag.id).expect("attach tag");
+        let done_task = ws
+            .create_task(&NewTask {
+                title: "已归档事项".to_owned(),
+                scheduled_date: Some(date("2026-11-20")),
+                ..Default::default()
+            })
+            .expect("done task");
+        ws.update_task(
+            done_task.task.id,
+            &TaskPatch {
+                status: Some(nsh_app_kanon::domain::TaskStatus::Done),
+                ..Default::default()
+            },
+        )
+        .expect("mark done");
+        ws.create_task(&NewTask {
+            title: "昨日未完成".to_owned(),
+            scheduled_date: Some(date("2026-11-19")),
+            ..Default::default()
+        })
+        .expect("carryover task");
+        ws.create_quick_note("记录一条想法").expect("note");
+    });
+
+    let mut app = start_sized(&path, now, 1440.0);
+
+    // Today: date navigation + carryover disclosure + task circle checkmark.
+    app.wait_for("今天")?;
+    app.wait_for("label:前一天")?;
+    app.wait_for("label:后一天")?;
+    app.wait_for("label:展开结转任务")?;
+    assert_square_hit_target(&app, "label:前一天")?;
+    assert_square_hit_target(&app, "label:后一天")?;
+    assert_square_hit_target(&app, "label:展开结转任务")?;
+    assert_no_ui_icon_glyphs(&app, "Today");
+
+    // Task detail: close button, clear date, subtask checkmark/remove, tag remove.
+    app.press("id:today-task-list >> label:打开任务 准备发布")?;
+    app.wait_for("任务详情")?;
+    app.wait_for("label:关闭任务详情")?;
+    app.wait_for("label:删除子任务")?;
+    app.wait_for("label:移除标签 关键")?;
+    assert_square_hit_target(&app, "label:关闭任务详情")?;
+    assert_square_hit_target(&app, "label:删除子任务")?;
+    assert_no_ui_icon_glyphs(&app, "TaskDetail");
+
+    // Calendar & Mini Calendar: period nav, month nav, milestone diamond.
+    app.press("id:nav-日历")?;
+    app.wait_for("id:calendar-grid")?;
+    app.wait_for("label:上一期")?;
+    app.wait_for("label:下一期")?;
+    app.wait_for("label:里程碑 上线 · 发布计划")?;
+    assert_square_hit_target(&app, "label:上一期")?;
+    assert_square_hit_target(&app, "label:下一期")?;
+    assert_no_ui_icon_glyphs(&app, "Calendar");
+    app.press("label:迷你日历")?;
+    app.wait_for("id:mini-calendar")?;
+    app.wait_for("label:上一月")?;
+    app.wait_for("label:下一月")?;
+    assert_square_hit_target(&app, "label:上一月")?;
+    assert_square_hit_target(&app, "label:下一月")?;
+    assert_no_ui_icon_glyphs(&app, "MiniCalendar");
+
+    // Quick Notes: overflow menu button.
+    app.press("id:nav-小记")?;
+    app.wait_for("记录一条想法")?;
+    app.wait_for("label:/小记操作/")?;
+    assert_no_ui_icon_glyphs(&app, "QuickNotes");
+
+    // Knowledge Bases shelf: list/grid toggle, favorite star, more menu, create button.
+    app.press("id:nav-知识库")?;
+    app.wait_for("打开知识库 手册")?;
+    app.wait_for("label:切换为列表视图")?;
+    app.wait_for("label:新建知识库")?;
+    app.wait_for("label:收藏 手册")?;
+    assert_square_hit_target(&app, "label:切换为列表视图")?;
+    assert_square_hit_target(&app, "label:收藏 手册")?;
+    assert_no_ui_icon_glyphs(&app, "KnowledgeBaseShelfGrid");
+    app.press("label:切换为列表视图")?;
+    app.wait_for("label:切换为卡片网格")?;
+    assert_square_hit_target(&app, "label:切换为卡片网格")?;
+    assert_no_ui_icon_glyphs(&app, "KnowledgeBaseShelfList");
+
+    // Book home & catalog sidebar: home row, tree chevrons, doc/folder icons, locate, expand/collapse all.
+    app.press("打开知识库 手册")?;
+    app.wait_for("id:catalog-tree")?;
+    app.wait_for("label:收起目录")?;
+    app.wait_for("label:全部展开")?;
+    app.wait_for("label:新建文档")?;
+    assert_square_hit_target(&app, "label:收起目录")?;
+    assert_square_hit_target(&app, "label:全部展开")?;
+    assert_no_ui_icon_glyphs(&app, "BookHome");
+
+    // Document reading view: new tab, history clock, favorite, overflow, outline rail, checklist.
+    app.press("id:catalog-tree >> text:架构设计")?;
+    app.wait_for("label:在新标签页打开")?;
+    app.wait_for("label:本地历史版本")?;
+    app.wait_for("label:定位当前文档")?;
+    assert_square_hit_target(&app, "label:在新标签页打开")?;
+    assert_square_hit_target(&app, "label:本地历史版本")?;
+    assert_square_hit_target(&app, "label:定位当前文档")?;
+    assert_no_ui_icon_glyphs(&app, "DocumentReading");
+
+    // History drawer close button.
+    app.press("label:本地历史版本")?;
+    app.wait_for("label:关闭历史")?;
+    assert_square_hit_target(&app, "label:关闭历史")?;
+    assert_no_ui_icon_glyphs(&app, "DocumentHistory");
+    app.press("label:关闭历史")?;
+
+    // Outline rail when context panel is collapsed on Document route.
+    app.wait_for("label:文档大纲")?;
+    assert_square_hit_target(&app, "label:文档大纲")?;
+    assert_no_ui_icon_glyphs(&app, "DocumentOutlineRail");
+
+    // Project view: favorite, menu, scope chip, milestones, board card overflow.
+    app.press("text:发布计划")?;
+    app.wait_for("id:project-view")?;
+    app.wait_for("label:收藏项目")?;
+    app.wait_for("label:项目菜单")?;
+    app.wait_for("label:切换里程碑任务清单")?;
+    app.wait_for("label:删除里程碑")?;
+    assert_square_hit_target(&app, "label:收藏项目")?;
+    assert_square_hit_target(&app, "label:项目菜单")?;
+    assert_no_ui_icon_glyphs(&app, "ProjectOverview");
+    app.press("label:看板")?;
+    app.wait_for("label:移动 准备发布")?;
+    assert_square_hit_target(&app, "label:移动 准备发布")?;
+    assert_no_ui_icon_glyphs(&app, "ProjectBoard");
+
+    // Settings Appearance: accent swatches checkmark.
+    app.press("id:nav-设置")?;
+    app.press("label:外观")?;
+    app.wait_for("label:珊瑚红")?;
+    assert_no_ui_icon_glyphs(&app, "SettingsAppearance");
+
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+fn start_with_os(path: &std::path::Path, now: &str, os: nsh_core::platform::Os) -> Headless {
+    let path = path.to_string_lossy().into_owned();
+    let now = now.to_owned();
+    let tokens = nsh_base::Theme::from_json(include_str!("../theme.json"))
+        .expect("theme.json")
+        .into_tokens();
+    Headless::start(EngineConfig {
+        viewport: Size::new(Points(1280.0), Points(800.0)),
+        environment: nsh_engine::Environment {
+            os,
+            reduce_motion: true,
+            ..Default::default()
+        },
+        ..EngineConfig::new(
+            Root::new::<nsh_app_kanon::App>(move || AppProps {
+                workspace_path: Some(path.clone()).into(),
+                fixed_now: Some(now.clone()).into(),
+            })
+            .tokens(tokens),
+        )
+    })
+    .expect("start Kanon")
+}
+
+#[test]
+fn document_find_bar_highlights_navigates_preserves_across_modes_and_returns_focus_on_escape()
+-> Result<(), String> {
+    let path = temp_db("doc-find-bar");
+    seed(&path, "2026-11-20 09:00", |ws| {
+        let book = ws.create_knowledge_base("手册").expect("kb");
+        let doc = ws.create_document(book.id, None, "检索文档").expect("doc");
+        ws.save_document(
+            doc.id,
+            "检索文档",
+            "Alpha one\n\nalphaPin two\n\nalpha three",
+        )
+        .expect("seed body");
+    });
+    let mut app = start_with_os(&path, "2026-11-20 09:00", nsh_core::platform::Os::MacOs);
+    open_seeded_document(&mut app, "检索文档")?;
+    app.wait_for("Alpha one")?;
+
+    let paper_before = app
+        .screen()
+        .layout("id:document-paper")?
+        .expect("document-paper layout")
+        .bounds;
+
+    // Reading mode: mod+f opens floating find bar without shifting paper layout.
+    app.press_key("mod+f")?;
+    app.wait_for("id:document-find-bar")?;
+    app.wait_for("id:document-find-input")?;
+    assert!(
+        !app.screen().matches("id:document-replace-input")?,
+        "reading mode must not expose replace row"
+    );
+    let paper_after = app
+        .screen()
+        .layout("id:document-paper")?
+        .expect("document-paper layout")
+        .bounds;
+    assert_eq!(
+        paper_before, paper_after,
+        "opening floating find bar must not shift document-paper layout"
+    );
+
+    // Type query: highlights matches, shows i / N, navigates next/prev.
+    app.type_text("id:document-find-input", "alpha")?;
+    app.wait_for("id:document-find-bar >> text:1 / 3")?;
+    assert_no_ui_icon_glyphs(&app, "DocumentFindBar");
+    for btn in [
+        "id:document-find-case",
+        "id:document-find-whole",
+        "id:document-find-prev",
+        "id:document-find-next",
+        "id:document-find-close",
+    ] {
+        assert_square_hit_target(&app, btn)?;
+    }
+
+    // Active match ("Alpha") uses accent-soft + accent-ink; passive match ("alpha") uses warning-soft.
+    let active_style = app.screen().span_style("id:document-paper >> text:Alpha one")?;
+    let passive_style = app.screen().span_style("id:document-paper >> text:alpha three")?;
+    assert!(active_style.background.is_some(), "active match has background highlight");
+    assert!(passive_style.background.is_some(), "passive match has background highlight");
+    assert_ne!(
+        active_style.background, passive_style.background,
+        "active match and passive match use distinct semantic highlight washes"
+    );
+    assert_ne!(
+        active_style.color, passive_style.color,
+        "active match uses high-contrast accent-ink foreground"
+    );
+
+    app.press("id:document-find-next")?;
+    app.wait_for("id:document-find-bar >> text:2 / 3")?;
+    app.press("id:document-find-next")?;
+    app.wait_for("id:document-find-bar >> text:3 / 3")?;
+    app.press("id:document-find-next")?;
+    app.wait_for("id:document-find-bar >> text:1 / 3")?;
+    app.press("id:document-find-prev")?;
+    app.wait_for("id:document-find-bar >> text:3 / 3")?;
+
+    // Case-sensitive and whole-word toggles preserve the current match when it still matches.
+    app.press("id:document-find-case")?;
+    app.wait_for("id:document-find-bar >> text:2 / 2")?;
+    app.press("id:document-find-case")?;
+    app.wait_for("id:document-find-bar >> text:3 / 3")?;
+
+    app.press("id:document-find-whole")?;
+    app.wait_for("id:document-find-bar >> text:2 / 2")?;
+
+    // Toggle reading -> editing preserves query and match state, unlocks replace toggle.
+    app.press_key("mod+e")?;
+    app.wait_for("完成")?;
+    app.wait_for("id:document-find-bar")?;
+    app.wait_for("id:document-find-toggle-replace")?;
+    assert_eq!(
+        app.screen().input_field_text("id:document-find-input")?,
+        Some("alpha")
+    );
+    app.wait_for("id:document-find-bar >> text:2 / 2")?;
+
+    // Expand replace row in editing mode, then toggle back to reading: collapses replace, keeps query.
+    app.press("id:document-find-toggle-replace")?;
+    app.wait_for("id:document-replace-input")?;
+    app.press_key("mod+e")?;
+    app.wait_for("编辑")?;
+    app.wait_for("id:document-find-bar")?;
+    assert!(!app.screen().matches("id:document-replace-input")?);
+    assert_eq!(
+        app.screen().input_field_text("id:document-find-input")?,
+        Some("alpha")
+    );
+    app.wait_for("id:document-find-bar >> text:2 / 2")?;
+
+    // Escape closes the bar and restores focus to the Document body.
+    app.clear_commands();
+    app.press_key("escape")?;
+    app.wait_for_gone("id:document-find-bar", Duration::from_secs(2))?;
+    assert!(
+        app.screen()
+            .commands()
+            .iter()
+            .any(|(_, cmd)| matches!(cmd, nsh_core::Command::Focus)),
+        "closing find bar in reading mode focuses the Document body"
+    );
+
+    // Also verify Escape in editing mode restores focus directly to the Document body for typing.
+    app.press_key("mod+e")?;
+    app.wait_for("完成")?;
+    app.press_key("mod+f")?;
+    app.wait_for("id:document-find-bar")?;
+    app.type_text("id:document-find-input", "alpha")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:document-find-bar", Duration::from_secs(2))?;
+    app.press_key("shift+z")?;
+    app.wait_for("Z one")?;
+
+    // Close button also closes the bar and restores focus to the Document body.
+    app.press_key("mod+f")?;
+    app.wait_for("id:document-find-bar")?;
+    app.press("id:document-find-close")?;
+    app.wait_for_gone("id:document-find-bar", Duration::from_secs(2))?;
+    app.press_key("shift+x")?;
+    app.wait_for("ZX one")?;
+
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+fn verify_replace_flow_for_os(
+    os: nsh_core::platform::Os,
+    replace_shortcut: &str,
+) -> Result<(), String> {
+    use nsh_app_kanon::domain::NewTask;
+    let path = temp_db(&format!("doc-replace-{}", format!("{os:?}").to_lowercase()));
+    let (doc_id, task_id) = seed(&path, "2026-11-20 09:00", |ws| {
+        let task = ws
+            .create_task(&NewTask {
+                title: "关联发布任务".to_owned(),
+                ..Default::default()
+            })
+            .expect("task");
+        let book = ws.create_knowledge_base("手册").expect("kb");
+        let doc = ws.create_document(book.id, None, "替换文档").expect("doc");
+        let body = format!(
+            "Alpha one\n\n- [ ] Alpha checklist\n\n@task({})\n\nAlpha two",
+            task.task.id
+        );
+        ws.save_document(doc.id, "替换文档", &body).expect("seed body");
+        (doc.id, task.task.id)
+    });
+
+    let mut app = start_with_os(&path, "2026-11-20 09:00", os);
+    open_seeded_document(&mut app, "替换文档")?;
+    app.wait_for("Alpha one")?;
+    app.wait_for("关联发布任务")?;
+
+    // Enter editing mode and invoke platform replace shortcut.
+    app.press("编辑")?;
+    app.wait_for("完成")?;
+    app.press_key(replace_shortcut)?;
+    app.wait_for("id:document-find-bar")?;
+    app.wait_for("id:document-replace-input")?;
+
+    app.type_text("id:document-find-input", "Alpha")?;
+    app.wait_for("id:document-find-bar >> text:1 / 3")?;
+    app.type_text("id:document-replace-input", "Beta")?;
+
+    // Single replace replaces first occurrence and advances to next.
+    app.press("id:document-replace-one")?;
+    app.wait_for("Beta one")?;
+    app.wait_for("id:document-find-bar >> text:1 / 2")?;
+
+    // Replace all replaces remaining 2 occurrences in one undoable step.
+    app.press("id:document-replace-all")?;
+    app.wait_for("Beta checklist")?;
+    app.wait_for("Beta two")?;
+    app.wait_for("id:document-find-bar >> text:0 / 0")?;
+
+    // Close find bar via Escape (returns focus to Document body) and single-step undo.
+    app.press_key("escape")?;
+    app.wait_for_gone("id:document-find-bar", Duration::from_secs(2))?;
+    app.press_key("mod+z")?;
+    app.wait_for("Alpha checklist")?;
+    app.wait_for("Alpha two")?;
+    // First single-replaced item stays "Beta one" because Replace All was one undo step.
+    assert!(app.screen().shows("Beta one"));
+
+    // Linked Task Card and Checklist Item remain intact across save & workspace reopen.
+    app.wait_for("关联发布任务")?;
+    app.press("完成")?;
+    app.wait_for("编辑")?;
+    drop(app);
+
+    use nsh_app_kanon::domain::{FixedClock, LocalDateTime, Workspace};
+    let clock = FixedClock::at(LocalDateTime::parse("2026-11-20 09:30").expect("valid datetime"));
+    let ws = Workspace::open(&path, clock).expect("reopen workspace");
+    let doc = ws.document(doc_id).expect("doc").expect("persisted");
+    let expected = format!(
+        "Beta one\n\n- [ ] Alpha checklist\n\n@task({})\n\nAlpha two",
+        task_id
+    );
+    assert_eq!(doc.body, expected);
+    assert!(ws.task(task_id).expect("task").is_some());
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn document_replace_and_replace_all_undo_in_one_step_on_macos_and_windows() -> Result<(), String> {
+    verify_replace_flow_for_os(nsh_core::platform::Os::MacOs, "cmd+alt+f")?;
+    verify_replace_flow_for_os(nsh_core::platform::Os::Windows, "ctrl+h")?;
     Ok(())
 }

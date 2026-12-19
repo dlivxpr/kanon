@@ -14,7 +14,7 @@ use nsh_base::{
     theme,
 };
 use nsh_core::{
-    element::KeyOptions,
+    element::{KeyOptions, LinkedSignal, linked_signal},
     keymap::{OverFocused, When},
     prelude::*,
 };
@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::shell::Store;
 use crate::shell::store::{EditOutcome, PREF_OUTLINE, PREF_WORD_COUNT};
-use crate::ui::chrome::{Icon, chrome_button};
+use crate::ui::chrome::{Icon, chrome_button, icon};
 use crate::ui::controls::{
     ButtonKind, app_button, app_button_with, empty_state, panel_icon_button,
 };
@@ -30,11 +30,17 @@ use crate::ui::editor as editor_ui;
 use crate::ui::theme as tokens;
 
 use super::export::{document_overflow_menu, reading_dialog};
+use super::find::{DocumentFind, find_bar};
 use super::task_card::TaskCardView;
 use super::{CARD_NODE, build_session, doc_markdown, reveal_heading};
 
 /// The reading chrome of one Document tab.
-pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement {
+pub(super) fn reading_view(
+    store: Store,
+    tab_id: u64,
+    document_id: i64,
+    find: DocumentFind,
+) -> impl IntoElement {
     if store.document(document_id).is_none() {
         return empty_state("文档不存在", "它可能已被删除；关闭此标签页即可").into_element();
     }
@@ -60,10 +66,19 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
     // from this: a checklist toggle this tab just made updates it first,
     // so the view stays put; another tab's commit does not.
     let committed = computed(move || store.document(document_id));
-    let shown_body = signal(committed.with(|doc| {
-        doc.as_ref().map(|doc| doc.body.clone()).unwrap_or_default()
-    }));
-    let epoch = signal(0_u64);
+    let committed_body = computed(move || {
+        committed.with(|doc| doc.as_ref().map(|doc| doc.body.clone()).unwrap_or_default())
+    });
+    let shown_body = linked_signal(move || committed_body.get());
+    let built_body = stored(shown_body.get_untracked());
+    let generation = stored(0_u64);
+    let epoch = computed(move || {
+        let body = shown_body.get();
+        if built_body.with(|built| *built != body) {
+            generation.with(|value| *value += 1);
+        }
+        generation.with(|value| *value)
+    });
     let history_open = signal(false);
     // Failed document actions report under the reading header. Cancel is silent.
     let export_notice = signal(None::<String>);
@@ -71,18 +86,21 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
     // The export task binds to the reading view's owner, not the menu
     // popup's, so the dialog outlives the popup (export.rs).
     let export_owner = Owner::current();
-    // The session the dynamic below last built, for outline jumps and
-    // checklist toggles.
+    // The session the dynamic below last built, for outline jumps,
+    // checklist toggles, and in-Document find.
     let current: Signal<Option<EditorSession>> = signal(None);
-    effect(move || {
-        committed.with(|doc| {
-            let body = doc.as_ref().map_or("", |doc| doc.body.as_str());
-            if shown_body.with_untracked(|shown| shown != body) {
-                shown_body.set(body.to_owned());
-                epoch.update(|value| *value += 1);
-            }
-        });
-    });
+    crate::shell::keymap::on_key_with_action(
+        crate::shell::keymap::DOCUMENT_FIND,
+        KeyOptions {
+            when: When::Always,
+            over_focused: OverFocused::Always,
+            ..Default::default()
+        },
+        move |_| {
+            let session = current.get_untracked();
+            find.open_find(session.as_ref());
+        },
+    );
     effect(move || {
         let Some(request) = store.outline_request.get() else {
             return;
@@ -126,6 +144,7 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                         .child(
                             view()
                                 .test_id("document-paper")
+                                .relative()
                                 .w_full()
                                 .max_w(px(860.0))
                                 .style_when(
@@ -145,9 +164,9 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                             doc.as_ref().map(|doc| doc.title.clone()).unwrap_or_default()
                                         })
                                     })
-                                    .text_size(tokens::text_px(editor_ui::PAPER_TITLE_SIZE))
+                                    .text_size(px(editor_ui::PAPER_TITLE_SIZE))
                                     .font_weight(FontWeight::BOLD)
-                                    .text_color(tokens::fg_primary()),
+                                    .text_color(tokens::fg_primary),
                                 )
                                 .child(
                                     // Its meta line: owning book and the
@@ -171,21 +190,21 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                             .unwrap_or_default();
                                         format!("{} · {} 更新", book, updated)
                                     })
-                                    .text_size(tokens::text_px(11.0))
+                                    .text_size(px(11.0))
                                     .tabular_nums()
-                                    .text_color(tokens::fg_muted())
+                                    .text_color(tokens::fg_muted)
                                     .mb_3(),
                                 )
                                 .child(dynamic(move || {
                                     let epoch_value = epoch.get();
                                     // `shown_body` is the committed body
-                                    // this session was built from (the
-                                    // sync effect keeps it current), read
-                                    // untracked so an in-place checklist
-                                    // toggle does not rebuild the session;
-                                    // only `epoch` (an external body change)
-                                    // rebuilds the editor.
+                                    // this session was built from (linked_signal
+                                    // keeps it current), read untracked so an
+                                    // in-place checklist toggle does not rebuild
+                                    // the session; only `epoch` (an external body
+                                    // change) rebuilds the editor.
                                     let body = shown_body.get_untracked();
+                                    built_body.replace(body.clone());
                                     let session = build_session(
                                         &body,
                                         NodeViews::new()
@@ -195,6 +214,7 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                                     store,
                                                     document_id,
                                                     shown_body,
+                                                    built_body,
                                                 }),
                                             )
                                             .with(CARD_NODE, Arc::new(TaskCardView { store }))
@@ -206,6 +226,7 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                             ),
                                     );
                                     current.set(Some(session.clone()));
+                                    find.attach_session(&session);
                                     editor_ui::paper_body()
                                         .key(format!("reading-{document_id}-{epoch_value}"))
                                         .editor(session)
@@ -225,12 +246,13 @@ pub fn reading_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
                                                 .map(|doc| format!("{} 字", doc.word_count))
                                                 .unwrap_or_default()
                                         })
-                                        .text_size(tokens::text_px(11.0))
+                                        .text_size(px(11.0))
                                         .tabular_nums()
-                                        .text_color(tokens::fg_muted())
+                                        .text_color(tokens::fg_muted)
                                         .pt_2()
                                     },
-                                )),
+                                ))
+                                .child(find_bar(find, false, move || current.get_untracked())),
                         ),
                 )
                 .child(outline_rail(store, tab_id, current))
@@ -270,11 +292,12 @@ fn lock_banner(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement 
             .gap_3()
             .px_4()
             .py_2()
-            .bg(tokens::info_soft())
+            .bg(tokens::info_soft)
             .child(
                 text("此文档正在其他标签页编辑 · 清单项已锁定")
-                    .text_size(tokens::text_px(12.0))
-                    .text_color(tokens::info()),
+                    .role(AccessibilityRole::Status)
+                    .text_size(px(12.0))
+                    .text_color(tokens::info),
             )
             .child(
                 app_button(ButtonKind::Ghost, "跳到编辑标签", move || {
@@ -300,11 +323,12 @@ fn export_notice_banner(notice: Signal<Option<String>>) -> impl IntoElement {
                 .gap_3()
                 .px_4()
                 .py_2()
-                .bg(tokens::warning_soft())
+                .bg(tokens::warning_soft)
                 .child(
                     text(move || notice.get().unwrap_or_default())
-                        .text_size(tokens::text_px(12.0))
-                        .text_color(tokens::danger()),
+                        .role(AccessibilityRole::Status)
+                        .text_size(px(12.0))
+                        .text_color(tokens::danger),
                 )
         },
     )
@@ -326,7 +350,7 @@ fn reading_header(
             .and_then(|doc| store.knowledge_base(doc.book_id))
             .map(|book| book.name)
             .unwrap_or_else(|| "知识库".to_owned());
-        format!("📕 {} /", name)
+        format!("{name} /")
     };
     let title = move || {
         store.bump.get();
@@ -343,22 +367,30 @@ fn reading_header(
         .px_4()
         .py_2()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
-            text(crumb)
-                .text_size(tokens::text_px(12.0))
-                .text_color(tokens::fg_muted()),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .text_color(tokens::fg_muted)
+                .child(icon(Icon::Book, px(13.0)))
+                .child(
+                    text(crumb)
+                        .text_size(px(12.0))
+                        .text_color(tokens::fg_muted),
+                ),
         )
         .child(
             text(title)
-                .text_size(tokens::text_px(14.0))
+                .text_size(px(14.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens::fg_primary())
+                .text_color(tokens::fg_primary)
                 .flex_1()
                 .min_w(px(0.0)),
         )
         .child(panel_icon_button(
-            "▣",
+            Icon::NewTab,
             "在新标签页打开",
             move || {
                 store.open_document_in_new_tab(document_id);
@@ -367,7 +399,13 @@ fn reading_header(
         .child(super::history::history_button(history_open))
         .child(
             chrome_button(
-                || Icon::Star,
+                move || {
+                    if favorite() {
+                        Icon::StarFilled
+                    } else {
+                        Icon::Star
+                    }
+                },
                 move || {
                     if favorite() {
                         "取消收藏文档"
@@ -454,7 +492,7 @@ fn outline_rail(
                 .items_center()
                 .gap_2()
                 .pt_6()
-                .child(panel_icon_button("☰", "文档大纲", move || {
+                .child(panel_icon_button(Icon::Outline, "文档大纲", move || {
                     open.update(|value| *value = !*value)
                 }))
                 .child(when(
@@ -469,7 +507,7 @@ fn outline_rail(
                             .gap_1()
                             .rounded(tokens::radius_card())
                             .border_1()
-                            .border_color(tokens::border_subtle())
+                            .border_color(tokens::border_subtle)
                             .bg(move || theme().card)
                             .shadow_md()
                             .p_2()
@@ -494,11 +532,11 @@ fn outline_rail(
                                         .px_2()
                                         .py(px(3.0))
                                         .rounded(tokens::radius_row())
-                                        .hover(|s| s.bg(tokens::control_hover()))
+                                        .hover(|s| s.bg(tokens::control_hover))
                                         .child(
                                             text(move || item.with(|item| item.2.clone()))
-                                                .text_size(tokens::text_px(12.0))
-                                                .text_color(tokens::fg_body())
+                                                .text_size(px(12.0))
+                                                .text_color(tokens::fg_body)
                                                 .number_of_lines(1)
                                                 .pl(move || {
                                                     px(item.with(|item| item.1) as f32 * 8.0)
@@ -511,8 +549,8 @@ fn outline_rail(
                                 move || headings_empty().is_empty(),
                                 || {
                                     text("添加标题后会显示大纲。")
-                                        .text_size(tokens::text_px(12.0))
-                                        .text_color(tokens::fg_muted())
+                                        .text_size(px(12.0))
+                                        .text_color(tokens::fg_muted)
                                         .px_2()
                                         .py_1()
                                 },
@@ -533,7 +571,8 @@ fn outline_rail(
 struct ReadingTaskItem {
     store: Store,
     document_id: i64,
-    shown_body: Signal<String>,
+    shown_body: LinkedSignal<String>,
+    built_body: Stored<String>,
 }
 
 impl NodeView for ReadingTaskItem {
@@ -541,6 +580,7 @@ impl NodeView for ReadingTaskItem {
         let store = self.store;
         let document_id = self.document_id;
         let shown_body = self.shown_body;
+        let built_body = self.built_body;
         let session = cx.session.clone();
         let pos = cx.get_pos();
         let node = cx.node();
@@ -581,6 +621,7 @@ impl NodeView for ReadingTaskItem {
                         // the starter kit's trailing-node normalization)
                         // do not write the Document or rebuild the editor.
                         let body = doc_markdown(&session);
+                        built_body.replace(body.clone());
                         shown_body.set(body.clone());
                         store.toggle_reading_checklist(document_id, &body);
                     })
@@ -607,12 +648,9 @@ impl NodeView for ReadingTaskItem {
                     })
                     .indicator_style(|s| s.size(px(12.0)).items_center().justify_center())
                     .indicator(when(checked, || {
-                        text("✓")
-                            .accessibility_elements_hidden(true)
-                            .text_size(tokens::text_px(10.0))
-                            .text_color(tokens::positive_foreground)
+                        icon(Icon::Check, px(10.0)).text_color(tokens::positive_foreground)
                     }))
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent())),
+                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink)),
             )
             .child(cx.take_content().expect("a task item's content"))
             .into_element()

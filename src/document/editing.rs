@@ -34,13 +34,14 @@ use crate::ui::{
     editor as editor_ui,
 };
 
+use super::find::{DocumentFind, find_bar};
 use super::task_card::TaskCardView;
 use super::templates::TEMPLATES;
 use super::{CARD_NODE, MARKDOWN, MENTION_KEY, SLASH_KEY, build_session, doc_markdown};
 
 /// Mounts one editor onto its workbench-owned draft without acquiring or
 /// releasing edit ownership as a side effect of mounting or unmounting.
-pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
+pub(super) fn editing_view(store: Store, key: EditorKey, find: DocumentFind) -> impl IntoElement {
     let tab_id = key.tab_id;
     let document_id = key.document_id;
     let (book_id, session) = store
@@ -60,6 +61,31 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
         })
         .expect("the workbench supplied a live editor key");
     let outline_session = session.clone();
+    find.attach_session(&session);
+    {
+        let find_session = session.clone();
+        crate::shell::keymap::on_key_with_action(
+            crate::shell::keymap::DOCUMENT_FIND,
+            KeyOptions {
+                when: When::Always,
+                over_focused: OverFocused::Always,
+                ..Default::default()
+            },
+            move |_| find.open_find(Some(&find_session)),
+        );
+    }
+    {
+        let replace_session = session.clone();
+        crate::shell::keymap::on_key_with_action(
+            crate::shell::keymap::DOCUMENT_REPLACE,
+            KeyOptions {
+                when: When::Always,
+                over_focused: OverFocused::Always,
+                ..Default::default()
+            },
+            move |_| find.open_replace(Some(&replace_session)),
+        );
+    }
     effect(move || {
         if let Some(request) = store.outline_request.get()
             && request.tab_id == tab_id
@@ -253,6 +279,7 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
                         .child(
                             view()
                                 .test_id("document-paper")
+                                .relative()
                                 .w_full()
                                 .max_w(px(860.0))
                                 .style_when(
@@ -291,7 +318,7 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
                                     editor_ui::paper_body()
                                         .key(format!("editing-{document_id}"))
                                         .editor(session.clone())
-                                        .auto_focus(true)
+                                        .auto_focus(!find.open.get_untracked())
                                         .flex_1()
                                         .min_h(px(0.0))
                                         .style_when(blank, |s| s.flex_none().min_h(px(72.0)))
@@ -319,7 +346,11 @@ pub(super) fn editing_view(store: Store, key: EditorKey) -> impl IntoElement {
                                             store.set_composing(key, false, *active)
                                         }),
                                 )
-                                .child(blank_templates(session.clone(), blank)),
+                                .child(blank_templates(session.clone(), blank))
+                                .child(find_bar(find, true, {
+                                    let session = session.clone();
+                                    move || Some(session.clone())
+                                })),
                         ),
                 )
                 .child(super::history::history_panel(
@@ -343,13 +374,13 @@ fn blank_templates(session: EditorSession, blank: Memo<bool>) -> impl IntoElemen
             .border_color(tokens::border_subtle)
             .child(
                 text("从模板开始")
-                    .text_size(tokens::text_px(13.0))
+                    .text_size(px(13.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(tokens::fg_primary),
             )
             .child(
                 text("选择一个模板，直接插入常用章节。")
-                    .text_size(tokens::text_px(12.0))
+                    .text_size(px(12.0))
                     .text_color(tokens::fg_muted),
             )
             .child(
@@ -402,7 +433,7 @@ fn editing_header(
         .px_4()
         .py_2()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view()
                 .flex_1()
@@ -414,7 +445,7 @@ fn editing_header(
                 .child(icon(|| Icon::Book, px(16.0)))
                 .child(
                     text(move || book_name.get())
-                        .text_size(tokens::text_px(13.0))
+                        .text_size(px(13.0))
                         .number_of_lines(1)
                         .flex_1(),
                 ),
@@ -456,7 +487,8 @@ fn save_indicator(
         .gap_2()
         .child(
             text(label)
-                .text_size(tokens::text_px(12.0))
+                .role(AccessibilityRole::Status)
+                .text_size(px(12.0))
                 .text_color(move || {
                     if matches!(save_state.get(), SaveState::Failed | SaveState::Conflict(_)) {
                         tokens::danger()
@@ -712,7 +744,7 @@ fn toolbar(
                 .label("段落样式")
                 .child(
                     text(current_heading)
-                        .text_size(tokens::text_px(13.0))
+                        .text_size(px(13.0))
                         .number_of_lines(1),
                 )
                 .child(icon(|| Icon::Down, px(13.0))),
@@ -811,14 +843,14 @@ fn promote_panel(
                 .gap_1()
                 .flex_wrap()
                 .rounded(tokens::radius_card())
-                .bg(tokens::panel_subtle())
+                .bg(tokens::panel_subtle)
                 .border_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .p_2()
                 .child(
                     text("新任务存入")
-                        .text_size(tokens::text_px(12.0))
-                        .text_color(tokens::fg_muted()),
+                        .text_size(px(12.0))
+                        .text_color(tokens::fg_muted),
                 )
                 .child(app_button(ButtonKind::Positive, "收件箱", move || {
                     promote_open.set(false);
@@ -997,9 +1029,9 @@ fn task_card_picker(
                 .flex_col()
                 .gap_1()
                 .rounded(tokens::radius_card())
-                .bg(tokens::panel_subtle())
+                .bg(tokens::panel_subtle)
                 .border_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .p_2()
                 .child(
                     nsh_base::input()
@@ -1008,11 +1040,13 @@ fn task_card_picker(
                         .on_change(move |text: &str| filter.set(text.to_owned()))
                         .placeholder("搜索任务，点选插入关联任务卡片")
                         .placeholder_color(move || color(nsh_base::theme().muted_foreground))
-                        .h(px(30.0))
+                        .min_h(px(30.0))
+                        .py_0p5()
                         .px_2()
-                        .text_size(tokens::text_px(13.0))
+                        .text_size(px(13.0))
+                        .caret_color(|| color(tokens::accent_ink()))
                         .rounded(tokens::radius_row())
-                        .bg(tokens::control_bg())
+                        .bg(tokens::control_bg)
                         .label("搜索任务"),
                 )
                 .child({
@@ -1221,9 +1255,9 @@ fn mention_panel(
                 .gap_1()
                 .flex_wrap()
                 .rounded(tokens::radius_card())
-                .bg(tokens::panel_subtle())
+                .bg(tokens::panel_subtle)
                 .border_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .p_2()
                 .child({
                     let pick = session.clone();

@@ -6,6 +6,7 @@
 
 mod editing;
 mod export;
+mod find;
 mod history;
 mod insert;
 pub(crate) mod kanon;
@@ -20,6 +21,7 @@ use nsh_base::rich_editor::{
     extensions::{
         extension::{Extension, ExtensionManager},
         kit::{starter_kit_extensions, table_kit},
+        search::{SearchOptions, search},
         suggestion::{SuggestionOptions, mention_node, suggestion},
     },
     formats::{DocFormat, MarkdownFormat, PlainTextFormat},
@@ -34,6 +36,9 @@ use crate::shell::Store;
 pub(crate) const SLASH_KEY: &str = "slash";
 /// The `@` inline-mention suggestion's plugin key.
 pub(crate) const MENTION_KEY: &str = "mention";
+/// Semantic token highlight classes for in-Document find/replace matches.
+pub(crate) const SEARCH_MATCH_CLASS: &str = "bg-(--warning-soft) rounded-sm";
+pub(crate) const SEARCH_ACTIVE_MATCH_CLASS: &str = "bg-(--accent-soft) text-(--accent-ink) rounded-sm";
 pub(crate) use kanon::CARD_NODE;
 
 static MARKDOWN: LazyLock<MarkdownFormat> = LazyLock::new(MarkdownFormat::default);
@@ -47,6 +52,7 @@ fn wide_paper(store: Store) -> bool {
 
 /// One Document tab: reading chrome or editing chrome, by lock ownership.
 pub fn document_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement {
+    let find = find::DocumentFind::new();
     let editor = computed(move || {
         store
             .editor_for(document_id)
@@ -56,9 +62,9 @@ pub fn document_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoEl
         let key = editor.get();
         untracked(move || {
             if let Some(key) = key {
-                editing::editing_view(store, key).into_element()
+                editing::editing_view(store, key, find).into_element()
             } else {
-                reading::reading_view(store, tab_id, document_id).into_element()
+                reading::reading_view(store, tab_id, document_id, find).into_element()
             }
         })
     })
@@ -115,6 +121,12 @@ fn build_extensions() -> ExtensionManager {
                 mention.trigger.allowed_prefixes = None;
                 vec![suggestion(mention)]
             }),
+        Extension::new("kanonSearch").add_plugins(|_| {
+            let mut options = SearchOptions::default();
+            options.match_class = Some(SEARCH_MATCH_CLASS.into());
+            options.active_match_class = Some(SEARCH_ACTIVE_MATCH_CLASS.into());
+            vec![search(options)]
+        }),
     ];
     ExtensionManager::with_core(extensions).expect("the kanon editor extensions build")
 }
@@ -281,5 +293,102 @@ mod tests {
         assert_eq!(quote.child(0).ty().name(), "paragraph");
         let reopened = build_session(&doc_markdown(&session), NodeViews::new());
         assert_eq!(reopened.state().doc().child(1).text_content(), "后续标题");
+    }
+
+    #[test]
+    fn search_plugin_highlights_with_semantic_tokens_and_replace_all_undoes_in_one_step() {
+        use nsh_base::rich_editor::{
+            commands::command,
+            extensions::{
+                history::undo,
+                search::{
+                    SearchQuery, find_next, find_prev, get_match_highlights, get_search_state,
+                    replace_all, set_search_state_command,
+                },
+            },
+            state::DecorationKind,
+        };
+
+        let body = "Alpha one\n\n- [x] alpha checklist\n\n@task(9)\n\nalphaPin two alpha";
+        let session = build_session(body, NodeViews::new());
+
+        assert!(
+            get_search_state(&session.state()).is_some(),
+            "search plugin is registered on document sessions"
+        );
+
+        // Case-insensitive whole-word search matches 3 occurrences (skipping "alphaPin").
+        let query = SearchQuery::new("alpha")
+            .case_sensitive(false)
+            .whole_word(true)
+            .literal(true)
+            .replace("beta");
+        assert!(session.run(&set_search_state_command(query.clone(), None)));
+        let highlights = get_match_highlights(&session.state());
+        assert_eq!(highlights.len(), 3, "whole-word matches skip alphaPin");
+
+        // Navigate forward & backward; verify active vs passive semantic token classes.
+        assert!(session.run(&find_next()));
+        let state = session.state();
+        let active_sel = (state.selection().from(), state.selection().to());
+        assert_eq!(active_sel, (highlights[0].from, highlights[0].to));
+
+        let decos = get_search_state(&state).expect("search state").deco.clone();
+        let classes: Vec<String> = decos
+            .find(None, None)
+            .into_iter()
+            .filter_map(|deco| match &deco.kind {
+                DecorationKind::Inline { attrs, .. } => {
+                    attrs.get("class").and_then(|v| v.as_str()).map(str::to_owned)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(classes.len(), 3);
+        assert!(
+            classes
+                .iter()
+                .any(|c| c.contains("bg-(--accent-soft)") && c.contains("text-(--accent-ink)")),
+            "active match uses accent-soft + accent-ink semantic tokens: {classes:?}"
+        );
+        assert_eq!(
+            classes
+                .iter()
+                .filter(|c| c.contains("bg-(--warning-soft)"))
+                .count(),
+            2,
+            "passive matches use warning-soft semantic token: {classes:?}"
+        );
+
+        assert!(session.run(&find_next()));
+        assert_eq!(
+            (session.state().selection().from(), session.state().selection().to()),
+            (highlights[1].from, highlights[1].to)
+        );
+        assert!(session.run(&find_prev()));
+        assert_eq!(
+            (session.state().selection().from(), session.state().selection().to()),
+            (highlights[0].from, highlights[0].to)
+        );
+
+        // Case-sensitive narrows `"alpha"` from 3 matches to the 2 lowercase ones (skipping `"Alpha"`).
+        assert!(session.run(&set_search_state_command(
+            query.clone().case_sensitive(true),
+            None
+        )));
+        assert_eq!(get_match_highlights(&session.state()).len(), 2);
+
+        // Restore case-insensitive, replace_all in one step, verify Checklist Item & Linked Task Card intact.
+        assert!(session.run(&set_search_state_command(query, None)));
+        assert!(session.run(&replace_all()));
+        let after_replace = doc_markdown(&session);
+        assert_eq!(
+            after_replace,
+            "beta one\n\n- [x] beta checklist\n\n@task(9)\n\nalphaPin two beta"
+        );
+
+        // A single undo reverts all 3 replaced occurrences.
+        assert!(session.run(&command(undo)));
+        assert_eq!(doc_markdown(&session), body);
     }
 }

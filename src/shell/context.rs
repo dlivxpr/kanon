@@ -9,19 +9,22 @@
 //! `task_detail` module — and `context_panel()` as the
 //! selection-driven fallback until the shell wires its mode switch.
 
-use nsh_base::{button, menu, menu_item, theme};
+use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use crate::domain::{Priority, outline};
 use crate::ui::chrome::{Icon, icon};
-use crate::ui::controls::{ButtonKind, app_button, panel, section_heading, submit_field};
+use crate::ui::controls::{
+    ButtonKind, SegmentedKind, SegmentedOption, app_button, app_menu, app_menu_item_row, panel,
+    popup_surface, section_heading, segmented_control, submit_field,
+};
 use crate::ui::theme as tokens;
 
 use super::quick_notes::{quick_capture_box, recent_notes};
 use super::store::{Store, use_store};
 use super::tabs::Route;
 use super::task_detail;
-use super::topbar::mini_task_row;
+use super::topbar::mini_task_row_reactive;
 
 /// The Task Overview's capture filter (docs/kanon.html `.inbox-filter`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -164,7 +167,7 @@ pub(super) fn mode_heading(title: &'static str) -> impl IntoElement {
             text(title)
                 .text_size(px(21.0))
                 .font_weight(FontWeight::BOLD)
-                .text_color(tokens::fg_primary()),
+                .text_color(tokens::fg_primary),
         )
 }
 
@@ -192,12 +195,12 @@ pub(super) fn overview_heading(
                     text("任务速览")
                         .text_size(px(21.0))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 )
                 .child(
                     text("Inbox")
                         .text_size(px(15.0))
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 ),
         )
         // docs/kanon.html shows `.inbox-filter` only for 速记待办.
@@ -209,19 +212,13 @@ pub(super) fn overview_heading(
 
 /// The capture filter dropdown (docs/kanon.html `.inbox-filter`).
 fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
-    menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(theme().popover)
-                .shadow_md()
-                .min_w(px(150.0))
-        })
+    app_menu()
+        .popup_style(|s| popup_surface(s).min_w(px(150.0)))
         .trigger(
             nsh_base::button()
                 .accessibility_label("筛选收件箱任务")
-                .h(px(26.0))
+                .min_h(px(26.0))
+                .py_0p5()
                 .flex_row()
                 .flex_shrink(0.0)
                 .px_2()
@@ -230,10 +227,10 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
                 .rounded_full()
                 .bg(tokens::control_bg)
                 .text_color(tokens::fg_body)
-                .hover(|s| s.bg(tokens::control_hover()))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                .hover(|s| s.bg(tokens::control_hover))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                 .child(text(move || filter.get().label()).text_size(px(12.0)))
-                .child(text("▾").text_size(px(10.0)).text_color(tokens::fg_muted())),
+                .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
         )
         .child(each(
             move || Vec::from(OverviewFilter::all()),
@@ -241,13 +238,9 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
             move |option, _index| {
                 let value = option.with(|option| *option);
                 let selected = move || filter.get() == value;
-                menu_item()
+                app_menu_item_row()
                     .on_select(move || filter.set(value))
                     .accessibility_label(move || Some(format!("筛选 {}", value.label()).into()))
-                    .px_3()
-                    .py_2()
-                    .rounded(tokens::radius_row())
-                    .hover(|s| s.bg(tokens::control_hover()))
                     .child(
                         view()
                             .flex_row()
@@ -266,7 +259,7 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
                                     .flex_1(),
                             )
                             .child(when(selected, || {
-                                text("✓").text_size(px(12.0)).text_color(tokens::accent())
+                                icon(Icon::Check, px(12.0)).text_color(tokens::accent)
                             })),
                     )
                     .into_element()
@@ -296,7 +289,7 @@ pub(super) fn outline_panel(store: Store, tab_id: u64, document_id: i64) -> impl
                 move || {
                     text("添加标题后会显示大纲。")
                         .text_size(px(11.0))
-                        .text_color(tokens::fg_muted())
+                        .text_color(tokens::fg_muted)
                 },
             ))
             .child(each(
@@ -315,8 +308,8 @@ pub(super) fn outline_panel(store: Store, tab_id: u64, document_id: i64) -> impl
                         .py_1()
                         .rounded(tokens::radius_row())
                         .bg(move || nsh_base::theme().background.opacity(0.0))
-                        .hover(|s| s.bg(tokens::control_bg()))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                        .hover(|s| s.bg(tokens::control_bg))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                         .child(
                             view()
                                 .flex_row()
@@ -326,7 +319,7 @@ pub(super) fn outline_panel(store: Store, tab_id: u64, document_id: i64) -> impl
                                 .child(
                                     text(text_label)
                                         .text_size(px(12.0))
-                                        .text_color(tokens::fg_body()),
+                                        .text_color(tokens::fg_body),
                                 ),
                         )
                 },
@@ -339,7 +332,7 @@ pub(super) fn outline_panel(store: Store, tab_id: u64, document_id: i64) -> impl
 /// backlinks of Documents mentioning it — degrading while a source
 /// Document sits in Trash and recovering on restore.
 pub(super) fn links_panel(store: Store, document_id: i64) -> impl IntoElement {
-    scroll().flex_1().child(
+    scroll().test_id("context-links-scroll").flex_1().child(
         view()
             .flex_col()
             .p_2()
@@ -352,7 +345,7 @@ pub(super) fn links_panel(store: Store, document_id: i64) -> impl IntoElement {
 /// The combined Document context the fallback panel renders until the
 /// shell's mode switch lands: outline, Linked Task Cards, backlinks.
 fn document_context(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement {
-    scroll().flex_1().child(
+    scroll().test_id("context-links-scroll").flex_1().child(
         view()
             .flex_col()
             .p_2()
@@ -365,158 +358,165 @@ fn document_context(store: Store, tab_id: u64, document_id: i64) -> impl IntoEle
 
 /// 本文档关联的任务卡片: one live row per indexed Linked Task Card.
 fn linked_tasks_section(store: Store, document_id: i64) -> impl IntoElement {
-    let cards = move || {
+    let cards = computed(move || {
         store.bump.get();
         store
             .document_references(document_id)
             .into_iter()
             .filter(|reference| reference.ref_type == "task_card")
             .collect::<Vec<_>>()
-    };
+    });
     view()
         .flex_col()
         .gap_1()
         .child(section_heading("关联任务"))
-        .child(when(
-            move || cards().is_empty(),
-            move || {
+        .child(
+            list(
+                move || cards.with(Vec::len),
+                move |at| {
+                    let reference = computed(move || cards.with(|c| c.get(at.index()).cloned()));
+                    let task_id = move || reference.with(|r| r.as_ref().and_then(|r| r.target_id));
+                    let snapshot = move || {
+                        reference.with(|r| {
+                            r.as_ref()
+                                .map_or_else(String::new, |r| r.target_label.clone())
+                        })
+                    };
+                    let live = computed(move || task_id().and_then(|id| store.task(id)));
+                    let title = move || {
+                        live.with(|a| a.as_ref().map(|a| a.task.title.clone()))
+                            .unwrap_or_else(snapshot)
+                    };
+                    let trashed =
+                        move || live.with(|a| a.as_ref().is_none_or(|a| a.task.trashed_at.is_some()));
+                    let done = move || {
+                        live.with(|a| {
+                            a.as_ref()
+                                .is_some_and(|a| a.task.status == crate::domain::TaskStatus::Done)
+                        })
+                    };
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .rounded(tokens::radius_row())
+                        .child(when(
+                            move || !trashed(),
+                            move || task_circle_row_reactive(store, task_id, done, title),
+                        ))
+                        .child(when(trashed, move || {
+                            text(move || format!("任务已移除 · {}", title()))
+                                .text_size(px(12.0))
+                                .text_color(tokens::fg_muted)
+                                .flex_1()
+                                .number_of_lines(1)
+                        }))
+                },
+            )
+            .viewport(ListViewport::Parent)
+            .test_id("context-linked-tasks-list")
+            .key_at(move |index| cards.with(|c| c.get(index).map_or(0, |r| r.id)))
+            .estimated_item_size(px(34.0))
+            .row_gap(px(2.0))
+            .empty(
                 text("正文中的关联任务卡片会出现在这里")
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
-            },
-        ))
-        .child(dynamic(move || {
-            view().flex_col().gap(px(2.0)).children(
-                cards()
-                    .into_iter()
-                    .map(|reference| {
-                        let task_id = reference.target_id.unwrap_or(0);
-                        let snapshot = reference.target_label.clone();
-                        let live = move || {
-                            store.bump.get();
-                            store.task(task_id)
-                        };
-                        let title = move || {
-                            live()
-                                .map(|a| a.task.title.clone())
-                                .unwrap_or(snapshot.clone())
-                        };
-                        let trashed = move || live().is_none_or(|a| a.task.trashed_at.is_some());
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .px_2()
-                            .py_1()
-                            .rounded(tokens::radius_row())
-                            .child(when(move || !trashed(), {
-                                let title = title.clone();
-                                move || task_circle_row(store, task_id, title()).into_element()
-                            }))
-                            .child(when(trashed, {
-                                let title = title.clone();
-                                move || {
-                                    text(format!("任务已移除 · {}", title()))
-                                        .text_size(px(12.0))
-                                        .text_color(tokens::fg_muted())
-                                        .flex_1()
-                                        .number_of_lines(1)
-                                        .into_element()
-                                }
-                            }))
-                            .into_element()
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        }))
+                    .text_color(tokens::fg_muted),
+            ),
+        )
 }
 
 /// 引用本文档的反向链接: every Document referencing this one. A source
 /// in Trash renders inactive (degraded) and recovers on restore.
 fn backlinks_section(store: Store, document_id: i64) -> impl IntoElement {
-    let links = move || store.document_backlinks(document_id);
+    let links = computed(move || store.document_backlinks(document_id));
     view()
         .flex_col()
         .gap_1()
         .child(section_heading("反向链接"))
-        .child(when(
-            move || links().is_empty(),
-            move || {
+        .child(
+            list(
+                move || links.with(Vec::len),
+                move |at| {
+                    let link = computed(move || links.with(|l| l.get(at.index()).cloned()));
+                    let source_id =
+                        move || link.with(|l| l.as_ref().map(|b| b.source_document_id));
+                    let title = move || {
+                        link.with(|l| {
+                            l.as_ref()
+                                .map_or_else(String::new, |b| b.source_title.clone())
+                        })
+                    };
+                    let trashed =
+                        move || link.with(|l| l.as_ref().is_some_and(|b| b.source_trashed));
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .rounded(tokens::radius_row())
+                        .child(when(
+                            move || !trashed(),
+                            move || {
+                                nsh_base::button()
+                                    .on_press(move || {
+                                        if let Some(id) = source_id() {
+                                            store.open_document(id);
+                                        }
+                                    })
+                                    .accessibility_label(move || {
+                                        Some(nsh_core::element::SharedString::from(format!(
+                                            "打开文档 {}",
+                                            title()
+                                        )))
+                                    })
+                                    .items_center()
+                                    .px_1()
+                                    .py(px(1.0))
+                                    .rounded(tokens::radius_row())
+                                    .bg(move || nsh_base::theme().background.opacity(0.0))
+                                    .hover(|s| s.bg(tokens::control_bg))
+                                    .child(
+                                        text(title)
+                                            .text_size(px(12.0))
+                                            .text_color(tokens::fg_body)
+                                            .number_of_lines(1),
+                                    )
+                            },
+                        ))
+                        .child(when(trashed, move || {
+                            text(move || format!("{}（源文档已删除）", title()))
+                                .text_size(px(12.0))
+                                .text_color(tokens::fg_muted)
+                                .number_of_lines(1)
+                        }))
+                },
+            )
+            .viewport(ListViewport::Parent)
+            .test_id("context-backlinks-list")
+            .key_at(move |index| links.with(|l| l.get(index).map_or(0, |b| b.reference.id)))
+            .estimated_item_size(px(32.0))
+            .row_gap(px(2.0))
+            .empty(
                 text("其它文档用 @ 提及本文档后会出现在这里")
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
-            },
-        ))
-        .child(dynamic(move || {
-            view().flex_col().gap(px(2.0)).children(
-                links()
-                    .into_iter()
-                    .map(|backlink| {
-                        let source = backlink.source_document_id;
-                        let title = backlink.source_title.clone();
-                        let trashed = backlink.source_trashed;
-                        let jump = store;
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .px_2()
-                            .py_1()
-                            .rounded(tokens::radius_row())
-                            .child(when(move || !trashed, {
-                                let title = title.clone();
-                                move || {
-                                    nsh_base::button()
-                                        .on_press(move || jump.open_document(source))
-                                        .accessibility_label(Some(
-                                            nsh_core::element::SharedString::from(format!(
-                                                "打开文档 {title}"
-                                            )),
-                                        ))
-                                        .items_center()
-                                        .px_1()
-                                        .py(px(1.0))
-                                        .rounded(tokens::radius_row())
-                                        .bg(move || nsh_base::theme().background.opacity(0.0))
-                                        .hover(|s| s.bg(tokens::control_bg()))
-                                        .child(
-                                            text(title.clone())
-                                                .text_size(px(12.0))
-                                                .text_color(tokens::fg_body())
-                                                .number_of_lines(1),
-                                        )
-                                        .into_element()
-                                }
-                            }))
-                            .child(when(move || trashed, {
-                                let title = title.clone();
-                                move || {
-                                    text(format!("{title}（源文档已删除）"))
-                                        .text_size(px(12.0))
-                                        .text_color(tokens::fg_muted())
-                                        .number_of_lines(1)
-                                        .into_element()
-                                }
-                            }))
-                            .into_element()
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        }))
+                    .text_color(tokens::fg_muted),
+            ),
+        )
 }
 
 /// One live Linked Task Card row of the 关联任务 section: the quick
 /// circle plus the title button. The labels say 关联任务 so they never
 /// collide with the in-document card's or the task lists' circles.
-fn task_circle_row(store: Store, task_id: i64, title: String) -> impl IntoElement {
-    let done = move || {
-        store.bump.get();
-        store
-            .task(task_id)
-            .is_some_and(|a| a.task.status == crate::domain::TaskStatus::Done)
-    };
-    let label = title.clone();
-    let open = store;
+fn task_circle_row_reactive(
+    store: Store,
+    task_id: impl Fn() -> Option<i64> + Copy + 'static,
+    done: impl Fn() -> bool + Copy + 'static,
+    title: impl Fn() -> String + Copy + 'static,
+) -> impl IntoElement {
     view()
         .flex_row()
         .items_center()
@@ -525,18 +525,28 @@ fn task_circle_row(store: Store, task_id: i64, title: String) -> impl IntoElemen
         .min_w(px(0.0))
         .child(crate::ui::controls::task_circle(
             done,
-            format!("完成关联任务 {label}"),
-            move || store.toggle_circle(task_id),
+            move || Some(SharedString::from(format!("完成关联任务 {}", title()))),
+            move || {
+                if let Some(id) = task_id() {
+                    store.toggle_circle(id);
+                }
+            },
         ))
         .child(
             nsh_base::button()
-                .on_press(move || open.open_task(task_id))
-                .accessibility_label(Some(format!("打开关联任务 {label}").into()))
+                .on_press(move || {
+                    if let Some(id) = task_id() {
+                        store.open_task(id);
+                    }
+                })
+                .accessibility_label(move || {
+                    Some(SharedString::from(format!("打开关联任务 {}", title())))
+                })
                 .items_center()
                 .child(
-                    text(label.clone())
+                    text(title)
                         .text_size(px(13.0))
-                        .text_color(tokens::fg_body())
+                        .text_color(tokens::fg_body)
                         .number_of_lines(1),
                 ),
         )
@@ -579,7 +589,7 @@ pub(super) fn overview(
                                         text("最近小记")
                                             .text_size(px(13.0))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(tokens::fg_body()),
+                                            .text_color(tokens::fg_body),
                                     )
                                     .child(
                                         nsh_base::button()
@@ -592,13 +602,13 @@ pub(super) fn overview(
                                             .py(px(1.0))
                                             .rounded(tokens::radius_row())
                                             .bg(move || theme().background.opacity(0.0))
-                                            .text_color(tokens::fg_muted())
+                                            .text_color(tokens::fg_muted)
                                             .hover(|s| {
-                                                s.bg(tokens::control_bg())
-                                                    .text_color(tokens::fg_primary())
+                                                s.bg(tokens::control_bg)
+                                                    .text_color(tokens::fg_primary)
                                             })
                                             .focus_visible(|s| {
-                                                s.outline(px(2.0)).outline_color(tokens::accent())
+                                                s.outline(px(2.0)).outline_color(tokens::accent_ink)
                                             })
                                             .child(text("查看全部").text_size(px(12.0))),
                                     ),
@@ -610,37 +620,97 @@ pub(super) fn overview(
                 .child(when(
                     move || capture.get() == CaptureMode::Task,
                     move || {
+                        let rows = computed(move || {
+                            let current = filter.get();
+                            groups.with(|groups| match current {
+                                OverviewFilter::Done => {
+                                    let done = filter_priority(&groups.done, OverviewFilter::Done);
+                                    flatten_overview(&[("已完成", done.as_slice())])
+                                }
+                                option => {
+                                    let overdue = filter_priority(&groups.overdue, option);
+                                    let today = filter_priority(&groups.today, option);
+                                    let inbox = filter_priority(&groups.inbox, option);
+                                    flatten_overview(&[
+                                        ("逾期", overdue.as_slice()),
+                                        ("今天", today.as_slice()),
+                                        ("收件箱", inbox.as_slice()),
+                                    ])
+                                }
+                            })
+                        });
                         view()
                             .flex_col()
                             .gap_4()
                             .child(capture_box(store, draft))
-                            .child(dynamic(move || match filter.get() {
-                                OverviewFilter::Done => {
-                                    overview_group(store, "已完成", move || groups.get().done)
-                                        .into_element()
-                                }
-                                option => view()
-                                    .flex_col()
-                                    .gap_4()
-                                    .child(overview_group(store, "逾期", move || {
-                                        filter_priority(groups.get().overdue, option)
-                                    }))
-                                    .child(overview_group(store, "今天", move || {
-                                        filter_priority(groups.get().today, option)
-                                    }))
-                                    .child(overview_group(store, "收件箱", move || {
-                                        filter_priority(groups.get().inbox, option)
-                                    }))
-                                    .into_element(),
-                            }))
-                            .child(when(
-                                move || overview_empty(groups, filter),
-                                || {
+                            .child(
+                                list(
+                                    move || rows.with(Vec::len),
+                                    move |at| {
+                                        let row = computed(move || {
+                                            rows.with(|r| r.get(at.index()).cloned())
+                                        });
+                                        let is_header = move || {
+                                            row.with(|r| matches!(r, Some(OverviewRow::Header { .. })))
+                                        };
+                                        let header_title = move || {
+                                            row.with(|r| match r {
+                                                Some(OverviewRow::Header { title, .. }) => *title,
+                                                _ => "",
+                                            })
+                                        };
+                                        let header_count = move || {
+                                            row.with(|r| match r {
+                                                Some(OverviewRow::Header { count, .. }) => *count,
+                                                _ => 0,
+                                            })
+                                        };
+                                        let task_id = move || {
+                                            row.with(|r| match r {
+                                                Some(OverviewRow::Task(id)) => Some(*id),
+                                                _ => None,
+                                            })
+                                        };
+                                        view()
+                                            .flex_col()
+                                            .child(when(is_header, move || {
+                                                view()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .pt_2()
+                                                    .child(
+                                                        text(header_title)
+                                                            .text_size(px(13.0))
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .text_color(tokens::fg_body),
+                                                    )
+                                                    .child(
+                                                        text(move || format!("{}", header_count()))
+                                                            .text_size(px(11.0))
+                                                            .tabular_nums()
+                                                            .text_color(tokens::fg_muted),
+                                                    )
+                                            }))
+                                            .child(when(
+                                                move || task_id().is_some(),
+                                                move || mini_task_row_reactive(store, task_id),
+                                            ))
+                                    },
+                                )
+                                .viewport(ListViewport::Parent)
+                                .test_id("context-overview-list")
+                                .key_at(move |index| {
+                                    rows.with(|r| r.get(index).map(OverviewRow::key))
+                                })
+                                .estimated_item_size(px(36.0))
+                                .row_gap(px(2.0))
+                                .empty(
                                     text("暂无符合条件的任务。")
                                         .text_size(px(13.0))
-                                        .text_color(tokens::fg_muted())
-                                },
-                            ))
+                                        .text_color(tokens::fg_muted),
+                                ),
+                            )
                             .into_element()
                     },
                 )),
@@ -651,66 +721,17 @@ pub(super) fn overview(
 /// The 速记待办 / 速记小记 switch above the capture box
 /// (docs/kanon.html `.capture-switch`): a two-option segmented track.
 fn capture_switch(capture: Signal<CaptureMode>) -> impl IntoElement {
-    view()
-        .flex_row()
-        .gap(px(3.0))
-        .p(px(3.0))
-        .rounded(tokens::radius_row())
-        .bg(tokens::control_bg)
-        .child(capture_option(
-            Icon::Tasks,
-            "速记待办",
-            CaptureMode::Task,
-            capture,
-        ))
-        .child(capture_option(
-            Icon::Note,
-            "速记小记",
-            CaptureMode::Note,
-            capture,
-        ))
-}
-
-/// One option of the capture switch: icon + label, the selected mode
-/// standing on the raised surface.
-fn capture_option(
-    glyph: Icon,
-    label: &'static str,
-    value: CaptureMode,
-    capture: Signal<CaptureMode>,
-) -> impl IntoElement {
-    let selected = move || capture.get() == value;
-    button()
-        .on_press(move |_: &()| capture.set(value))
-        .accessibility_label(Some(label.into()))
-        .selected(selected)
-        .h(px(29.0))
-        .flex_1()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap_1()
-        .rounded(move || theme().radius)
-        .bg(move || {
-            if selected() {
-                theme().card
-            } else {
-                theme().background.opacity(0.0)
-            }
-        })
-        .text_color(move || {
-            if selected() {
-                tokens::fg_primary()
-            } else {
-                tokens::fg_muted()
-            }
-        })
-        .hover(|s| s.bg(tokens::control_hover()))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
-        .transition_colors()
-        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .child(icon(move || glyph, px(14.0)))
-        .child(text(label).text_size(px(12.0)))
+    segmented_control(
+        "速记模式",
+        SegmentedKind::Track,
+        true,
+        vec![
+            SegmentedOption::new(CaptureMode::Task, "速记待办").icon(Icon::Tasks),
+            SegmentedOption::new(CaptureMode::Note, "速记小记").icon(Icon::Note),
+        ],
+        move || capture.get(),
+        move |value| capture.set(value),
+    )
 }
 
 /// The capture box (docs/kanon.html `.capture-box`): the quick entry
@@ -730,7 +751,7 @@ fn capture_box(store: Store, capture: Signal<String>) -> impl IntoElement {
         .rounded(tokens::radius_card())
         .bg(move || theme().card)
         .border_1()
-        .border_color(tokens::border_default())
+        .border_color(tokens::border_default)
         .child(submit_field(
             "速记待办，回车保存",
             &field_ref,
@@ -745,11 +766,11 @@ fn capture_box(store: Store, capture: Signal<String>) -> impl IntoElement {
                 .justify_between()
                 .pt_2()
                 .border_t_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .child(
                     text("未排期 · 无项目")
                         .text_size(px(11.0))
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 )
                 .child(app_button(ButtonKind::Primary, "添加任务", move || {
                     field_ref.commit_composition();
@@ -761,64 +782,50 @@ fn capture_box(store: Store, capture: Signal<String>) -> impl IntoElement {
 /// Applies the 高优先级 filter to one group's items; 全部任务 passes
 /// through and 已完成 never reaches the grouped sections.
 fn filter_priority(
-    items: Vec<crate::domain::TaskAggregate>,
+    items: &[crate::domain::TaskAggregate],
     filter: OverviewFilter,
-) -> Vec<crate::domain::TaskAggregate> {
+) -> Vec<&crate::domain::TaskAggregate> {
     match filter {
         OverviewFilter::High => items
-            .into_iter()
+            .iter()
             .filter(|aggregate| aggregate.task.priority == Priority::High)
             .collect(),
-        _ => items,
+        _ => items.iter().collect(),
     }
 }
 
-/// Whether every group is empty under the current filter
-/// (docs/kanon.html `.ctx-list` empty state).
-fn overview_empty(groups: Memo<crate::domain::TaskGroups>, filter: Signal<OverviewFilter>) -> bool {
-    let groups = groups.get();
-    match filter.get() {
-        OverviewFilter::Done => groups.done.is_empty(),
-        option => {
-            filter_priority(groups.overdue.clone(), option).is_empty()
-                && filter_priority(groups.today.clone(), option).is_empty()
-                && filter_priority(groups.inbox.clone(), option).is_empty()
+#[derive(Clone, PartialEq, Eq)]
+enum OverviewRow {
+    Header { title: &'static str, count: usize },
+    Task(i64),
+}
+
+#[derive(Hash, PartialEq, Eq)]
+enum OverviewRowKey {
+    Header(&'static str),
+    Task(i64),
+}
+
+impl OverviewRow {
+    fn key(&self) -> OverviewRowKey {
+        match self {
+            Self::Header { title, .. } => OverviewRowKey::Header(title),
+            Self::Task(id) => OverviewRowKey::Task(*id),
         }
     }
 }
 
-fn overview_group(
-    store: Store,
-    title: &'static str,
-    items: impl Fn() -> Vec<crate::domain::TaskAggregate> + Copy + 'static,
-) -> impl IntoElement {
-    view()
-        .flex_col()
-        .gap_1()
-        .child(when(
-            move || !items().is_empty(),
-            move || {
-                view()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        text(title)
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(tokens::fg_body()),
-                    )
-                    .child(
-                        text(move || format!("{}", items().len()))
-                            .text_size(px(11.0))
-                            .tabular_nums()
-                            .text_color(tokens::fg_muted()),
-                    )
-            },
-        ))
-        .child(view().flex_col().gap(px(2.0)).child(each(
-            items,
-            |row: &crate::domain::TaskAggregate| row.task.id,
-            move |row, _| mini_task_row(store, row),
-        )))
+fn flatten_overview(sections: &[(&'static str, &[&crate::domain::TaskAggregate])]) -> Vec<OverviewRow> {
+    let mut flat = Vec::new();
+    for (title, items) in sections {
+        if items.is_empty() {
+            continue;
+        }
+        flat.push(OverviewRow::Header {
+            title,
+            count: items.len(),
+        });
+        flat.extend(items.iter().map(|agg| OverviewRow::Task(agg.task.id)));
+    }
+    flat
 }

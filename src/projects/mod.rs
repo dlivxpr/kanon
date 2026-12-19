@@ -7,9 +7,12 @@
 //! sub-view and the open Document of the Linked Documents sub-view are
 //! remembered per tab (like the Today view's selected date).
 
-use nsh_base::{menu, menu_item, menu_separator, theme};
+use std::collections::{HashMap, HashSet};
+
+use nsh_base::theme;
+use nsh_core::PointerEvents;
+use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
-use nsh_core::{TouchEvent, TouchPhase};
 
 use crate::domain::{
     LocalDate, Milestone, Priority, ProjectBinding, ProjectPatch, TaskAggregate, TaskStatus,
@@ -17,11 +20,15 @@ use crate::domain::{
 use crate::kb::{self, CatalogFocus, CatalogNav};
 use crate::shell::store::Store;
 use crate::shell::tabs::ProjectSection;
-use crate::shell::task_row::task_row;
+use crate::shell::task_row::{task_row, task_row_reactive};
+use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, DATE_CORRECTION, app_button, app_button_with, empty_state, field_error, input_field,
-    panel_icon_button, section_heading, submit_field,
+    ButtonKind, DATE_CORRECTION, SegmentedKind, SegmentedOption, app_button, app_button_with_icon,
+    app_menu, app_menu_danger_item, app_menu_item, app_menu_item_row, app_menu_separator,
+    drag_preview_capsule, empty_state, field_error, input_field, panel_icon_button, popup_surface,
+    section_heading, segmented_control, submit_field,
 };
+use crate::ui::motion::press_scale;
 use crate::ui::theme as tokens;
 
 /// The inner catalog sidebar's narrow breakpoint (docs/ui-design.md §3.4),
@@ -109,7 +116,7 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
         .pt_4()
         .pb_3()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view()
                 .flex_row()
@@ -138,7 +145,7 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
                             })
                             .text_size(px(22.0))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(tokens::fg_primary()),
+                            .text_color(tokens::fg_primary),
                         )
                         .child(
                             text(move || {
@@ -149,13 +156,19 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
                                     .unwrap_or_else(|| "这个项目还没有简介。".to_owned())
                             })
                             .text_size(px(12.0))
-                            .text_color(tokens::fg_muted())
+                            .text_color(tokens::fg_muted)
                             .number_of_lines(2),
                         ),
                 )
                 .child(
                     panel_icon_button(
-                        move || SharedString::from(if favorite.get() { "★" } else { "☆" }),
+                        move || {
+                            if favorite.get() {
+                                Icon::StarFilled
+                            } else {
+                                Icon::Star
+                            }
+                        },
                         "收藏项目",
                         move || store.set_project_favorite(project_id, !favorite.get_untracked()),
                     )
@@ -181,14 +194,14 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
                         .flex_row()
                         .overflow_hidden()
                         .rounded_full()
-                        .bg(tokens::control_bg())
+                        .bg(tokens::control_bg)
                         .child(when(
                             move || done > 0,
                             move || {
                                 view()
                                     .h_full()
                                     .rounded_full()
-                                    .bg(tokens::positive())
+                                    .bg(tokens::positive)
                                     .flex_grow(done as f32)
                             },
                         ))
@@ -206,7 +219,7 @@ fn project_header(store: Store, project_id: i64) -> impl IntoElement {
                     })
                     .text_size(px(12.0))
                     .tabular_nums()
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
                 )
                 .child(scope_chip(store, project_id)),
         )
@@ -241,67 +254,50 @@ fn scope_chip(store: Store, project_id: i64) -> impl IntoElement {
                                         .catalog_node(node_id)
                                         .map(|node| node.title)
                                         .unwrap_or_default();
-                                    format!("📚 {} / {}", book, node)
+                                    format!("{} / {}", book, node)
                                 }
-                                None => format!("📚 {}", book),
+                                None => book,
                             }
                         }
                         None => String::new(),
                     }
                     .into()
                 };
-                app_button_with(ButtonKind::Ghost, label, move || {
-                    if let Some(target) = target() {
-                        store.open_book(target.book_id);
-                    }
-                })
+                view()
+                    .on_aux_click(move |event: &AuxClickEvent| {
+                        if event.button == AuxClickButton::Middle
+                            && let Some(target) = target()
+                        {
+                            store.open_in_new_tab_route(crate::shell::tabs::Route::Book(
+                                target.book_id,
+                            ));
+                        }
+                    })
+                    .child(app_button_with_icon(
+                        ButtonKind::Ghost,
+                        Icon::Books,
+                        label,
+                        move || {
+                            if let Some(target) = target() {
+                                store.open_book(target.book_id);
+                            }
+                        },
+                    ))
             },
         ))
 }
 
 fn project_menu(store: Store, project_id: i64) -> impl IntoElement {
-    menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(theme().popover)
-                .shadow_md()
-                .w(px(180.0))
-        })
-        .trigger(panel_icon_button("⋯", "项目菜单", || {}))
-        .child(
-            menu_item()
-                .on_select(move || store.open_project_editor(Some(project_id)))
-                .px_3()
-                .py_2()
-                .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover()))
-                .child(
-                    text("编辑与关联")
-                        .text_size(px(13.0))
-                        .text_color(tokens::fg_primary()),
-                ),
-        )
-        .child(
-            menu_separator()
-                .h(px(1.0))
-                .my_1()
-                .bg(tokens::border_subtle()),
-        )
-        .child(
-            menu_item()
-                .on_select(move || store.trash_project(project_id))
-                .px_3()
-                .py_2()
-                .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover()))
-                .child(
-                    text("移入回收站")
-                        .text_size(px(13.0))
-                        .text_color(tokens::danger()),
-                ),
-        )
+    app_menu()
+        .popup_style(|s| popup_surface(s).w(px(180.0)))
+        .trigger(panel_icon_button(Icon::More, "项目菜单", || {}))
+        .child(app_menu_item("编辑与关联", move || {
+            store.open_project_editor(Some(project_id))
+        }))
+        .child(app_menu_separator())
+        .child(app_menu_danger_item("移入回收站", move || {
+            store.trash_project(project_id)
+        }))
 }
 
 /// The four sub-view pills (docs/ui-design.md §4.3).
@@ -309,14 +305,17 @@ fn sub_view_switch(
     store: Store,
     section: impl Fn() -> ProjectSection + Copy + 'static,
 ) -> impl IntoElement {
-    view()
+    nsh_base::tabs()
+        .orientation(Axis::Horizontal)
+        .accessibility_label("项目视图")
         .flex_row()
         .items_center()
         .gap_1()
         .px_5()
         .py_2()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
+        .indicator_style(|s| s.bottom(px(0.0)).h(px(2.0)).bg(tokens::accent))
         .children(
             [
                 ProjectSection::Overview,
@@ -324,51 +323,42 @@ fn sub_view_switch(
                 ProjectSection::Board,
                 ProjectSection::Documents,
             ]
-            .iter()
+            .into_iter()
             .map(|candidate| {
-                let candidate = *candidate;
                 let active = move || section() == candidate;
-                view()
-                    .child(
-                        nsh_base::button()
-                            .on_press(move || store.set_project_section(candidate))
-                            .accessibility_label(candidate.label())
-                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
-                            .h(px(32.0))
-                            .px_3()
-                            .items_center()
-                            .justify_center()
-                            .border_b_1()
-                            .border_color(move || {
-                                if active() {
-                                    tokens::accent()
-                                } else {
-                                    theme().background.opacity(0.0)
-                                }
-                            })
-                            .text_color(move || {
-                                if active() {
-                                    tokens::fg_primary()
-                                } else {
-                                    tokens::fg_muted()
-                                }
-                            })
-                            .hover(|s| s.bg(tokens::control_hover()))
-                            .child(dynamic(move || {
-                                if active() {
-                                    text(candidate.label())
-                                        .text_size(px(13.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .into_element()
-                                } else {
-                                    text(candidate.label()).text_size(px(13.0)).into_element()
-                                }
-                            })),
-                    )
-                    .accessibility_state(move || nsh_core::AccessibilityState {
-                        selected: active(),
-                        ..Default::default()
+                nsh_base::tab()
+                    .selected(active)
+                    .on_press(move || store.set_project_section(candidate))
+                    .accessibility_label(candidate.label())
+                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                    .min_h(px(32.0))
+                    .py_1()
+                    .px_3()
+                    .items_center()
+                    .justify_center()
+                    .rounded(tokens::radius_row())
+                    .text_color(move || {
+                        if active() {
+                            tokens::fg_primary()
+                        } else {
+                            tokens::fg_muted()
+                        }
                     })
+                    .hover(|s| s.bg(tokens::control_hover))
+                    .active(|s| s.opacity(0.8).scale(press_scale(0.97)))
+                    .transition_colors()
+                    .transition_transform()
+                    .duration(tokens::ms(tokens::MOTION_FAST_MS))
+                    .child(dynamic(move || {
+                        if active() {
+                            text(candidate.label())
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .into_element()
+                        } else {
+                            text(candidate.label()).text_size(px(13.0)).into_element()
+                        }
+                    }))
                     .into_element()
             })
             .collect::<Vec<_>>(),
@@ -404,19 +394,19 @@ fn metric(
 ) -> impl IntoElement {
     let mut stat = view().flex_col().gap_1().pr(px(20.0));
     if !last {
-        stat = stat.border_r_1().border_color(tokens::border_subtle());
+        stat = stat.border_r_1().border_color(tokens::border_subtle);
     }
     stat.child(
         text(move || format!("{}", value()))
             .text_size(px(23.0))
             .tabular_nums()
             .font_weight(FontWeight::BOLD)
-            .text_color(tokens::fg_primary()),
+            .text_color(tokens::fg_primary),
     )
     .child(
         text(label)
             .text_size(px(11.0))
-            .text_color(tokens::fg_muted()),
+            .text_color(tokens::fg_muted),
     )
 }
 
@@ -454,13 +444,22 @@ fn metrics(store: Store, project_id: i64) -> impl IntoElement {
         ))
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+struct MilestoneEditDraft {
+    title: String,
+    date: String,
+    error: Option<&'static str>,
+}
+
 /// The milestone list: one row per milestone with its target date, live
 /// progress and the assigned Tasks, plus the inline add row. Deleting a
 /// milestone clears the tasks' reference without deleting them
 /// (ADR-0001).
 fn milestones(store: Store, project_id: i64) -> impl IntoElement {
-    let list = computed(move || store.milestones(project_id));
-    let tasks = move || store.project_tasks(project_id);
+    let list_items = computed(move || store.milestones(project_id));
+    let tasks = computed(move || store.project_tasks(project_id));
+    let expanded = signal(HashSet::<i64>::new());
+    let drafts = signal(HashMap::<i64, MilestoneEditDraft>::new());
     view()
         .flex_col()
         .gap_2()
@@ -471,54 +470,100 @@ fn milestones(store: Store, project_id: i64) -> impl IntoElement {
                 .justify_between()
                 .child(section_heading("里程碑"))
                 .child(
-                    text(move || list.with(Vec::len).to_string())
+                    text(move || list_items.with(Vec::len).to_string())
                         .text_size(px(11.0))
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 ),
         )
-        .child(when(
-            move || list.with(Vec::is_empty),
-            move || empty_state("还没有里程碑", "在下方添加第一个阶段性目标。"),
-        ))
-        .child(each(
-            list,
-            |milestone: &Milestone| milestone.id,
-            move |milestone, _| milestone_row(store, project_id, milestone, tasks),
-        ))
-        .child(milestone_form(store, project_id, None))
+        .child(
+            list(
+                move || list_items.with(Vec::len),
+                move |at| {
+                    let milestone_id = move || {
+                        list_items.with(|items| items.get(at.index()).map(|m| m.id))
+                    };
+                    milestone_row_reactive(
+                        store,
+                        milestone_id,
+                        list_items,
+                        tasks,
+                        expanded,
+                        drafts,
+                    )
+                },
+            )
+            .viewport(ListViewport::Parent)
+            .test_id("project-milestones-list")
+            .key_at(move |index| {
+                list_items.with(|items| items.get(index).map_or(0, |m| m.id))
+            })
+            .estimated_item_size(px(52.0))
+            .empty(empty_state(
+                "还没有里程碑",
+                "在下方添加第一个阶段性目标。",
+            )),
+        )
+        .child(milestone_add_form(store, project_id))
 }
 
-fn milestone_row(
+fn milestone_row_reactive(
     store: Store,
-    project_id: i64,
-    milestone: ReadSignal<Milestone>,
-    tasks: impl Fn() -> Vec<TaskAggregate> + Copy + 'static,
+    milestone_id: impl Fn() -> Option<i64> + Copy + 'static,
+    list_items: Memo<Vec<Milestone>>,
+    tasks: Memo<Vec<TaskAggregate>>,
+    expanded: Signal<HashSet<i64>>,
+    drafts: Signal<HashMap<i64, MilestoneEditDraft>>,
 ) -> impl IntoElement {
-    let milestone_id = milestone.with_untracked(|milestone| milestone.id);
-    let editing = signal(false);
+    let milestone = computed(move || {
+        let id = milestone_id()?;
+        list_items.with(|items| items.iter().find(|m| m.id == id).cloned())
+    });
     let assigned = move || {
-        tasks()
-            .into_iter()
-            .filter(|a| a.task.milestone_id == Some(milestone_id))
-            .collect::<Vec<_>>()
+        let Some(id) = milestone_id() else {
+            return Vec::new();
+        };
+        tasks.with(|items| {
+            items
+                .iter()
+                .filter(|a| a.task.milestone_id == Some(id))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
     };
     let progress = move || {
-        let assigned = assigned();
-        let done = assigned
-            .iter()
-            .filter(|a| a.task.status == TaskStatus::Done)
-            .count();
-        (done, assigned.len())
+        let Some(id) = milestone_id() else {
+            return (0, 0);
+        };
+        tasks.with(|items| {
+            let mut done = 0;
+            let mut total = 0;
+            for a in items.iter().filter(|a| a.task.milestone_id == Some(id)) {
+                total += 1;
+                if a.task.status == TaskStatus::Done {
+                    done += 1;
+                }
+            }
+            (done, total)
+        })
     };
-    // The assigned-task list folds away behind the summary, like the
-    // prototype's `<details class="mile">` (docs/kanon.html).
-    let open = signal(false);
+    let is_open = move || milestone_id().is_some_and(|id| expanded.with(|s| s.contains(&id)));
+    let is_editing =
+        move || milestone_id().is_some_and(|id| drafts.with(|map| map.contains_key(&id)));
+    let toggle_open = move || {
+        if let Some(id) = milestone_id() {
+            expanded.update(|set| {
+                if !set.remove(&id) {
+                    set.insert(id);
+                }
+            });
+        }
+    };
     view()
         .flex_col()
         .gap_1()
         .py_2()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view()
                 .flex_row()
@@ -526,43 +571,49 @@ fn milestone_row(
                 .gap_2()
                 .child(
                     nsh_base::button()
-                        .on_press(move || open.update(|value| *value = !*value))
+                        .on_press(toggle_open)
                         .accessibility_label("切换里程碑任务清单")
                         .size(px(22.0))
                         .items_center()
                         .justify_center()
                         .rounded(tokens::radius_row())
-                        .text_color(tokens::fg_muted())
-                        .hover(|s| s.bg(tokens::control_hover()))
-                        .child(
-                            text(move || if open.get() { "▾" } else { "▸" }).text_size(px(12.0)),
-                        ),
+                        .text_color(tokens::fg_muted)
+                        .hover(|s| s.bg(tokens::control_hover))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                        .child(icon(
+                            move || if is_open() { Icon::Down } else { Icon::Right },
+                            px(12.0),
+                        )),
                 )
                 .child(
                     nsh_base::button()
-                        .on_press(move || open.update(|value| *value = !*value))
+                        .on_press(toggle_open)
                         .accessibility_label("里程碑任务")
                         .items_center()
                         .flex_1()
                         .min_w(px(0.0))
                         .child(
-                            text(move || milestone.with(|milestone| milestone.title.clone()))
-                                .text_size(px(14.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens::fg_primary())
-                                .number_of_lines(1),
+                            text(move || {
+                                milestone.with(|m| {
+                                    m.as_ref().map_or_else(String::new, |m| m.title.clone())
+                                })
+                            })
+                            .text_size(px(14.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(tokens::fg_primary)
+                            .number_of_lines(1),
                         ),
                 )
                 .child(
                     text(move || {
                         milestone
-                            .with(|milestone| milestone.target_date)
+                            .with(|m| m.as_ref().and_then(|m| m.target_date))
                             .map(|date| date.to_string())
                             .unwrap_or_default()
                     })
                     .text_size(px(11.0))
                     .tabular_nums()
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
                 )
                 .child(dynamic(move || {
                     let (done, total) = progress();
@@ -572,14 +623,14 @@ fn milestone_row(
                         .flex_row()
                         .overflow_hidden()
                         .rounded_full()
-                        .bg(tokens::control_bg())
+                        .bg(tokens::control_bg)
                         .child(when(
                             move || done > 0,
                             move || {
                                 view()
                                     .h_full()
                                     .rounded_full()
-                                    .bg(tokens::positive())
+                                    .bg(tokens::positive)
                                     .flex_grow(done as f32)
                             },
                         ))
@@ -595,71 +646,201 @@ fn milestone_row(
                     })
                     .text_size(px(11.0))
                     .tabular_nums()
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
                 )
                 .child(
-                    app_button(ButtonKind::Ghost, "编辑日期", move || editing.set(true))
-                        .accessibility_label(move || {
-                            Some(milestone.with(|m| format!("编辑里程碑 {}", m.title)).into())
-                        }),
+                    app_button(ButtonKind::Ghost, "编辑日期", move || {
+                        if let Some(m) = milestone.get_untracked() {
+                            drafts.update(|map| {
+                                map.entry(m.id).or_insert_with(|| MilestoneEditDraft {
+                                    title: m.title,
+                                    date: m
+                                        .target_date
+                                        .map(|d| d.to_string())
+                                        .unwrap_or_default(),
+                                    error: None,
+                                });
+                            });
+                        }
+                    })
+                    .accessibility_label(move || {
+                        Some(
+                            milestone
+                                .with(|m| {
+                                    m.as_ref()
+                                        .map_or_else(String::new, |m| format!("编辑里程碑 {}", m.title))
+                                })
+                                .into(),
+                        )
+                    }),
                 )
                 .child(
                     nsh_base::button()
-                        .on_press(move || store.delete_milestone(milestone_id))
+                        .on_press(move || {
+                            if let Some(id) = milestone_id() {
+                                expanded.update(|set| {
+                                    set.remove(&id);
+                                });
+                                drafts.update(|map| {
+                                    map.remove(&id);
+                                });
+                                store.delete_milestone(id);
+                            }
+                        })
                         .accessibility_label("删除里程碑")
                         .size(px(22.0))
                         .items_center()
                         .justify_center()
                         .rounded_full()
-                        .text_color(tokens::fg_muted())
-                        .hover(|s| s.bg(tokens::control_hover()).text_color(tokens::danger()))
-                        .child(text("✕").text_size(px(11.0))),
+                        .text_color(tokens::fg_muted)
+                        .hover(|s| s.bg(tokens::control_hover).text_color(tokens::danger))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                        .child(icon(Icon::Close, px(12.0))),
                 ),
         )
-        .child(when(editing, move || {
-            milestone_form(store, project_id, Some((milestone.get_untracked(), editing)))
+        .child(when(is_editing, move || {
+            milestone_edit_form(store, milestone_id, drafts)
         }))
         .child(when(
-            move || open.get() && assigned().is_empty(),
+            move || is_open() && assigned().is_empty(),
             move || {
                 text("在任务详情中为任务选择此里程碑。")
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
             },
         ))
-        .child(when(
-            move || open.get(),
-            move || {
-                dynamic(move || {
-                    view().flex_col().gap(px(2.0)).children(
-                        assigned()
-                            .into_iter()
-                            .map(|aggregate| task_row(store, aggregate.task.id).into_element())
-                            .collect::<Vec<_>>(),
-                    )
-                })
-            },
-        ))
+        .child(when(is_open, move || {
+            dynamic(move || {
+                view().flex_col().gap(px(2.0)).children(
+                    assigned()
+                        .into_iter()
+                        .map(|aggregate| task_row(store, aggregate.task.id).into_element())
+                        .collect::<Vec<_>>(),
+                )
+            })
+        }))
 }
 
-fn milestone_form(
+fn milestone_edit_form(
     store: Store,
-    project_id: i64,
-    existing: Option<(Milestone, Signal<bool>)>,
+    milestone_id: impl Fn() -> Option<i64> + Copy + 'static,
+    drafts: Signal<HashMap<i64, MilestoneEditDraft>>,
 ) -> impl IntoElement {
-    let (initial_title, initial_date, edit) = match existing {
-        Some((milestone, editing)) => (
-            milestone.title,
-            milestone
-                .target_date
-                .map(|date| date.to_string())
-                .unwrap_or_default(),
-            Some((milestone.id, editing)),
-        ),
-        None => (String::new(), String::new(), None),
+    let submit = move || {
+        let Some(id) = milestone_id() else {
+            return;
+        };
+        let Some(current) = drafts.with_untracked(|map| map.get(&id).cloned()) else {
+            return;
+        };
+        let target = {
+            let trimmed = current.date.trim();
+            if trimmed.is_empty() {
+                Some(None)
+            } else {
+                LocalDate::parse(trimmed).map(Some)
+            }
+        };
+        let Some(target) = target else {
+            drafts.update(|map| {
+                if let Some(entry) = map.get_mut(&id) {
+                    entry.error = Some(DATE_CORRECTION);
+                }
+            });
+            return;
+        };
+        let trimmed_title = current.title.trim();
+        if trimmed_title.is_empty() {
+            drafts.update(|map| {
+                if let Some(entry) = map.get_mut(&id) {
+                    entry.error = Some("请输入里程碑名称。");
+                }
+            });
+            return;
+        }
+        if store.update_milestone(id, trimmed_title, target) {
+            drafts.update(|map| {
+                map.remove(&id);
+            });
+        } else {
+            drafts.update(|map| {
+                if let Some(entry) = map.get_mut(&id) {
+                    entry.error = Some("无法保存里程碑，请重试。");
+                }
+            });
+        }
     };
-    let title = signal(initial_title);
-    let date = signal(initial_date);
+    view()
+        .gap_1()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    input_field(
+                        "里程碑名称",
+                        move || {
+                            milestone_id()
+                                .and_then(|id| drafts.with(|map| map.get(&id).map(|d| d.title.clone())))
+                                .unwrap_or_default()
+                        },
+                        move |value| {
+                            if let Some(id) = milestone_id() {
+                                drafts.update(|map| {
+                                    if let Some(entry) = map.get_mut(&id) {
+                                        entry.title = value.to_owned();
+                                        entry.error = None;
+                                    }
+                                });
+                            }
+                        },
+                    )
+                    .label("里程碑名称")
+                    .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
+                    .on_submit(move |_: &str| submit()),
+                )
+                .child(
+                    input_field(
+                        "目标日期（可选，YYYY-MM-DD）",
+                        move || {
+                            milestone_id()
+                                .and_then(|id| drafts.with(|map| map.get(&id).map(|d| d.date.clone())))
+                                .unwrap_or_default()
+                        },
+                        move |value| {
+                            if let Some(id) = milestone_id() {
+                                drafts.update(|map| {
+                                    if let Some(entry) = map.get_mut(&id) {
+                                        entry.date = value.to_owned();
+                                        entry.error = None;
+                                    }
+                                });
+                            }
+                        },
+                    )
+                    .label("目标日期")
+                    .auto_focus(true)
+                    .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
+                    .on_submit(move |_: &str| submit()),
+                )
+                .child(app_button(ButtonKind::Ghost, "取消", move || {
+                    if let Some(id) = milestone_id() {
+                        drafts.update(|map| {
+                            map.remove(&id);
+                        });
+                    }
+                }))
+                .child(app_button(ButtonKind::Positive, "保存里程碑", submit).test_id("milestone-save")),
+        )
+        .child(field_error(move || {
+            milestone_id().and_then(|id| drafts.with(|map| map.get(&id).and_then(|d| d.error)))
+        }))
+}
+
+fn milestone_add_form(store: Store, project_id: i64) -> impl IntoElement {
+    let title = signal(String::new());
+    let date = signal(String::new());
     let error = signal(None);
     let submit = move || {
         let target = date.with_untracked(|draft| {
@@ -679,32 +860,19 @@ fn milestone_form(
             if draft.is_empty() {
                 return Err("请输入里程碑名称。");
             }
-            match edit {
-                Some((id, _)) => store.update_milestone(id, draft, target),
-                None => store.create_milestone(project_id, draft, target),
-            }
-            .then_some(())
-            .ok_or("无法保存里程碑，请重试。")
+            store
+                .create_milestone(project_id, draft, target)
+                .then_some(())
+                .ok_or("无法保存里程碑，请重试。")
         });
-        match (saved, edit) {
-            (Err(message), _) => error.set(Some(message)),
-            (Ok(()), Some((_, editing))) => editing.set(false),
-            (Ok(()), None) => {
+        match saved {
+            Err(message) => error.set(Some(message)),
+            Ok(()) => {
                 title.set(String::new());
                 date.set(String::new());
                 error.set(None);
             }
         }
-    };
-    let (title_label, date_label, save_label, save_id) = if edit.is_some() {
-        ("里程碑名称", "目标日期", "保存里程碑", "milestone-save")
-    } else {
-        (
-            "里程碑名称，回车添加",
-            "新里程碑目标日期",
-            "添加里程碑",
-            "milestone-add",
-        )
     };
     view()
         .gap_1()
@@ -714,11 +882,11 @@ fn milestone_form(
                 .items_center()
                 .gap_2()
                 .child(
-                    input_field(title_label, move || title.get(), move |value| {
+                    input_field("里程碑名称，回车添加", move || title.get(), move |value| {
                         title.set(value.to_owned());
                         error.set(None);
                     })
-                    .label(title_label)
+                    .label("里程碑名称，回车添加")
                     .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
                     .on_submit(move |_: &str| submit()),
                 )
@@ -731,15 +899,11 @@ fn milestone_form(
                             error.set(None);
                         },
                     )
-                    .label(date_label)
-                    .auto_focus(edit.is_some())
+                    .label("新里程碑目标日期")
                     .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
                     .on_submit(move |_: &str| submit()),
                 )
-                .child(edit.map(|(_, editing)| {
-                    app_button(ButtonKind::Ghost, "取消", move || editing.set(false))
-                }))
-                .child(app_button(ButtonKind::Positive, save_label, submit).test_id(save_id)),
+                .child(app_button(ButtonKind::Positive, "添加里程碑", submit).test_id("milestone-add")),
         )
         .child(field_error(move || error.get()))
 }
@@ -747,6 +911,38 @@ fn milestone_form(
 // ---------------------------------------------------------------------
 // 任务列表
 // ---------------------------------------------------------------------
+
+#[derive(Clone, PartialEq, Eq)]
+enum ProjectTaskRow {
+    Header {
+        group_key: ProjectTaskGroupKey,
+        title: String,
+        count: usize,
+    },
+    Task(i64),
+}
+
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+enum ProjectTaskGroupKey {
+    Status(&'static str),
+    Milestone(i64),
+    UnassignedMilestone,
+}
+
+#[derive(Hash, PartialEq, Eq)]
+enum ProjectTaskRowKey {
+    Header(ProjectTaskGroupKey),
+    Task(i64),
+}
+
+impl ProjectTaskRow {
+    fn key(&self) -> ProjectTaskRowKey {
+        match self {
+            Self::Header { group_key, .. } => ProjectTaskRowKey::Header(*group_key),
+            Self::Task(id) => ProjectTaskRowKey::Task(*id),
+        }
+    }
+}
 
 /// The project task list, with a status filter independent of grouping.
 fn task_list(store: Store, project_id: i64) -> impl IntoElement {
@@ -766,150 +962,209 @@ fn task_list(store: Store, project_id: i64) -> impl IntoElement {
         TaskStatus::Done,
         TaskStatus::Cancelled,
     ];
-    let filtered_group = move |belongs: &dyn Fn(&TaskAggregate) -> bool| {
+    let rows = computed(move || {
         let status = filter.get();
+        let group_by_milestone = by_milestone.get();
+        let milestones = if group_by_milestone {
+            store.milestones(project_id)
+        } else {
+            Vec::new()
+        };
         tasks.with(|items| {
-            items
-                .iter()
-                .filter(|item| {
-                    status.is_none_or(|status| item.task.status == status) && belongs(item)
-                })
-                .cloned()
-                .collect::<Vec<_>>()
-        })
-    };
-    scroll().flex_1().min_h(px(0.0)).child(
-        view()
-            .flex_col()
-            .gap_2()
-            .p_5()
-            .max_w(px(860.0))
-            .w_full()
-            .self_center()
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(submit_field(
-                        "添加项目任务，回车创建",
-                        &field_ref,
-                        move || draft.get(),
-                        move |text: &str| draft.set(text.to_owned()),
-                        submit,
-                    ))
-                    .child(
-                        app_button(ButtonKind::Positive, "添加任务", move || {
-                            field_ref.commit_composition();
-                            submit(&draft.get_untracked())
+            let mut flat = Vec::new();
+            let push_group = |flat: &mut Vec<ProjectTaskRow>,
+                              group_key: ProjectTaskGroupKey,
+                              title: String,
+                              matching: Vec<i64>| {
+                if matching.is_empty() {
+                    return;
+                }
+                flat.push(ProjectTaskRow::Header {
+                    group_key,
+                    title,
+                    count: matching.len(),
+                });
+                flat.extend(matching.into_iter().map(ProjectTaskRow::Task));
+            };
+            if !group_by_milestone {
+                for state in states {
+                    if status.is_some_and(|wanted| wanted != state) {
+                        continue;
+                    }
+                    let matching = items
+                        .iter()
+                        .filter(|item| item.task.status == state)
+                        .map(|item| item.task.id)
+                        .collect::<Vec<_>>();
+                    push_group(
+                        &mut flat,
+                        ProjectTaskGroupKey::Status(state.as_str()),
+                        state.label().to_owned(),
+                        matching,
+                    );
+                }
+            } else {
+                for milestone in milestones {
+                    let matching = items
+                        .iter()
+                        .filter(|item| {
+                            status.is_none_or(|wanted| item.task.status == wanted)
+                                && item.task.milestone_id == Some(milestone.id)
                         })
-                        .test_id("project-quick-add"),
-                    ),
-            )
-            .child(view().flex_row().flex_wrap().gap_1().children(
-                [None].into_iter().chain(states.map(Some)).map(|status| {
-                    let label = status.map_or("全部", TaskStatus::label);
-                    app_button(ButtonKind::Soft, label, move || filter.set(status))
-                        .accessibility_label(format!("筛选项目任务 {label}"))
-                        .selected(move || filter.get() == status)
-                        .selected_style(|s| {
-                            s.bg(tokens::accent_soft).text_color(tokens::accent_ink)
-                        })
-                }),
-            ))
-            .child(view().flex_row().flex_wrap().gap_1().children(
-                [(false, "按状态分组"), (true, "按里程碑分组")].map(|(choice, label)| {
-                    app_button(ButtonKind::Soft, label, move || by_milestone.set(choice))
-                        .selected(move || by_milestone.get() == choice)
-                        .selected_style(|s| {
-                            s.bg(tokens::accent_soft).text_color(tokens::accent_ink)
-                        })
-                }),
-            ))
-            .child(when(
-                move || tasks.with(Vec::is_empty),
-                move || empty_state("这个项目还没有任务", "在上方输入一条任务开始推进项目。"),
-            ))
-            .child(when(
-                move || {
-                    filter.get().is_some_and(|status| {
-                        tasks.with(|items| {
-                            !items.is_empty()
-                                && !items.iter().any(|item| item.task.status == status)
-                        })
+                        .map(|item| item.task.id)
+                        .collect::<Vec<_>>();
+                    push_group(
+                        &mut flat,
+                        ProjectTaskGroupKey::Milestone(milestone.id),
+                        milestone.title,
+                        matching,
+                    );
+                }
+                let unassigned = items
+                    .iter()
+                    .filter(|item| {
+                        status.is_none_or(|wanted| item.task.status == wanted)
+                            && item.task.milestone_id.is_none()
                     })
-                },
-                || empty_state("没有符合筛选的项目任务", "选择其他任务状态查看。"),
-            ))
-            .child(when(
-                move || !by_milestone.get(),
-                move || {
-                    view().gap_2().children(states.map(|status| {
-                        project_task_group(
-                            store,
-                            move || status.label(),
-                            move || filtered_group(&|item| item.task.status == status),
-                        )
-                    }))
-                },
-            ))
-            .child(when(by_milestone, move || {
-                view()
-                    .gap_2()
-                    .child(each(
-                        move || store.milestones(project_id),
-                        |milestone: &crate::domain::Milestone| milestone.id,
-                        move |milestone, _index| {
-                            let id = milestone.with(|milestone| milestone.id);
-                            project_task_group(
-                                store,
-                                move || milestone.with(|milestone| milestone.title.clone()),
-                                move || filtered_group(&|item| item.task.milestone_id == Some(id)),
-                            )
-                        },
-                    ))
-                    .child(project_task_group(
-                        store,
-                        || "未分配里程碑",
-                        move || filtered_group(&|item| item.task.milestone_id.is_none()),
-                    ))
-            })),
-    )
-}
-
-fn project_task_group<T: Into<SharedString> + 'static>(
-    store: Store,
-    title: impl Fn() -> T + Copy + 'static,
-    items: impl Fn() -> Vec<TaskAggregate> + 'static,
-) -> impl IntoElement {
-    let items = computed(items);
-    view().flex_col().gap_1().child(when(
-        move || !items.with(Vec::is_empty),
-        move || {
+                    .map(|item| item.task.id)
+                    .collect::<Vec<_>>();
+                push_group(
+                    &mut flat,
+                    ProjectTaskGroupKey::UnassignedMilestone,
+                    "未分配里程碑".to_owned(),
+                    unassigned,
+                );
+            }
+            flat
+        })
+    });
+    let header_content = view()
+        .max_w(px(860.0))
+        .w_full()
+        .self_center()
+        .flex_col()
+        .gap_2()
+        .pb_2()
+        .child(
             view()
-                .flex_col()
-                .gap_1()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(section_heading(title))
-                        .child(
-                            text(move || items.with(|rows| rows.len().to_string()))
-                                .text_size(px(11.0))
-                                .text_color(tokens::fg_muted()),
-                        ),
-                )
-                .child(each(
-                    items,
-                    |aggregate: &TaskAggregate| aggregate.task.id,
-                    move |aggregate, _| {
-                        task_row(store, aggregate.with(|a| a.task.id)).into_element()
-                    },
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(submit_field(
+                    "添加项目任务，回车创建",
+                    &field_ref,
+                    move || draft.get(),
+                    move |text: &str| draft.set(text.to_owned()),
+                    submit,
                 ))
-        },
-    ))
+                .child(
+                    app_button(ButtonKind::Positive, "添加任务", move || {
+                        field_ref.commit_composition();
+                        submit(&draft.get_untracked())
+                    })
+                    .test_id("project-quick-add"),
+                ),
+        )
+        .child(segmented_control(
+            "筛选项目任务",
+            SegmentedKind::Pills,
+            false,
+            [None]
+                .into_iter()
+                .chain(states.map(Some))
+                .map(|status| {
+                    let label = status.map_or("全部", TaskStatus::label);
+                    SegmentedOption::new(status, label)
+                        .accessibility_label(format!("筛选项目任务 {label}"))
+                })
+                .collect(),
+            move || filter.get(),
+            move |status| filter.set(status),
+        ))
+        .child(segmented_control(
+            "项目任务分组",
+            SegmentedKind::Pills,
+            false,
+            vec![
+                SegmentedOption::new(false, "按状态分组"),
+                SegmentedOption::new(true, "按里程碑分组"),
+            ],
+            move || by_milestone.get(),
+            move |choice| by_milestone.set(choice),
+        ));
+
+    view().flex_1().min_h(px(0.0)).flex_col().child(
+        list(
+            move || rows.with(Vec::len),
+            move |at| {
+                let row = computed(move || rows.with(|r| r.get(at.index()).cloned()));
+                let is_header =
+                    move || row.with(|r| matches!(r, Some(ProjectTaskRow::Header { .. })));
+                let header_title = move || {
+                    row.with(|r| match r {
+                        Some(ProjectTaskRow::Header { title, .. }) => title.clone(),
+                        _ => String::new(),
+                    })
+                };
+                let header_count = move || {
+                    row.with(|r| match r {
+                        Some(ProjectTaskRow::Header { count, .. }) => *count,
+                        _ => 0,
+                    })
+                };
+                let task_id = move || {
+                    row.with(|r| match r {
+                        Some(ProjectTaskRow::Task(id)) => Some(*id),
+                        _ => None,
+                    })
+                };
+                view()
+                    .max_w(px(860.0))
+                    .w_full()
+                    .self_center()
+                    .child(when(is_header, move || {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .pt_2()
+                            .child(section_heading(header_title))
+                            .child(
+                                text(move || header_count().to_string())
+                                    .text_size(px(11.0))
+                                    .tabular_nums()
+                                    .text_color(tokens::fg_muted),
+                            )
+                    }))
+                    .child(when(
+                        move || task_id().is_some(),
+                        move || task_row_reactive(store, task_id),
+                    ))
+            },
+        )
+        .test_id("project-task-list")
+        .flex_1()
+        .min_h(px(0.0))
+        .key_at(move |index| rows.with(|r| r.get(index).map(ProjectTaskRow::key)))
+        .estimated_item_size(px(48.0))
+        .row_gap(px(4.0))
+        .content_padding(px(20.0))
+        .header(header_content)
+        .empty(
+            view()
+                .max_w(px(860.0))
+                .w_full()
+                .self_center()
+                .child(when(
+                    move || tasks.with(Vec::is_empty),
+                    || empty_state("这个项目还没有任务", "在上方输入一条任务开始推进项目。"),
+                ))
+                .child(when(
+                    move || !tasks.with(Vec::is_empty),
+                    || empty_state("没有符合筛选的项目任务", "选择其他任务状态查看。"),
+                )),
+        ),
+    )
 }
 
 // ---------------------------------------------------------------------
@@ -918,132 +1173,117 @@ fn project_task_group<T: Into<SharedString> + 'static>(
 
 /// The kanban: one lane per status (`todo`/`doing`/`done`, plus `cancel`
 /// only while the project holds cancelled tasks — the optional column).
-/// Cards move across lanes by dragging them onto another column (the
-/// release hit-tests the lanes' measured rectangles), or through their
-/// 移动 menu, which stays for the keyboard.
+/// Cards move across lanes via native view-to-view DnD (`drag_value` +
+/// `drag_preview` + `can_drop` + `on_drop`) or through their 移动 menu.
 fn board(store: Store, project_id: i64) -> impl IntoElement {
-    let tasks = move || store.project_tasks(project_id);
-    let lane = move |status: TaskStatus| {
-        tasks()
-            .into_iter()
-            .filter(|a| a.task.status == status)
-            .collect::<Vec<_>>()
+    let tasks = computed(move || store.project_tasks(project_id));
+    let lane_memo = |status: TaskStatus| {
+        computed(move || {
+            tasks.with(|items| {
+                items
+                    .iter()
+                    .filter(|a| a.task.status == status)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+        })
     };
-    let drag = BoardDrag {
-        rects: signal(Vec::new()),
-        lane_refs: [
-            (TaskStatus::Todo, element_ref()),
-            (TaskStatus::Doing, element_ref()),
-            (TaskStatus::Done, element_ref()),
-            (TaskStatus::Cancelled, element_ref()),
-        ]
-        .into_iter()
-        .collect(),
-    };
-    view().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(
-        scroll().flex_1().child(
-            view()
-                .flex_row()
-                .items_start()
-                .gap_3()
-                .p_5()
-                .h_full()
-                .child(lane_column(
-                    store,
-                    "待办",
-                    TaskStatus::Todo,
-                    move || lane(TaskStatus::Todo),
-                    drag.clone(),
-                    drag.lane_refs[0].1,
-                ))
-                .child(lane_column(
-                    store,
-                    "进行中",
-                    TaskStatus::Doing,
-                    move || lane(TaskStatus::Doing),
-                    drag.clone(),
-                    drag.lane_refs[1].1,
-                ))
-                .child(lane_column(
-                    store,
-                    "已完成",
-                    TaskStatus::Done,
-                    move || lane(TaskStatus::Done),
-                    drag.clone(),
-                    drag.lane_refs[2].1,
-                ))
-                .child(when(
-                    move || !lane(TaskStatus::Cancelled).is_empty(),
-                    move || {
-                        lane_column(
-                            store,
-                            "已取消",
-                            TaskStatus::Cancelled,
-                            move || lane(TaskStatus::Cancelled),
-                            drag.clone(),
-                            drag.lane_refs[3].1,
-                        )
-                    },
-                )),
-        ),
-    )
+    let todo_items = lane_memo(TaskStatus::Todo);
+    let doing_items = lane_memo(TaskStatus::Doing);
+    let done_items = lane_memo(TaskStatus::Done);
+    let cancel_items = lane_memo(TaskStatus::Cancelled);
+    let drag = BoardDrag::new();
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .min_h(px(0.0))
+        .flex_row()
+        .items_stretch()
+        .gap_3()
+        .p_5()
+        .can_drop(|value: &DragValue| value.downcast_ref::<BoardCardDrag>().is_some())
+        .on_drag_enter(move |event: &DragEvent| {
+            if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>() {
+                drag.enter(dragged.task_id);
+            }
+            drag.over.set(None);
+        })
+        .on_drag_leave(move |_: &DragEvent| {
+            drag.schedule_leave_clear();
+        })
+        .on_drop(move |_: &DragEvent| {
+            drag.clear();
+        })
+        .child(lane_column(store, "待办", TaskStatus::Todo, todo_items, drag))
+        .child(lane_column(store, "进行中", TaskStatus::Doing, doing_items, drag))
+        .child(lane_column(store, "已完成", TaskStatus::Done, done_items, drag))
+        .child(when(
+            move || !cancel_items.with(Vec::is_empty),
+            move || lane_column(store, "已取消", TaskStatus::Cancelled, cancel_items, drag),
+        ))
 }
 
-/// The cross-column drag's shared state: the lane rectangles in surface
-/// coordinates (those of touches' `pageX`/`pageY`), measured when a drag
-/// starts, for the release hit-test.
-#[derive(Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct BoardCardDrag {
+    task_id: i64,
+    from_status: TaskStatus,
+}
+
+/// Shared native drag state across the kanban columns.
+#[derive(Clone, Copy)]
 struct BoardDrag {
-    rects: Signal<Vec<(TaskStatus, Bounds<Points>)>>,
-    lane_refs: Vec<(TaskStatus, ElementRef)>,
+    active: Signal<Option<i64>>,
+    over: Signal<Option<TaskStatus>>,
+    seq: Signal<u64>,
+    owner: Owner,
 }
 
 impl BoardDrag {
-    /// Remeasures every mounted lane; unmounted lanes (the optional cancel
-    /// column while hidden) drop out of the hit-test.
-    fn measure_lanes(&self) {
-        let rects = self.rects;
-        let refs = self.lane_refs.clone();
-        spawn(async move {
-            let mut measured = Vec::with_capacity(refs.len());
-            for (status, reference) in refs {
-                if let Some(measurement) = reference.measure().await {
-                    measured.push((
-                        status,
-                        Bounds {
-                            origin: measurement.page,
-                            size: measurement.frame.size,
-                        },
-                    ));
+    fn new() -> Self {
+        Self {
+            active: signal(None),
+            over: signal(None),
+            seq: signal(0),
+            owner: Owner::current(),
+        }
+    }
+
+    fn enter(self, dragged: i64) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(Some(dragged));
+    }
+
+    fn schedule_leave_clear(self) {
+        let seq = self.seq.get_untracked();
+        self.owner.run(|| {
+            spawn(async move {
+                if self.seq.get_untracked() == seq {
+                    self.active.set(None);
                 }
-            }
-            rects.set(measured);
+            });
         });
     }
-}
 
-/// The lane under `at`, if any: the point falls inside the lane's
-/// rectangle in surface coordinates.
-fn lane_at(rects: &[(TaskStatus, Bounds<Points>)], at: Point<Points>) -> Option<TaskStatus> {
-    rects
-        .iter()
-        .find(|(_, bounds)| bounds.contains(&at))
-        .map(|(status, _)| *status)
+    fn clear(self) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(None);
+        self.over.set(None);
+    }
 }
 
 fn lane_column(
     store: Store,
     title: &'static str,
     status: TaskStatus,
-    items: impl Fn() -> Vec<TaskAggregate> + Copy + 'static,
+    items: Memo<Vec<TaskAggregate>>,
     drag: BoardDrag,
-    lane_ref: ElementRef,
 ) -> impl IntoElement {
     // The prototype's `.lane`: equal-width flexible columns sharing the
-    // board's width (docs/kanon.html).
+    // board's height, each with a virtualized card list.
     view()
         .flex_1()
         .min_w(px(180.0))
+        .min_h(px(240.0))
         .flex_col()
         .gap_2()
         .child(
@@ -1056,103 +1296,162 @@ fn lane_column(
                     text(title)
                         .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 )
                 .child(
-                    text(move || format!("{}", items().len()))
+                    text(move || format!("{}", items.with(Vec::len)))
                         .text_size(px(11.0))
                         .tabular_nums()
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 ),
         )
         .child(
             view()
-                .flex_col()
-                .gap_2()
+                .flex_1()
                 .min_h(px(240.0))
+                .flex_col()
                 .p_2()
                 .rounded(tokens::radius_card())
-                .bg(tokens::panel_subtle())
-                .element_ref(&lane_ref)
+                .bg(move || {
+                    let over = drag.over.get();
+                    if over == Some(status) {
+                        tokens::accent_soft()
+                    } else {
+                        tokens::panel_subtle()
+                    }
+                })
                 .test_id(&format!("kanban-{}", status.as_str()))
                 .child(when(
-                    move || items().is_empty(),
-                    move || {
-                        text("暂无任务")
-                            .text_size(px(12.0))
-                            .text_color(tokens::fg_muted())
-                            .p_2()
+                    move || drag.over.get() == Some(status),
+                    || {
+                        view()
+                            .test_id("kanban-hover-active")
+                            .pointer_events(PointerEvents::None)
+                            .absolute()
+                            .inset_0()
                     },
                 ))
-                .child(dynamic(move || {
-                    view().flex_col().gap_2().children(
-                        items()
-                            .into_iter()
-                            .map(|aggregate| {
-                                board_card(store, aggregate, status, drag.clone()).into_element()
-                            })
-                            .collect::<Vec<_>>(),
+                .can_drop(move |value: &DragValue| {
+                    value
+                        .downcast_ref::<BoardCardDrag>()
+                        .is_some_and(|dragged| dragged.from_status != status)
+                })
+                .on_drag_enter(move |event: &DragEvent| {
+                    if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>() {
+                        drag.enter(dragged.task_id);
+                    }
+                    drag.over.set(Some(status));
+                })
+                .on_drag_over(move |event: &DragEvent| {
+                    if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>() {
+                        drag.enter(dragged.task_id);
+                    }
+                    drag.over.set(Some(status));
+                })
+                .on_drag_leave(move |_: &DragEvent| {
+                    if drag.over.get_untracked() == Some(status) {
+                        drag.over.set(None);
+                    }
+                    drag.schedule_leave_clear();
+                })
+                .on_drop(move |event: &DragEvent| {
+                    if let Some(dragged) = event.value.downcast_ref::<BoardCardDrag>()
+                        && dragged.from_status != status
+                    {
+                        store.set_task_status(dragged.task_id, status);
+                    }
+                    drag.clear();
+                })
+                .child(
+                    list(
+                        move || items.with(Vec::len),
+                        move |at| {
+                            let card =
+                                computed(move || items.with(|rows| rows.get(at.index()).cloned()));
+                            board_card(store, card, status, drag)
+                        },
                     )
-                })),
+                    .test_id(&format!("kanban-list-{}", status.as_str()))
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .key_at(move |index| {
+                        items.with(|rows| rows.get(index).map_or(0, |a| a.task.id))
+                    })
+                    .estimated_item_size(px(76.0))
+                    .row_gap(px(8.0))
+                    .empty(
+                        text("暂无任务")
+                            .text_size(px(12.0))
+                            .text_color(tokens::fg_muted)
+                            .p_2(),
+                    ),
+                ),
         )
 }
 
-/// One kanban card: title (opens the Task Detail), the meta line (Due
-/// indicator, priority, subtask progress, linked-document chip), the move
-/// menu to change its status, and a drag onto another lane to move it.
+/// One kanban card (recycled by the column's virtualized `list()`): all
+/// fields read `card` reactively without snapshotting at cell creation.
 fn board_card(
     store: Store,
-    aggregate: TaskAggregate,
+    card: Memo<Option<TaskAggregate>>,
     current: TaskStatus,
     drag: BoardDrag,
 ) -> impl IntoElement {
-    let id = aggregate.task.id;
-    let title = aggregate.task.title.clone();
-    let due = aggregate.task.due_date;
-    let priority = aggregate.task.priority;
-    let overdue = computed(move || aggregate.task.is_overdue_at(store.now()));
-    let (done_subs, total_subs) = crate::domain::Task::subtask_progress(&aggregate.subtasks);
-    // The drag: native pan values move the card with the finger (the spec's
-    // 1:1 follow), the touch-down position plus the pan's translation gives
-    // the release point, and a spring settles the card back when the release
-    // lands nowhere (or the system cancels the drag).
-    let drag_x = animated_value(0.0);
-    let drag_y = animated_value(0.0);
-    let down = signal(None::<Point<Points>>);
-    let document = computed(move || store.task_documents(id, Some(1)).into_iter().next());
+    let task_id = move || card.with(|c| c.as_ref().map(|a| a.task.id));
+    let title = move || {
+        card.with(|c| {
+            c.as_ref()
+                .map_or_else(String::new, |a| a.task.title.clone())
+        })
+    };
+    let due = move || card.with(|c| c.as_ref().and_then(|a| a.task.due_date));
+    let priority = move || {
+        card.with(|c| {
+            c.as_ref()
+                .map_or(Priority::None, |a| a.task.priority)
+        })
+    };
+    let overdue = computed(move || {
+        card.with(|c| {
+            c.as_ref()
+                .is_some_and(|a| a.task.is_overdue_at(store.now()))
+        })
+    });
+    let subtask_counts = move || {
+        card.with(|c| {
+            c.as_ref()
+                .map_or((0, 0), |a| crate::domain::Task::subtask_progress(&a.subtasks))
+        })
+    };
+    let document = computed(move || {
+        task_id().and_then(|id| store.task_documents(id, Some(1)).into_iter().next())
+    });
     view()
+        .test_id("kanban-card")
         .flex_col()
         .gap_1()
         .p_2()
         .rounded(tokens::radius_row())
         .border_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .bg(move || theme().card)
-        .bind_translate_x(&drag_x)
-        .bind_translate_y(&drag_y)
-        .pan_values(Some(&drag_x), Some(&drag_y))
-        .on_touch(move |touch: &TouchEvent| {
-            if matches!(touch.phase, TouchPhase::Start)
-                && let Some(point) = touch.points.first()
-            {
-                down.set(Some(point.page));
-            }
+        .drag_value(move || {
+            task_id().map_or_else(DragValue::default, |id| {
+                DragValue::new(BoardCardDrag {
+                    task_id: id,
+                    from_status: current,
+                })
+            })
         })
-        .on_pan_start({
-            let drag = drag.clone();
-            move |_: &PanEvent| drag.measure_lanes()
-        })
-        .on_pan_end(move |event: &PanEvent| {
-            let released = down
-                .get()
-                .map(|origin| origin + event.translation)
-                .filter(|_| !event.cancelled);
-            match released.and_then(|at| lane_at(&drag.rects.get(), at)) {
-                Some(status) if status != current => store.set_task_status(id, status),
-                _ => {
-                    drag_x.spring(0.0, Spring::default());
-                    drag_y.spring(0.0, Spring::default());
-                }
+        .drag_preview(drag_preview_capsule(Icon::Tasks, move || {
+            SharedString::from(title())
+        }))
+        .opacity(move || {
+            let active = drag.active.get();
+            if active.is_some() && active == task_id() {
+                0.4_f32
+            } else {
+                1.0_f32
             }
         })
         .child(
@@ -1162,19 +1461,23 @@ fn board_card(
                 .gap_1()
                 .child(
                     nsh_base::button()
-                        .on_press(move || store.open_task(id))
-                        .accessibility_label(Some(format!("打开任务 {}", title).into()))
+                        .on_press(move || {
+                            if let Some(id) = task_id() {
+                                store.open_task(id);
+                            }
+                        })
+                        .accessibility_label(move || Some(format!("打开任务 {}", title()).into()))
                         .flex_1()
                         .min_w(px(0.0))
                         .items_start()
                         .child(
-                            text(title.clone())
+                            text(title)
                                 .text_size(px(13.0))
-                                .text_color(tokens::fg_primary())
+                                .text_color(tokens::fg_primary)
                                 .number_of_lines(2),
                         ),
                 )
-                .child(card_move_menu(store, id, current, title)),
+                .child(card_move_menu(store, task_id, current, title)),
         )
         .child(
             view()
@@ -1183,9 +1486,9 @@ fn board_card(
                 .gap_2()
                 .flex_wrap()
                 .child(when(
-                    move || due.is_some(),
+                    move || due().is_some(),
                     move || {
-                        text(move || due.map(|d| d.to_string()).unwrap_or_default())
+                        text(move || due().map(|d| d.to_string()).unwrap_or_default())
                             .text_size(px(11.0))
                             .text_color(move || {
                                 if overdue.get() {
@@ -1197,20 +1500,23 @@ fn board_card(
                     },
                 ))
                 .child(when(
-                    move || priority == Priority::High,
+                    move || priority() == Priority::High,
                     || {
                         text("高优先级")
                             .text_size(px(11.0))
-                            .text_color(tokens::warning())
+                            .text_color(tokens::warning)
                     },
                 ))
                 .child(when(
-                    move || total_subs > 0,
+                    move || subtask_counts().1 > 0,
                     move || {
-                        text(format!("{}/{}", done_subs, total_subs))
-                            .text_size(px(11.0))
-                            .tabular_nums()
-                            .text_color(tokens::fg_muted())
+                        text(move || {
+                            let (done_subs, total_subs) = subtask_counts();
+                            format!("{done_subs}/{total_subs}")
+                        })
+                        .text_size(px(11.0))
+                        .tabular_nums()
+                        .text_color(tokens::fg_muted)
                     },
                 ))
                 .child(dynamic(move || {
@@ -1220,7 +1526,8 @@ fn board_card(
                             store.open_document(document_id)
                         })
                         .accessibility_label(label)
-                        .h(px(22.0))
+                        .min_h(px(22.0))
+                        .py_0p5()
                         .px_2()
                     })
                 })),
@@ -1230,9 +1537,9 @@ fn board_card(
 /// The card's move menu: every status but the current one.
 fn card_move_menu(
     store: Store,
-    task_id: i64,
+    task_id: impl Fn() -> Option<i64> + Copy + 'static,
     current: TaskStatus,
-    title: String,
+    title: impl Fn() -> String + Copy + 'static,
 ) -> impl IntoElement {
     let targets = [
         TaskStatus::Todo,
@@ -1243,47 +1550,22 @@ fn card_move_menu(
     .into_iter()
     .filter(|status| *status != current)
     .collect::<Vec<_>>();
-    menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(theme().popover)
-                .shadow_md()
-                .w(px(160.0))
-        })
+    app_menu()
+        .popup_style(|s| popup_surface(s).w(px(160.0)))
         .trigger(
-            nsh_base::button()
-                .accessibility_label(Some(format!("移动 {}", title).into()))
-                .size(px(26.0))
-                .items_center()
-                .justify_center()
-                .rounded(move || theme().radius)
-                .bg(move || theme().background.opacity(0.0))
-                .text_color(tokens::fg_muted())
-                .hover(|s| {
-                    s.bg(tokens::control_hover())
-                        .text_color(tokens::fg_primary())
-                })
-                .active(|s| s.opacity(0.7))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
-                .child(text("⋯").text_size(px(13.0))),
+            panel_icon_button(Icon::More, "移动", || {})
+                .accessibility_label(move || Some(format!("移动 {}", title()).into())),
         )
         .children(
             targets
                 .into_iter()
                 .map(|status| {
-                    menu_item()
-                        .on_select(move || store.set_task_status(task_id, status))
-                        .px_3()
-                        .py_2()
-                        .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover()))
-                        .child(
-                            text(format!("移到{}", status.label()))
-                                .text_size(px(13.0))
-                                .text_color(tokens::fg_primary()),
-                        )
+                    app_menu_item(format!("移到{}", status.label()), move || {
+                        if let Some(id) = task_id() {
+                            store.set_task_status(id, status);
+                        }
+                    })
+                    .into_element()
                 })
                 .collect::<Vec<_>>(),
         )
@@ -1340,12 +1622,12 @@ fn unbound_documents(store: Store, project_id: i64) -> impl IntoElement {
                 text("还没有关联知识库")
                     .text_size(px(18.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tokens::fg_primary()),
+                    .text_color(tokens::fg_primary),
             )
             .child(
                 text("项目本身不存放文档：把项目关联到一本知识库或其中一个目录分组，这里就会出现项目的文档树。")
                     .text_size(px(12.0))
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
             )
             .child(
                 view()
@@ -1367,7 +1649,7 @@ fn unbound_documents(store: Store, project_id: i64) -> impl IntoElement {
             .child(
                 text(move || format!("将创建与项目同名的知识库「{}」", name()))
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
             ),
     )
 }
@@ -1386,12 +1668,9 @@ fn trashed_link_notice(store: Store, project_id: i64) -> impl IntoElement {
             .py_4()
             .rounded(tokens::radius_card())
             .border_1()
-            .border_color(tokens::warning())
+            .border_color(tokens::warning)
             .bg(move || theme().card)
-            .child(
-                text("⚠️")
-                    .text_size(px(28.0)),
-            )
+            .child(icon(Icon::Warning, px(28.0)).text_color(tokens::warning))
             .child(
                 text(move || {
                     let Some(target) = target() else { return String::new() };
@@ -1405,12 +1684,12 @@ fn trashed_link_notice(store: Store, project_id: i64) -> impl IntoElement {
                 })
                 .text_size(px(16.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens::fg_primary()),
+                .text_color(tokens::fg_primary),
             )
             .child(
                 text("项目仍保持绑定。恢复关联位置后可继续新建文档，也可以改绑到其他知识库或目录分组。")
                     .text_size(px(12.0))
-                    .text_color(tokens::fg_muted()),
+                    .text_color(tokens::fg_muted),
             )
             .child(
                 view()
@@ -1539,6 +1818,14 @@ fn linked_documents(store: Store, tab_id: u64, project_id: i64) -> impl IntoElem
                 .child(when(
                     move || narrow() && drawer.get(),
                     move || {
+                        on_key_with(
+                            "escape",
+                            nsh_core::element::KeyOptions {
+                                when: nsh_core::keymap::When::Always,
+                                ..Default::default()
+                            },
+                            move |_| drawer.set(false),
+                        );
                         view()
                             .absolute()
                             .inset_0()
@@ -1547,7 +1834,7 @@ fn linked_documents(store: Store, tab_id: u64, project_id: i64) -> impl IntoElem
                                 nsh_base::button()
                                     .on_press(on_close)
                                     .flex_1()
-                                    .bg(theme().background.opacity(0.35))
+                                    .bg(move || theme().background.opacity(0.35))
                                     .accessibility_label("关闭目录"),
                             )
                             .child(each(
@@ -1680,7 +1967,7 @@ pub fn project_editor_view(store: Store, editing: Option<i64>) -> impl IntoEleme
                     text(title)
                         .text_size(px(22.0))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 )
                 .child(
                     view()
@@ -1860,7 +2147,8 @@ fn binding_section(
                     nsh_base::button()
                         .on_press(move || mode.set(candidate))
                         .accessibility_label(Some((*label).into()))
-                        .h(px(28.0))
+                        .min_h(px(28.0))
+                        .py_0p5()
                         .px_3()
                         .items_center()
                         .justify_center()
@@ -1887,7 +2175,7 @@ fn binding_section(
                                 tokens::fg_body()
                             }
                         })
-                        .hover(|s| s.bg(tokens::control_hover()))
+                        .hover(|s| s.bg(tokens::control_hover))
                         .child(text(*label).text_size(px(12.0)))
                 })
                 .collect::<Vec<_>>(),
@@ -1906,7 +2194,7 @@ fn binding_section(
             move || {
                 text("创建项目时同时新建一本同名知识库，项目的文档默认落在它的目录顶部。")
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
             },
         ))
 }
@@ -1925,37 +2213,31 @@ fn book_picker(
             .unwrap_or_else(|| "选择知识库".to_owned())
     };
     view().flex_col().gap_1().child(
-        menu()
-            .offset(px(4.0))
-            .popup_style(|s| {
-                s.p_1()
-                    .rounded(tokens::radius_card())
-                    .bg(theme().popover)
-                    .shadow_md()
-                    .w(px(240.0))
-            })
+        app_menu()
+            .popup_style(|s| popup_surface(s).w(px(240.0)))
             .trigger(
                 nsh_base::button()
                     .accessibility_label("选择知识库")
                     .test_id("project-book-picker")
-                    .h(px(30.0))
+                    .min_h(px(30.0))
+                    .py_0p5()
                     .items_center()
                     .gap_2()
                     .px_3()
                     .rounded(tokens::radius_row())
                     .border_1()
-                    .border_color(tokens::border_subtle())
+                    .border_color(tokens::border_subtle)
                     .bg(move || theme().background.opacity(0.0))
-                    .text_color(tokens::fg_primary())
-                    .hover(|s| s.bg(tokens::control_hover()))
+                    .text_color(tokens::fg_primary)
+                    .hover(|s| s.bg(tokens::control_hover))
                     .child(text(label).text_size(px(13.0)).flex_1())
-                    .child(text("▾").text_size(px(11.0)).text_color(tokens::fg_muted())),
+                    .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
             )
             .child(each(
                 move || store.knowledge_bases(),
                 |kb: &crate::domain::KnowledgeBase| kb.id,
                 move |kb, _index| {
-                    menu_item()
+                    app_menu_item_row()
                         .test_id(&format!("project-bind-book-{}", kb.with(|kb| kb.id)))
                         .on_select(move || {
                             let book = Some(kb.with(|kb| kb.id));
@@ -1964,14 +2246,10 @@ fn book_picker(
                                 book_sel.set(book);
                             }
                         })
-                        .px_3()
-                        .py_2()
-                        .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover()))
                         .child(
                             text(move || kb.with(|kb| kb.name.clone()))
                                 .text_size(px(13.0))
-                                .text_color(tokens::fg_primary()),
+                                .text_color(tokens::fg_primary),
                         )
                 },
             )),
@@ -2006,38 +2284,32 @@ fn node_picker(
             .unwrap_or_else(|| "选择目录分组".to_owned())
     };
     view().flex_col().gap_1().child(
-        menu()
-            .offset(px(4.0))
-            .popup_style(|s| {
-                s.p_1()
-                    .rounded(tokens::radius_card())
-                    .bg(theme().popover)
-                    .shadow_md()
-                    .w(px(240.0))
-            })
+        app_menu()
+            .popup_style(|s| popup_surface(s).w(px(240.0)))
             .trigger(
                 nsh_base::button()
                     .accessibility_label("选择目录分组")
                     .test_id("project-node-picker")
-                    .h(px(30.0))
+                    .min_h(px(30.0))
+                    .py_0p5()
                     .items_center()
                     .gap_2()
                     .px_3()
                     .rounded(tokens::radius_row())
                     .border_1()
-                    .border_color(tokens::border_subtle())
+                    .border_color(tokens::border_subtle)
                     .bg(move || theme().background.opacity(0.0))
-                    .text_color(tokens::fg_primary())
-                    .hover(|s| s.bg(tokens::control_hover()))
+                    .text_color(tokens::fg_primary)
+                    .hover(|s| s.bg(tokens::control_hover))
                     .child(text(label).text_size(px(13.0)).flex_1())
-                    .child(text("▾").text_size(px(11.0)).text_color(tokens::fg_muted())),
+                    .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
             )
             .child(when(
                 move || nodes().is_empty(),
                 move || {
                     text("这本知识库还没有目录分组")
                         .text_size(px(12.0))
-                        .text_color(tokens::fg_muted())
+                        .text_color(tokens::fg_muted)
                         .px_3()
                         .py_2()
                 },
@@ -2046,16 +2318,12 @@ fn node_picker(
                 nodes,
                 |entry: &crate::domain::CatalogEntry| entry.node.id,
                 move |entry, _index| {
-                    menu_item()
+                    app_menu_item_row()
                         .test_id(&format!(
                             "project-bind-node-{}",
                             entry.with(|entry| entry.node.id)
                         ))
                         .on_select(move || node_sel.set(Some(entry.with(|entry| entry.node.id))))
-                        .px_3()
-                        .py_2()
-                        .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover()))
                         .child(
                             view()
                                 .flex_row()
@@ -2064,7 +2332,7 @@ fn node_picker(
                                 .child(
                                     text(move || entry.with(|entry| entry.node.title.clone()))
                                         .text_size(px(13.0))
-                                        .text_color(tokens::fg_primary()),
+                                        .text_color(tokens::fg_primary),
                                 ),
                         )
                 },

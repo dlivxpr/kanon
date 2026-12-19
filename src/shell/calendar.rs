@@ -17,7 +17,12 @@ use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, Milestone, Project, TaskAggregate, TaskStatus};
-use crate::ui::controls::{ButtonKind, app_button, panel_icon_button, submit_field};
+use crate::ui::chrome::{Icon, icon};
+use crate::ui::controls::{
+    ButtonKind, SegmentedKind, SegmentedOption, app_button, panel_icon_button, segmented_control,
+    submit_field,
+};
+use crate::ui::motion::press_scale;
 use crate::ui::theme as tokens;
 
 use super::store::{PREF_CALENDAR_RANGE, Store};
@@ -114,7 +119,7 @@ pub(super) fn calendar_view(store: Store) -> impl IntoElement {
                     text("日历")
                         .text_size(px(28.0))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                 )
                 .child(range_switch(range)),
         )
@@ -147,47 +152,21 @@ pub(super) fn calendar_view(store: Store) -> impl IntoElement {
 /// The native `3 天 / 周 / 月` switch: the Upcoming view's mode-switch
 /// pattern, standing in for the prototype's `seg` control.
 fn range_switch(range: Signal<Range>) -> impl IntoElement {
-    view()
-        .test_id("calendar-range")
-        .flex_row()
-        .gap_1()
-        .children(Range::all().into_iter().map(|option| {
-            let selected = move || range.get() == option;
-            button()
-                .on_press(move |_: &()| range.set(option))
-                .accessibility_label(Some(format!("范围 {}", option.label()).into()))
-                .h(px(28.0))
-                .px_3()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .border_1()
-                .border_color(move || {
-                    if selected() {
-                        tokens::accent()
-                    } else {
-                        tokens::border_default()
-                    }
-                })
-                .bg(move || {
-                    if selected() {
-                        tokens::accent_soft()
-                    } else {
-                        theme().background.opacity(0.0)
-                    }
-                })
-                .text_color(move || {
-                    if selected() {
-                        tokens::accent()
-                    } else {
-                        tokens::fg_body()
-                    }
-                })
-                .hover(|s| s.bg(tokens::control_bg()))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
-                .child(text(option.label()).text_size(px(12.0)))
-                .into_element()
-        }))
+    segmented_control(
+        "日历范围",
+        SegmentedKind::Pills,
+        false,
+        Range::all()
+            .into_iter()
+            .map(|option| {
+                SegmentedOption::new(option, option.label())
+                    .accessibility_label(format!("范围 {}", option.label()))
+            })
+            .collect(),
+        move || range.get(),
+        move |option| range.set(option),
+    )
+    .test_id("calendar-range")
 }
 
 /// The period label (`2026年11月` / `11月16日 — 11月22日`) with the
@@ -218,17 +197,17 @@ fn period_bar(
             })
             .text_size(px(15.0))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(tokens::fg_primary()),
+            .text_color(tokens::fg_primary),
         )
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .gap_1()
-                .child(panel_icon_button("‹", "上一期", move || {
+                .child(panel_icon_button(Icon::Left, "上一期", move || {
                     anchor.set(step(range.get(), anchor.get(), -1));
                 }))
-                .child(panel_icon_button("›", "下一期", move || {
+                .child(panel_icon_button(Icon::Right, "下一期", move || {
                     anchor.set(step(range.get(), anchor.get(), 1));
                 })),
         )
@@ -314,7 +293,7 @@ fn day_cell(
         .min_h(px(76.0))
         .rounded(tokens::radius_row())
         .border_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .bg(move || {
             if is_selected() {
                 tokens::accent_soft()
@@ -394,7 +373,7 @@ fn date_number(
             })
         })
         .active(move |s| s.opacity(0.8))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(text(date.day.to_string()).text_size(px(12.0)).tabular_nums())
@@ -430,14 +409,16 @@ fn task_event(store: Store, aggregate: TaskAggregate, due_flag: bool) -> impl In
             }
         })
         .hover(move |s| {
-            s.bg(if due_flag {
-                tokens::warning_soft()
-            } else {
-                tokens::control_hover()
+            s.bg(move || {
+                if due_flag {
+                    tokens::warning_soft()
+                } else {
+                    tokens::control_hover()
+                }
             })
         })
-        .active(move |s| s.opacity(0.8).scale(0.98))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .active(|s| s.opacity(0.8).scale(press_scale(0.98)))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .transition_transform()
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
@@ -446,7 +427,7 @@ fn task_event(store: Store, aggregate: TaskAggregate, due_flag: bool) -> impl In
             move || {
                 text("截止 ")
                     .text_size(px(10.0))
-                    .text_color(tokens::warning())
+                    .text_color(tokens::warning)
                     .into_element()
             },
         ))
@@ -471,7 +452,7 @@ fn task_event(store: Store, aggregate: TaskAggregate, due_flag: bool) -> impl In
                 text(time.map(|time| store.format_time(time)).unwrap_or_default())
                     .text_size(px(10.0))
                     .tabular_nums()
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
                     .into_element()
             },
         ))
@@ -491,21 +472,21 @@ fn milestone_event(store: Store, project: Project, milestone: Milestone) -> impl
         .px_1()
         .py(px(2.0))
         .rounded(px(4.0))
-        .bg(tokens::info_soft())
-        .hover(|s| s.bg(tokens::control_hover()))
-        .active(|s| s.opacity(0.8).scale(0.98))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .bg(tokens::info_soft)
+        .hover(|s| s.bg(tokens::control_hover))
+        .active(|s| s.opacity(0.8).scale(press_scale(0.98)))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .transition_transform()
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
-        .child(text("◇").text_size(px(10.0)).text_color(tokens::info()))
+        .child(icon(Icon::Diamond, px(10.0)).text_color(tokens::info))
         .child(
             text(title)
                 .text_size(px(11.0))
                 .flex_1()
                 .min_w(px(0.0))
                 .number_of_lines(1)
-                .text_color(tokens::fg_body()),
+                .text_color(tokens::fg_body),
         )
 }
 
@@ -548,7 +529,7 @@ fn quick_add_row(
                 .test_id("calendar-add-submit")
             },
         ))
-        .child(panel_icon_button("✕", "取消添加", move || {
+        .child(panel_icon_button(Icon::Close, "取消添加", move || {
             quick_add_day.set(None);
         }))
 }
@@ -578,21 +559,21 @@ pub(super) fn mini_calendar(store: Store) -> impl IntoElement {
                     })
                     .text_size(px(13.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tokens::fg_primary()),
+                    .text_color(tokens::fg_primary),
                 )
                 .child(
                     view()
                         .flex_row()
                         .items_center()
                         .gap_1()
-                        .child(panel_icon_button("‹", "上一月", move || {
+                        .child(panel_icon_button(Icon::Left, "上一月", move || {
                             let anchor_now = anchor.get();
                             anchor.set(add_months(
                                 LocalDate::new(anchor_now.year, anchor_now.month, 1),
                                 -1,
                             ));
                         }))
-                        .child(panel_icon_button("›", "下一月", move || {
+                        .child(panel_icon_button(Icon::Right, "下一月", move || {
                             let anchor_now = anchor.get();
                             anchor.set(add_months(
                                 LocalDate::new(anchor_now.year, anchor_now.month, 1),
@@ -632,7 +613,8 @@ fn mini_day(store: Store, plan: &Plan, date: LocalDate, month_of: (i32, u8)) -> 
         })
         .accessibility_label(Some(format!("{date} · {count} 项任务").into()))
         .test_id(&format!("mini-day-{date}"))
-        .h(px(30.0))
+        .min_h(px(30.0))
+        .py_0p5()
         .flex_col()
         .items_center()
         .justify_center()
@@ -644,9 +626,9 @@ fn mini_day(store: Store, plan: &Plan, date: LocalDate, month_of: (i32, u8)) -> 
                 theme().background.opacity(0.0)
             }
         })
-        .hover(|s| s.bg(tokens::control_bg()))
+        .hover(|s| s.bg(tokens::control_bg))
         .active(|s| s.opacity(0.8))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .child(

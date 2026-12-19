@@ -7,9 +7,10 @@ use nsh_core::{
     prelude::*,
 };
 
+use super::motion::press_scale;
 use super::theme as tokens;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Sidebar,
     Back,
@@ -24,19 +25,35 @@ pub enum Icon {
     Start,
     Sun,
     Clock,
+    History,
     Tasks,
     Calendar,
     Note,
     Star,
+    StarFilled,
     Tag,
     Books,
     Book,
     Document,
+    Folder,
     Project,
     Trash,
     Settings,
     Brand,
+    Up,
     Down,
+    Left,
+    Right,
+    ExpandAll,
+    CollapseAll,
+    ListView,
+    GridView,
+    NewTab,
+    Locate,
+    Home,
+    Diamond,
+    Warning,
+    Check,
     Outline,
     Links,
     Undo,
@@ -57,6 +74,8 @@ pub enum Icon {
     More,
 }
 
+nsh_core::static_reactive!(Icon: Icon);
+
 impl Icon {
     fn markup(self) -> &'static str {
         macro_rules! svg {
@@ -66,9 +85,36 @@ impl Icon {
             Self::Sidebar => {
                 svg!(r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>"#)
             }
-            Self::Back => svg!(r#"<path d="m15 18-6-6 6-6"/>"#),
-            Self::Forward => svg!(r#"<path d="m9 18 6-6-6-6"/>"#),
+            Self::Back | Self::Left => svg!(r#"<path d="m15 18-6-6 6-6"/>"#),
+            Self::Forward | Self::Right => svg!(r#"<path d="m9 18 6-6-6-6"/>"#),
+            Self::Up => svg!(r#"<path d="m18 15-6-6-6 6"/>"#),
             Self::Down => svg!(r#"<path d="m6 9 6 6 6-6"/>"#),
+            Self::ExpandAll => {
+                svg!(r#"<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>"#)
+            }
+            Self::CollapseAll => {
+                svg!(r#"<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>"#)
+            }
+            Self::ListView => {
+                svg!(r#"<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>"#)
+            }
+            Self::GridView => svg!(
+                r#"<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>"#
+            ),
+            Self::NewTab => svg!(
+                r#"<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#
+            ),
+            Self::Locate => svg!(
+                r#"<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>"#
+            ),
+            Self::Home => {
+                svg!(r#"<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/>"#)
+            }
+            Self::Diamond => svg!(r#"<path d="M12 3 21 12 12 21 3 12Z"/>"#),
+            Self::Warning => svg!(
+                r#"<path d="m10.3 3.9-8.1 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>"#
+            ),
+            Self::Check => svg!(r#"<path d="m5 12 5 5L20 7"/>"#),
             Self::Outline => svg!(r#"<path d="M5 6h14M5 12h10M5 18h6"/>"#),
             Self::Links => svg!(
                 r#"<path d="M10 13a5 5 0 0 0 7.5.5l2.5-2.5a5 5 0 0 0-7-7L11.5 5.5M14 11a5 5 0 0 0-7.5-.5L4 13a5 5 0 0 0 7 7l1.5-1.5"/>"#
@@ -96,6 +142,9 @@ impl Icon {
                 r#"<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>"#
             ),
             Self::Clock => svg!(r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>"#),
+            Self::History => {
+                svg!(r#"<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>"#)
+            }
             Self::Tasks => svg!(
                 r#"<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 12 3 3 7-7"/>"#
             ),
@@ -106,6 +155,9 @@ impl Icon {
             Self::Star => svg!(
                 r#"<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>"#
             ),
+            Self::StarFilled => svg!(
+                r#"<path fill="currentColor" d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>"#
+            ),
             Self::Tag => {
                 svg!(r#"<path d="M3 4h8l10 10-7 7L3 10Z"/><circle cx="7.5" cy="8" r=".8"/>"#)
             }
@@ -114,7 +166,7 @@ impl Icon {
                 r#"<path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 15a2 2 0 0 1 2-2h13M8 7h7"/>"#
             ),
             Self::Document => svg!(r#"<path d="M5 3h9l5 5v13H5Zm9 0v6h5M8 13h8m-8 4h6"/>"#),
-            Self::Project => svg!(
+            Self::Folder | Self::Project => svg!(
                 r#"<path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>"#
             ),
             Self::Trash => svg!(r#"<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5"/>"#),
@@ -153,8 +205,8 @@ impl Icon {
     }
 }
 
-pub fn icon(glyph: impl Fn() -> Icon + 'static, size: Points) -> Svg {
-    svg(move || ImageSrc::svg_markup(glyph().markup()))
+pub fn icon(glyph: impl IntoReactive<Icon>, size: Points) -> Svg {
+    svg(glyph.into_reactive().map(|g| ImageSrc::svg_markup(g.markup())))
         .size(size)
         .flex_shrink(0.0)
         .pointer_events(PointerEvents::None)
@@ -171,13 +223,14 @@ pub fn hint(label: impl IntoReactive<SharedString>) -> nsh_base::TooltipElement 
         .bg(move || theme().popover)
         .child(
             text(label)
+                .allow_font_scaling(false)
                 .text_size(px(12.0))
                 .text_color(move || theme().popover_foreground),
         )
 }
 
 pub fn chrome_button(
-    glyph: impl Fn() -> Icon + 'static,
+    glyph: impl IntoReactive<Icon>,
     label: impl Fn() -> SharedString + Copy + 'static,
     compact: bool,
 ) -> ButtonElement {
@@ -190,10 +243,7 @@ pub fn chrome_button(
         .rounded(tokens::radius_row())
         .text_color(tokens::shell_muted)
         .hover(|s| s.bg(tokens::shell_surface).text_color(tokens::shell_fg))
-        .active(|s| {
-            s.bg(tokens::shell_surface_active)
-                .scale(if reduce_motion() { 1.0 } else { 0.95 })
-        })
+        .active(|s| s.bg(tokens::shell_surface_active).scale(press_scale(0.95)))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .disabled_style(|s| s.opacity(0.4))
         .transition_colors()
@@ -218,7 +268,7 @@ pub fn search_dialog(
         .p_4()
         .items_center()
         .justify_center()
-        .bg(move || tokens::shell_fg().opacity(0.24))
+        .bg(tokens::overlay)
         .child(
             nsh_base::command()
                 .bind_motion(&enter)

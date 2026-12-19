@@ -4,16 +4,21 @@
 //! in-book filtering, locate-current, expand/collapse-all, per-node
 //! expand state persisted in SQLite).
 
-use nsh_base::{context_menu, menu, menu_item, menu_separator, theme};
+use std::collections::{HashMap, HashSet};
+
+use nsh_base::theme;
+use nsh_core::PointerEvents;
 use nsh_core::prelude::*;
-use nsh_core::{TouchEvent, TouchPhase};
+use nsh_core::FadingEdge;
 
 use crate::domain::{BookStats, CatalogEntry, KnowledgeBase, KnowledgeBasePatch};
 use crate::shell::store::Store;
 use crate::shell::tabs::Route;
+use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, app_button, empty_state, input_field, panel_icon_button, section_heading,
-    submit_field,
+    ButtonKind, app_button, app_button_icon, app_context_menu, app_menu, app_menu_danger_item,
+    app_menu_item, app_menu_item_row, app_menu_separator, dialog_card, drag_preview_capsule,
+    empty_state, input_field, panel_icon_button, popup_surface, section_heading, submit_field,
 };
 use crate::ui::theme as tokens;
 
@@ -59,6 +64,7 @@ enum PendingCreate {
 #[derive(Clone, Copy)]
 struct CatalogCtx {
     store: Store,
+    book_id: i64,
     focus: CatalogFocus,
     nav: CatalogNav,
     filter: Signal<String>,
@@ -67,15 +73,17 @@ struct CatalogCtx {
     /// rename field takes the row's place, like `book_edit_form` on the
     /// shelf.
     renaming: Signal<Option<i64>>,
-    /// The rename field's draft: only one row renames at a time, so the
-    /// rows share it.
-    rename_draft: Signal<String>,
-    /// Locate-current's target: the row with this node id reveals itself
-    /// (expands the chain first, then scrolls itself into view).
-    reveal: Signal<Option<i64>>,
-    /// The row drag's shared state (measure registry, live target,
-    /// dragged node), like the board's `BoardDrag`.
+    /// Per-node rename drafts keyed by Catalog Node ID so cell
+    /// recycling never carries a draft onto an unrelated node.
+    rename_drafts: Signal<HashMap<i64, String>>,
+    /// Native drag-and-drop state shared across the catalog tree.
     drag: CatalogDrag,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CatalogNodeDrag {
+    book_id: i64,
+    node_id: i64,
 }
 
 /// Where a dragged row would land on its target (docs/kanon.html's
@@ -95,55 +103,48 @@ struct DropTarget {
     zone: DropZone,
 }
 
-/// The catalog row drag's shared state: every mounted row's ref for the
-/// pan-start measurement, the measured rectangles for the release
-/// hit-test, the dragged node, and the live target for the row
-/// highlight. Rows register/unregister themselves; the pan lives on each
-/// row like the board card's, committed through
-/// `Store::move_catalog_node`.
+/// Shared native drag state for the catalog tree (`drag_value` +
+/// `drag_preview` + `can_drop` + `on_drag_over` + `on_drop`).
 #[derive(Clone, Copy)]
 struct CatalogDrag {
-    /// Mounted rows' element refs, keyed by node id.
-    rows: Stored<Vec<(i64, ElementRef)>>,
-    /// Row bounds in root coordinates, measured when a drag starts.
-    rects: Signal<Vec<(i64, Bounds<Points>)>>,
     /// The node being dragged (`None` while no drag runs).
     active: Signal<Option<i64>>,
-    /// The drop target under the pointer, for the row highlight.
+    /// The drop target under the pointer, for the row indicator.
     target: Signal<Option<DropTarget>>,
+    seq: Signal<u64>,
+    owner: Owner,
 }
 
 impl CatalogDrag {
     fn new() -> Self {
         Self {
-            rows: stored(Vec::new()),
-            rects: signal(Vec::new()),
             active: signal(None),
             target: signal(None),
+            seq: signal(0),
+            owner: Owner::current(),
         }
     }
 
-    /// Remeasures every mounted row; unmounted rows (filtered or
-    /// trashed) drop out of the hit-test.
-    fn measure_rows(&self) {
-        let rects = self.rects;
-        let rows = self.rows.get();
-        rects.set(Vec::new());
-        spawn(async move {
-            let mut measured = Vec::with_capacity(rows.len());
-            for (node, reference) in rows {
-                if let Some(measurement) = reference.measure().await {
-                    measured.push((
-                        node,
-                        Bounds {
-                            origin: measurement.page,
-                            size: measurement.frame.size,
-                        },
-                    ));
+    fn enter(self, dragged: i64) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(Some(dragged));
+    }
+
+    fn schedule_leave_clear(self) {
+        let seq = self.seq.get_untracked();
+        self.owner.run(|| {
+            spawn(async move {
+                if self.seq.get_untracked() == seq {
+                    self.active.set(None);
                 }
-            }
-            rects.set(measured);
+            });
         });
+    }
+
+    fn clear(self) {
+        self.seq.update(|s| *s = s.wrapping_add(1));
+        self.active.set(None);
+        self.target.set(None);
     }
 }
 
@@ -184,7 +185,7 @@ pub fn kb_shelf(store: Store) -> impl IntoElement {
                             text("知识库")
                                 .text_size(px(28.0))
                                 .font_weight(FontWeight::BOLD)
-                                .text_color(tokens::fg_primary()),
+                                .text_color(tokens::fg_primary),
                         )
                         .child(
                             view()
@@ -195,7 +196,7 @@ pub fn kb_shelf(store: Store) -> impl IntoElement {
                                     move || grid.get(),
                                     move || {
                                         panel_icon_button(
-                                            "☰",
+                                            Icon::ListView,
                                             "切换为列表视图",
                                             move || grid.set(false),
                                         )
@@ -205,15 +206,16 @@ pub fn kb_shelf(store: Store) -> impl IntoElement {
                                     move || !grid.get(),
                                     move || {
                                         panel_icon_button(
-                                            "▦",
+                                            Icon::GridView,
                                             "切换为卡片网格",
                                             move || grid.set(true),
                                         )
                                     },
                                 ))
-                                .child(app_button(
+                                .child(app_button_icon(
                                     ButtonKind::Primary,
-                                    "＋ 新建知识库",
+                                    Icon::Plus,
+                                    "新建知识库",
                                     move || {
                                         creating.set(true);
                                     },
@@ -306,7 +308,7 @@ pub fn kb_shelf(store: Store) -> impl IntoElement {
                             move || {
                                 empty_state(
                                     "书架是空的",
-                                    "点击右上角「＋ 新建知识库」创建第一本知识库",
+                                    "点击右上角「新建知识库」创建第一本知识库",
                                 )
                             },
                         ))
@@ -373,16 +375,24 @@ fn book_card(
                 .min_w(px(0.0))
                 .gap_1()
                 .child(
-                    nsh_base::button()
-                        .on_press(open)
-                        .accessibility_label(Some(format!("打开知识库 {title}").into()))
-                        .items_center()
+                    view()
+                        .on_aux_click(move |event: &AuxClickEvent| {
+                            if event.button == AuxClickButton::Middle {
+                                store.open_in_new_tab_route(Route::Book(id));
+                            }
+                        })
                         .child(
-                            text(title.clone())
-                                .text_size(px(14.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tokens::fg_primary())
-                                .number_of_lines(1),
+                            nsh_base::button()
+                                .on_press(open)
+                                .accessibility_label(Some(format!("打开知识库 {title}").into()))
+                                .items_center()
+                                .child(
+                                    text(title.clone())
+                                        .text_size(px(14.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(tokens::fg_primary)
+                                        .number_of_lines(1),
+                                ),
                         ),
                 )
                 .child(
@@ -394,7 +404,7 @@ fn book_card(
                             .unwrap_or_else(|| "这本知识库还没有简介".to_owned())
                     })
                     .text_size(px(12.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
                     .number_of_lines(1),
                 )
                 .child(stats_line(store, id))
@@ -416,57 +426,29 @@ fn book_card(
                         tokens::fg_muted()
                     }
                 })
-                .hover(|s| s.bg(tokens::control_bg()))
-                .child(
-                    text(move || {
+                .hover(|s| s.bg(tokens::control_bg))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                .child(icon(
+                    move || {
                         if store.knowledge_base(id).is_some_and(|kb| kb.favorited) {
-                            "★"
+                            Icon::StarFilled
                         } else {
-                            "☆"
+                            Icon::Star
                         }
-                    })
-                    .text_size(px(14.0)),
-                )
+                    },
+                    px(14.0),
+                ))
                 .into_element(),
-            menu()
-                .offset(px(4.0))
-                .popup_style(|s| {
-                    s.p_1()
-                        .rounded(tokens::radius_card())
-                        .bg(theme().popover)
-                        .shadow_md()
-                        .w(px(180.0))
-                })
+            app_menu()
+                .popup_style(|s| popup_surface(s).w(px(180.0)))
                 .trigger(
-                    panel_icon_button("⋯", "更多", || {})
+                    panel_icon_button(Icon::More, "更多", || {})
                         .accessibility_label(Some(format!("更多 {title}").into())),
                 )
-                .child(
-                    menu_item()
-                        .on_select(move || editing.set(Some(id)))
-                        .px_3()
-                        .py_2()
-                        .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover()))
-                        .child(
-                            text("编辑信息")
-                                .text_size(px(13.0))
-                                .text_color(tokens::fg_primary()),
-                        ),
-                )
-                .child(
-                    menu_item()
-                        .on_select(move || store.trash_knowledge_base(id))
-                        .px_3()
-                        .py_2()
-                        .rounded(tokens::radius_row())
-                        .hover(|s| s.bg(tokens::control_hover()))
-                        .child(
-                            text("移入回收站")
-                                .text_size(px(13.0))
-                                .text_color(tokens::danger()),
-                        ),
-                )
+                .child(app_menu_item("编辑信息", move || editing.set(Some(id))))
+                .child(app_menu_danger_item("移入回收站", move || {
+                    store.trash_knowledge_base(id)
+                }))
                 .into_element(),
         ]
     };
@@ -481,17 +463,21 @@ fn book_card(
             .py(if tile { px(10.0) } else { px(6.0) })
             .rounded(tokens::radius_card())
             .border_1()
-            .border_color(if tile {
-                tokens::border_subtle()
-            } else {
-                theme().background.opacity(0.0)
+            .border_color(move || {
+                if tile {
+                    tokens::border_subtle()
+                } else {
+                    theme().background.opacity(0.0)
+                }
             })
-            .bg(if tile {
-                theme().card
-            } else {
-                theme().background.opacity(0.0)
+            .bg(move || {
+                if tile {
+                    theme().card
+                } else {
+                    theme().background.opacity(0.0)
+                }
             })
-            .hover(|s| s.bg(tokens::control_hover()))
+            .hover(|s| s.bg(tokens::control_hover))
             .children(card_children());
         if tile {
             row.w(px(216.0)).flex_none().into_element()
@@ -517,7 +503,7 @@ fn stats_line(store: Store, book_id: i64) -> impl IntoElement {
     })
     .text_size(px(11.0))
     .tabular_nums()
-    .text_color(tokens::fg_muted())
+    .text_color(tokens::fg_muted)
 }
 
 /// The inline edit form of one shelf book: name and description.
@@ -543,7 +529,7 @@ fn book_edit_form(store: Store, id: i64, editing: Signal<Option<i64>>) -> impl I
         .py_3()
         .rounded(tokens::radius_card())
         .border_1()
-        .border_color(tokens::accent())
+        .border_color(tokens::accent)
         .bg(move || theme().card)
         .child(submit_field(
             "名称",
@@ -649,6 +635,14 @@ pub fn book_shell(
                 .child(when(
                     move || narrow() && drawer.get(),
                     move || {
+                        on_key_with(
+                            "escape",
+                            nsh_core::element::KeyOptions {
+                                when: nsh_core::keymap::When::Always,
+                                ..Default::default()
+                            },
+                            move |_| drawer.set(false),
+                        );
                         view()
                             .absolute()
                             .inset_0()
@@ -657,7 +651,7 @@ pub fn book_shell(
                                 nsh_base::button()
                                     .on_press(on_close)
                                     .flex_1()
-                                    .bg(theme().background.opacity(0.35))
+                                    .bg(move || theme().background.opacity(0.35))
                                     .accessibility_label("关闭目录"),
                             )
                             .child(
@@ -677,7 +671,7 @@ pub(crate) fn catalog_reopen(open: impl Fn() + 'static) -> impl IntoElement {
         .items_center()
         .px_3()
         .py_2()
-        .child(app_button(ButtonKind::Soft, "☰ 目录", open).accessibility_label("展开目录"))
+        .child(app_button_icon(ButtonKind::Soft, Icon::ListView, "目录", open).accessibility_label("展开目录"))
 }
 
 // ---------------------------------------------------------------------
@@ -699,15 +693,17 @@ pub fn catalog_sidebar(
     let pending = signal(None::<PendingCreate>);
     let draft = signal(String::new());
     let renaming = signal(None::<i64>);
-    let rename_draft = signal(String::new());
+    let rename_drafts = signal(HashMap::<i64, String>::new());
     let reveal = signal(None::<i64>);
+    let tree_ref = element_ref();
     let drag = CatalogDrag::new();
     let dismiss_overlay = move || {
         if overlay {
             on_close();
         }
     };
-    let outline = move || {
+    let outline = computed(move || {
+        store.bump.get();
         let entries = store.catalog_outline(book_id);
         // A Project's Linked Documents sub-view browses only the linked
         // grouping node's subtree, like the prototype's
@@ -718,12 +714,33 @@ pub fn catalog_sidebar(
             } => scope_to_subtree(&entries, root),
             _ => entries,
         }
-    };
-    let visible = computed(move || visible_entries(&outline(), &filter.get()));
+    });
+    let parent_ids = computed(move || {
+        outline.with(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| entry.node.parent_id)
+                .collect::<HashSet<i64>>()
+        })
+    });
+    let visible = computed(move || outline.with(|entries| visible_entries(entries, &filter.get())));
     let all_expanded = move || {
-        let entries = outline();
-        !entries.is_empty() && entries.iter().all(|entry| entry.node.expanded)
+        outline.with(|entries| {
+            !entries.is_empty() && entries.iter().all(|entry| entry.node.expanded)
+        })
     };
+    // Locate-current resolves against the virtualized flattened list
+    // in the parent so off-screen target rows scroll into the viewport.
+    effect(move || {
+        let Some(target_id) = reveal.get() else {
+            return;
+        };
+        let idx = visible.with(|rows| rows.iter().position(|entry| entry.node.id == target_id));
+        reveal.set(None);
+        if let Some(idx) = idx {
+            tree_ref.scroll_to_index(idx as u32, Percentage(0.5), px(0.0), false);
+        }
+    });
     // Where a root-level `新建文档` lands: the top of the book root in a
     // book shell, the linked grouping node in a Project's Linked
     // Documents sub-view (ADR-0001).
@@ -736,9 +753,9 @@ pub fn catalog_sidebar(
         .h_full()
         .min_h(px(0.0))
         .flex_col()
-        .bg(tokens::panel_subtle())
+        .bg(tokens::panel_subtle)
         .border_r_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             // The close action folds the inline panel or dismisses the drawer.
             view()
@@ -748,7 +765,7 @@ pub fn catalog_sidebar(
                 .px_2()
                 .py_2()
                 .child(book_switcher(store, book_id).flex_1().min_w(px(0.0)))
-                .child(panel_icon_button("✕", "收起目录", on_close)),
+                .child(panel_icon_button(Icon::Close, "收起目录", on_close)),
         )
         .child(
             // The tool row (docs/ui-design.md §3.3): the in-book filter
@@ -773,7 +790,7 @@ pub fn catalog_sidebar(
                                     "新建文档".to_owned(),
                                     format!(
                                         "在「{}」下新建文档，回车创建",
-                                        node_title(store, &outline(), parent)
+                                        outline.with(|entries| node_title(store, entries, parent))
                                     ),
                                 ),
                                 None => (
@@ -786,7 +803,7 @@ pub fn catalog_sidebar(
                                     "新建子分组".to_owned(),
                                     format!(
                                         "在「{}」下新建分组，回车创建",
-                                        node_title(store, &outline(), parent)
+                                        outline.with(|entries| node_title(store, entries, parent))
                                     ),
                                 ),
                                 None => (
@@ -801,7 +818,7 @@ pub fn catalog_sidebar(
                             .child(
                                 text(label)
                                     .text_size(px(11.0))
-                                    .text_color(tokens::fg_muted()),
+                                    .text_color(tokens::fg_muted),
                             )
                             .child(
                                 view()
@@ -822,7 +839,7 @@ pub fn catalog_sidebar(
                                         })
                                         .test_id("catalog-create"),
                                     )
-                                    .child(panel_icon_button("✕", "取消创建", move || {
+                                    .child(panel_icon_button(Icon::Close, "取消创建", move || {
                                         pending.set(None);
                                         draft.set(String::new());
                                     })),
@@ -845,53 +862,18 @@ pub fn catalog_sidebar(
                                 .test_id("catalog-filter"),
                             )
                             .child(
-                                menu()
-                                    .offset(px(4.0))
-                                    .popup_style(|s| {
-                                        s.p_1()
-                                            .rounded(tokens::radius_card())
-                                            .bg(theme().popover)
-                                            .shadow_md()
-                                            .w(px(200.0))
-                                    })
+                                app_menu()
+                                    .popup_style(|s| popup_surface(s).w(px(200.0)))
                                     .trigger(
-                                        panel_icon_button("＋", "新建", move || {})
+                                        panel_icon_button(Icon::Plus, "新建", move || {})
                                             .test_id("catalog-new"),
                                     )
-                                    .child(
-                                        menu_item()
-                                            .on_select(move || {
-                                                pending.set(Some(PendingCreate::Document {
-                                                    parent: None,
-                                                }));
-                                            })
-                                            .px_3()
-                                            .py_2()
-                                            .rounded(tokens::radius_row())
-                                            .hover(|s| s.bg(tokens::control_hover()))
-                                            .child(
-                                                text("在顶部新建文档")
-                                                    .text_size(px(13.0))
-                                                    .text_color(tokens::fg_primary()),
-                                            ),
-                                    )
-                                    .child(
-                                        menu_item()
-                                            .on_select(move || {
-                                                pending.set(Some(PendingCreate::Group {
-                                                    parent: None,
-                                                }));
-                                            })
-                                            .px_3()
-                                            .py_2()
-                                            .rounded(tokens::radius_row())
-                                            .hover(|s| s.bg(tokens::control_hover()))
-                                            .child(
-                                                text("在顶部新建分组")
-                                                    .text_size(px(13.0))
-                                                    .text_color(tokens::fg_primary()),
-                                            ),
-                                    ),
+                                    .child(app_menu_item("在顶部新建文档", move || {
+                                        pending.set(Some(PendingCreate::Document { parent: None }));
+                                    }))
+                                    .child(app_menu_item("在顶部新建分组", move || {
+                                        pending.set(Some(PendingCreate::Group { parent: None }));
+                                    })),
                             )
                     },
                 )),
@@ -922,7 +904,7 @@ pub fn catalog_sidebar(
                                 _ => "目录".to_owned(),
                             })
                             .text_size(px(11.0))
-                            .text_color(tokens::fg_muted())
+                            .text_color(tokens::fg_muted)
                             .flex_1()
                             .min_w(px(0.0)),
                         )
@@ -931,7 +913,7 @@ pub fn catalog_sidebar(
                                 move || focus != CatalogFocus::Home,
                                 move || {
                                     view().child(panel_icon_button(
-                                        "◎",
+                                        Icon::Locate,
                                         "定位当前文档",
                                         move || {
                                             if let CatalogFocus::Document(doc_id) = focus {
@@ -939,18 +921,17 @@ pub fn catalog_sidebar(
                                                 if let Some(node) =
                                                     store.catalog_node_of_document(doc_id)
                                                 {
-                                                    for ancestor in
-                                                        ancestor_ids(&outline(), node.id)
-                                                    {
+                                                    let ancestors = outline.with_untracked(|entries| {
+                                                        ancestor_ids(entries, node.id)
+                                                    });
+                                                    for ancestor in ancestors {
                                                         store.set_node_expanded(ancestor, true);
                                                     }
                                                     store.set_node_expanded(node.id, true);
                                                     // The chain is open: the
-                                                    // row itself scrolls into
-                                                    // view once it renders
-                                                    // (docs/kanon.html's
-                                                    // locate ends in a
-                                                    // scrollIntoView).
+                                                    // parent-owned effect jumps
+                                                    // the virtualized list to
+                                                    // reveal this node.
                                                     reveal.set(Some(node.id));
                                                 }
                                             }
@@ -963,60 +944,91 @@ pub fn catalog_sidebar(
                         .child(when(
                             move || !all_expanded(),
                             move || {
-                                panel_icon_button("⤢", "全部展开", move || {
+                                panel_icon_button(Icon::ExpandAll, "全部展开", move || {
                                     store.set_catalog_expanded_all(book_id, true)
                                 })
                             },
                         ))
                         .child(when(all_expanded, move || {
-                            panel_icon_button("⤡", "全部收起", move || {
+                            panel_icon_button(Icon::CollapseAll, "全部收起", move || {
                                 store.set_catalog_expanded_all(book_id, false)
                             })
                         })),
                 ),
         )
         .child(
-            scroll()
-                .flex_1()
-                .min_h(px(0.0))
-                .child(
-                    view()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .p_2()
-                        .child(when(
-                            move || outline().is_empty(),
-                            move || {
-                                empty_state(
-                                    "这本书还没有目录",
-                                    "用上方「＋ 新建」在顶部添加第一篇文档",
-                                )
-                            },
-                        ))
-                        .child(each(
-                            visible,
-                            |entry: &CatalogEntry| entry.node.id,
-                            move |entry, _index| {
-                                catalog_row(
-                                    CatalogCtx {
-                                        store,
-                                        focus,
-                                        nav,
-                                        filter,
-                                        pending,
-                                        renaming,
-                                        rename_draft,
-                                        reveal,
-                                        drag,
-                                    },
-                                    entry,
-                                    outline,
-                                    dismiss_overlay,
-                                )
-                            },
-                        )),
-                )
-                .test_id("catalog-tree"),
+            list(
+                move || visible.with(Vec::len),
+                move |at| {
+                    let entry =
+                        computed(move || visible.with(|rows| rows.get(at.index()).cloned()));
+                    catalog_row(
+                        CatalogCtx {
+                            store,
+                            book_id,
+                            focus,
+                            nav,
+                            filter,
+                            pending,
+                            renaming,
+                            rename_drafts,
+                            drag,
+                        },
+                        entry,
+                        outline,
+                        parent_ids,
+                        dismiss_overlay,
+                    )
+                },
+            )
+            .role(AccessibilityRole::Tree)
+            .label("知识库目录")
+            .element_ref(&tree_ref)
+            .key_at(move |i| {
+                visible.with(|rows| rows.get(i).map_or(0, |entry| entry.node.id))
+            })
+            .estimated_item_size(px(32.0))
+            .fading_edge_length(move || {
+                if store.trashed_catalog_nodes(book_id).is_empty() {
+                    FadingEdge::both(px(12.0))
+                } else {
+                    FadingEdge {
+                        start: px(12.0),
+                        end: px(0.0),
+                    }
+                }
+            })
+            .content_padding(px(8.0))
+            .row_gap(px(2.0))
+            .flex_1()
+            .min_h(px(0.0))
+            .can_drop(move |value: &DragValue| {
+                value
+                    .downcast_ref::<CatalogNodeDrag>()
+                    .is_some_and(|dragged| dragged.book_id == book_id)
+            })
+            .on_drag_enter(move |event: &DragEvent| {
+                if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>() {
+                    drag.enter(dragged.node_id);
+                }
+                drag.target.set(None);
+            })
+            .on_drag_leave(move |_: &DragEvent| {
+                drag.schedule_leave_clear();
+            })
+            .on_drop(move |_: &DragEvent| {
+                drag.clear();
+            })
+            .empty(when(
+                move || outline.with(Vec::is_empty),
+                move || {
+                    empty_state(
+                        "这本书还没有目录",
+                        "用上方「新建」在顶部添加第一篇文档",
+                    )
+                },
+            ))
+            .test_id("catalog-tree"),
         )
         .child(when(
             move || !store.trashed_catalog_nodes(book_id).is_empty(),
@@ -1026,12 +1038,12 @@ pub fn catalog_sidebar(
                     .gap_1()
                     .p_2()
                     .border_t_1()
-                    .border_color(tokens::border_subtle())
+                    .border_color(tokens::border_subtle)
                     .child(section_heading("最近删除"))
                     .child(
                         text("恢复会带回它的整个子树")
                             .text_size(px(11.0))
-                            .text_color(tokens::fg_muted()),
+                            .text_color(tokens::fg_muted),
                     )
                     .child(each(
                         move || store.trashed_catalog_nodes(book_id),
@@ -1044,19 +1056,22 @@ pub fn catalog_sidebar(
                                 .px_2()
                                 .py_1()
                                 .child(
-                                    text(move || {
-                                        if node.with(|node| node.document_id.is_some()) {
-                                            "📄"
-                                        } else {
-                                            "📁"
-                                        }
-                                    })
-                                    .text_size(px(12.0)),
+                                    icon(
+                                        move || {
+                                            if node.with(|node| node.document_id.is_some()) {
+                                                Icon::Document
+                                            } else {
+                                                Icon::Folder
+                                            }
+                                        },
+                                        px(13.0),
+                                    )
+                                    .text_color(tokens::fg_muted),
                                 )
                                 .child(
                                     text(move || node.with(|node| node.title.clone()))
                                         .text_size(px(12.0))
-                                        .text_color(tokens::fg_muted())
+                                        .text_color(tokens::fg_muted)
                                         .number_of_lines(1)
                                         .flex_1(),
                                 )
@@ -1076,13 +1091,13 @@ pub fn catalog_sidebar(
                                             )
                                         })
                                         .focus_visible(|s| {
-                                            s.outline(px(2.0)).outline_color(tokens::accent())
+                                            s.outline(px(2.0)).outline_color(tokens::accent_ink)
                                         })
                                         .px_2()
                                         .py_1()
                                         .rounded(tokens::radius_row())
-                                        .text_color(tokens::info())
-                                        .hover(|s| s.bg(tokens::control_hover()))
+                                        .text_color(tokens::info)
+                                        .hover(|s| s.bg(tokens::control_hover))
                                         .child(text("恢复").text_size(px(12.0))),
                                 )
                         },
@@ -1163,36 +1178,18 @@ fn move_catalog_node_to_top(store: Store, id: i64) {
     store.move_catalog_node(id, None, 0);
 }
 
-/// The drop target under `at` (root coordinates): the first measured row
-/// the point falls in, other than the dragged node and its descendants
-/// (a drop there would cycle). The zone follows docs/kanon.html's
-/// catalog drop — the top quarter inserts before the row, the center
-/// half nests into it, the bottom quarter inserts after.
-fn catalog_drop_target(
-    rects: &[(i64, Bounds<Points>)],
-    outline: &[CatalogEntry],
-    dragged: i64,
-    at: Point<Points>,
-) -> Option<DropTarget> {
-    rects
-        .iter()
-        .find(|(node, bounds)| {
-            *node != dragged
-                && bounds.contains(&at)
-                && !ancestor_ids(outline, *node).contains(&dragged)
-        })
-        .map(|(node, bounds)| {
-            let span = bounds.size.height.0.max(1.0);
-            let pos = (at.y - bounds.origin.y).0 / span;
-            let zone = if pos <= 0.25 {
-                DropZone::Before
-            } else if pos >= 0.75 {
-                DropZone::After
-            } else {
-                DropZone::Child
-            };
-            DropTarget { node: *node, zone }
-        })
+/// Maps a pointer position inside a catalog row to its 3-zone drop intent:
+/// top 25% inserts before, middle 50% reparents as child, bottom 25% inserts after.
+fn catalog_drop_zone(position: Point<Points>, size: Size<Points>) -> DropZone {
+    let span = size.height.0.max(1.0);
+    let ratio = position.y.0 / span;
+    if ratio <= 0.25 {
+        DropZone::Before
+    } else if ratio >= 0.75 {
+        DropZone::After
+    } else {
+        DropZone::Child
+    }
 }
 
 /// Commits a catalog drop through `Store::move_catalog_node`: the child
@@ -1252,65 +1249,49 @@ fn catalog_node_menu_items(
     title: impl Fn() -> String + Copy + 'static,
     pending: Signal<Option<PendingCreate>>,
     renaming: Signal<Option<i64>>,
-    rename_draft: Signal<String>,
+    rename_drafts: Signal<HashMap<i64, String>>,
     rename_locked: impl Fn() -> bool + Copy + 'static,
 ) -> Vec<AnyElement> {
-    fn item(
-        label: &'static str,
-        color: fn() -> AdaptiveColor,
-        on_select: impl Fn() + 'static,
-    ) -> AnyElement {
-        menu_item()
-            .on_select(on_select)
-            .px_3()
-            .py_2()
-            .rounded(tokens::radius_row())
-            .hover(|s| s.bg(tokens::control_hover()))
-            .child(text(label).text_size(px(13.0)).text_color(color()))
-            .into_element()
-    }
-    let separator = || {
-        menu_separator()
-            .h(px(1.0))
-            .my_1()
-            .bg(tokens::border_subtle())
-            .into_element()
-    };
+    let separator = || app_menu_separator().into_element();
     vec![
-        item("新建子分组", tokens::fg_primary, move || {
-            let parent = Some(node_id());
-            pending.set(Some(PendingCreate::Group { parent }));
-        }),
+        app_menu_item("新建子分组", move || {
+            let id = node_id();
+            if id != 0 {
+                pending.set(Some(PendingCreate::Group { parent: Some(id) }));
+            }
+        })
+        .into_element(),
         separator(),
-        menu_item()
-            .disabled(rename_locked)
-            .on_select(move || {
-                rename_draft.set(title());
-                renaming.set(Some(node_id()));
-            })
-            .px_3()
-            .py_2()
-            .rounded(tokens::radius_row())
-            .hover(|s| s.bg(tokens::control_hover()))
-            .child(
-                text("重命名")
-                    .text_size(px(13.0))
-                    .text_color(tokens::fg_primary()),
-            )
-            .into_element(),
-        item("上移", tokens::fg_primary, move || {
+        app_menu_item("重命名", move || {
+            let id = node_id();
+            if id == 0 {
+                return;
+            }
+            let current_title = title();
+            rename_drafts.update(|drafts| {
+                drafts.insert(id, current_title);
+            });
+            renaming.set(Some(id));
+        })
+        .disabled(rename_locked)
+        .into_element(),
+        app_menu_item("上移", move || {
             move_catalog_node_rel(store, node_id(), -1)
-        }),
-        item("下移", tokens::fg_primary, move || {
+        })
+        .into_element(),
+        app_menu_item("下移", move || {
             move_catalog_node_rel(store, node_id(), 1)
-        }),
-        item("移到目录顶层", tokens::fg_primary, move || {
+        })
+        .into_element(),
+        app_menu_item("移到目录顶层", move || {
             move_catalog_node_to_top(store, node_id())
-        }),
+        })
+        .into_element(),
         separator(),
-        item("移入回收站", tokens::danger, move || {
+        app_menu_danger_item("移入回收站", move || {
             store.trash_catalog_node(node_id())
-        }),
+        })
+        .into_element(),
     ]
 }
 
@@ -1319,62 +1300,67 @@ fn home_row(
     book_id: i64,
     focus: CatalogFocus,
     nav: CatalogNav,
-    dismiss_overlay: impl Fn() + 'static,
-) -> nsh_base::ButtonElement {
+    dismiss_overlay: impl Fn() + Copy + 'static,
+) -> impl IntoElement {
     let active = focus == CatalogFocus::Home;
-    nsh_base::button()
-        .on_press(move || {
-            dismiss_overlay();
-            match nav {
-                CatalogNav::Book => store.open_book(book_id),
-                CatalogNav::Project { .. } => store.set_project_document(None),
-            }
-        })
-        .accessibility_label("首页")
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
-        .h(px(30.0))
+    view()
         .w_full()
-        .flex_row()
-        .justify_start()
-        .items_center()
-        .gap_2()
-        .px_2()
-        .rounded(tokens::radius_row())
-        .bg(move || {
-            if active {
-                tokens::accent_soft()
-            } else {
-                theme().background.opacity(0.0)
+        .on_aux_click(move |event: &AuxClickEvent| {
+            if event.button == AuxClickButton::Middle && matches!(nav, CatalogNav::Book) {
+                dismiss_overlay();
+                store.open_in_new_tab_route(Route::Book(book_id));
             }
         })
-        .text_color(move || {
-            if active {
-                tokens::accent()
-            } else {
-                tokens::fg_muted()
-            }
-        })
-        .hover(|s| s.bg(tokens::control_hover()))
-        .child(text("🏠").text_size(px(13.0)))
-        .child(text("首页").text_size(px(13.0)))
+        .child(
+            nsh_base::button()
+                .on_press(move || {
+                    dismiss_overlay();
+                    match nav {
+                        CatalogNav::Book => store.open_book(book_id),
+                        CatalogNav::Project { .. } => store.set_project_document(None),
+                    }
+                })
+                .accessibility_label("首页")
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                .min_h(px(30.0))
+                .py_0p5()
+                .w_full()
+                .flex_row()
+                .justify_start()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .rounded(tokens::radius_row())
+                .bg(move || {
+                    if active {
+                        tokens::accent_soft()
+                    } else {
+                        theme().background.opacity(0.0)
+                    }
+                })
+                .text_color(move || {
+                    if active {
+                        tokens::accent()
+                    } else {
+                        tokens::fg_muted()
+                    }
+                })
+                .hover(|s| s.bg(tokens::control_hover))
+                .child(icon(Icon::Home, px(14.0)))
+                .child(text("首页").text_size(px(13.0))),
+        )
 }
 
 fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
-    menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(theme().popover)
-                .shadow_md()
-                .max_w(px(260.0))
-        })
+    app_menu()
+        .popup_style(|s| popup_surface(s).max_w(px(260.0)))
         .trigger(
             nsh_base::button()
                 .accessibility_label("切换知识库")
                 .test_id("book-switcher")
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
-                .h(px(30.0))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                .min_h(px(30.0))
+                .py_0p5()
                 .w_full()
                 .flex_row()
                 .justify_start()
@@ -1384,8 +1370,8 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                 .px_2()
                 .rounded(tokens::radius_row())
                 .bg(move || theme().background.opacity(0.0))
-                .text_color(tokens::fg_primary())
-                .hover(|s| s.bg(tokens::control_hover()))
+                .text_color(tokens::fg_primary)
+                .hover(|s| s.bg(tokens::control_hover))
                 .child(
                     text(move || {
                         store
@@ -1408,13 +1394,13 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                     .min_w(px(0.0))
                     .flex_1(),
                 )
-                .child(text("▾").text_size(px(11.0)).text_color(tokens::fg_muted())),
+                .child(icon(Icon::Down, px(12.0)).text_color(tokens::fg_muted)),
         )
         .child(each(
             move || store.knowledge_bases(),
             |kb: &KnowledgeBase| kb.id,
             move |kb, _index| {
-                menu_item()
+                app_menu_item_row()
                     .on_select(move || {
                         let id = kb.with(|kb| kb.id);
                         if id != book_id {
@@ -1424,10 +1410,6 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                     .accessibility_label(move || {
                         Some(format!("切换到 {}", kb.with(|kb| kb.name.clone())).into())
                     })
-                    .px_3()
-                    .py_2()
-                    .rounded(tokens::radius_row())
-                    .hover(|s| s.bg(tokens::control_hover()))
                     .child(
                         text(move || {
                             format!(
@@ -1437,27 +1419,25 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                             )
                         })
                         .text_size(px(13.0))
-                        .text_color(tokens::fg_primary()),
+                        .text_color(tokens::fg_primary),
                     )
             },
         ))
+        .child(app_menu_separator())
         .child(
-            menu_separator()
-                .h(px(1.0))
-                .my_1()
-                .bg(tokens::border_subtle()),
-        )
-        .child(
-            menu_item()
+            app_menu_item_row()
                 .on_select(move || store.open_or_focus(Route::KnowledgeBases))
-                .px_3()
-                .py_2()
-                .rounded(tokens::radius_row())
-                .hover(|s| s.bg(tokens::control_hover()))
                 .child(
-                    text("＋ 新建知识库")
-                        .text_size(px(13.0))
-                        .text_color(tokens::accent()),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(icon(Icon::Plus, px(13.0)).text_color(tokens::accent))
+                        .child(
+                            text("新建知识库")
+                                .text_size(px(13.0))
+                                .text_color(tokens::accent),
+                        ),
                 ),
         )
 }
@@ -1467,82 +1447,84 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
 /// creates a child group, reorders/reparents, or trashes the subtree.
 fn catalog_row(
     ctx: CatalogCtx,
-    entry: ReadSignal<CatalogEntry>,
-    outline: impl Fn() -> Vec<CatalogEntry> + Copy + 'static,
+    entry: Memo<Option<CatalogEntry>>,
+    outline: Memo<Vec<CatalogEntry>>,
+    parent_ids: Memo<HashSet<i64>>,
     dismiss_overlay: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     let CatalogCtx {
         store,
+        book_id,
         focus,
         nav,
         filter,
         pending,
         renaming,
-        rename_draft,
-        reveal,
+        rename_drafts,
         drag,
     } = ctx;
-    let node_id = move || entry.with(|entry| entry.node.id);
-    let is_document = move || entry.with(|entry| entry.node.document_id.is_some());
-    let depth = move || entry.with(|entry| entry.depth);
+    let current_id = computed(move || entry.with(|entry| entry.as_ref().map(|entry| entry.node.id)));
+    let node_id = move || current_id.get().unwrap_or(0);
+    let is_document = move || {
+        entry.with(|entry| {
+            entry
+                .as_ref()
+                .is_some_and(|entry| entry.node.document_id.is_some())
+        })
+    };
+    let depth = move || entry.with(|entry| entry.as_ref().map_or(0, |entry| entry.depth));
     // Children exist in the FULL outline. `visible` hides collapsed
     // subtrees, so judging by it drops the caret the moment a node
     // collapses — and then it can never re-expand.
     let has_children = move || {
         let id = node_id();
-        outline()
-            .iter()
-            .any(|entry| entry.node.parent_id == Some(id))
+        id != 0 && parent_ids.with(|parents| parents.contains(&id))
     };
     let filtering = move || !filter.get().is_empty();
-    let expanded = move || entry.with(|entry| entry.node.expanded);
+    let expanded = move || {
+        entry.with(|entry| entry.as_ref().is_some_and(|entry| entry.node.expanded))
+    };
     let is_current = move || {
-        entry.with(|entry| match focus {
-            CatalogFocus::Document(doc_id) => entry.node.document_id == Some(doc_id),
-            CatalogFocus::Home => false,
+        entry.with(|entry| {
+            entry.as_ref().is_some_and(|entry| match focus {
+                CatalogFocus::Document(doc_id) => entry.node.document_id == Some(doc_id),
+                CatalogFocus::Home => false,
+            })
         })
     };
-    let title = move || entry.with(|entry| entry.node.title.clone());
-    let renaming_this = move || renaming.get() == Some(node_id());
+    let title = move || {
+        entry.with(|entry| {
+            entry
+                .as_ref()
+                .map(|entry| entry.node.title.clone())
+                .unwrap_or_default()
+        })
+    };
+    let renaming_this = move || {
+        let id = node_id();
+        id != 0 && renaming.get() == Some(id)
+    };
     // Renaming a Document whose edit session is live would fight the
     // editor's auto-save (the store refuses it); the menu item stays
     // disabled meanwhile, so the gesture never dead-ends.
     let rename_locked = move || {
         entry
-            .with(|entry| entry.node.document_id)
+            .with(|entry| entry.as_ref().and_then(|entry| entry.node.document_id))
             .is_some_and(|doc_id| store.editing_locked(doc_id))
     };
-    // Locate-current scrolls the open document's row into sight. The
-    // target row does the reveal itself: it mounts only once the
-    // expanded chain renders, so a signal drives it instead of the
-    // header button reaching into the tree.
-    let row_ref = element_ref();
-    effect(move || {
-        if reveal.get() == Some(node_id()) {
-            reveal.set(None);
-            row_ref.reveal(RevealOptions::default().vertical(ScrollAlignment::Nearest));
-        }
-    });
-    // The drag (docs/kanon.html's catalog drop): the row pans with the
-    // pointer (its values move it), the rows measured at pan start
-    // hit-test the release — top quarter before, center half child,
-    // bottom quarter after — and a release nowhere, a cancel, or an
-    // invalid target springs back and changes nothing. Only the desktop
-    // arms the pan, so touch drags keep scrolling the tree.
-    let row_id = node_id();
-    drag.rows.with(|rows| rows.push((row_id, row_ref)));
-    cleanup(move || {
-        drag.rows
-            .try_with(|rows| rows.retain(|(_, reference)| *reference != row_ref));
-    });
-    let drag_x = animated_value(0.0);
-    let drag_y = animated_value(0.0);
-    let down = signal(None::<Point<Points>>);
-    let dragging_this = move || drag.active.get() == Some(node_id());
+    let dragging_this = move || {
+        let id = node_id();
+        id != 0 && drag.active.get() == Some(id)
+    };
     let zone = move || {
-        drag.target
-            .get()
-            .and_then(|target| (target.node == node_id()).then_some(target.zone))
+        let id = node_id();
+        (id != 0)
+            .then(|| {
+                drag.target
+                    .get()
+                    .and_then(|target| (target.node == id).then_some(target.zone))
+            })
+            .flatten()
     };
 
     // One item set for both menus (the row's ⋯ overflow and the
@@ -1555,105 +1537,169 @@ fn catalog_row(
             title,
             pending,
             renaming,
-            rename_draft,
+            rename_drafts,
             rename_locked,
         )
     };
-    let pan_armed = move || is_desktop() && !renaming_this();
     let row = view()
-        .element_ref(&row_ref)
         .test_id("catalog-row")
+        .role(AccessibilityRole::TreeItem)
+        .accessibility_level(move || depth() as u32 + 1)
+        .accessibility_state(move || nsh_core::AccessibilityState {
+            selected: is_current(),
+            expanded: (has_children() && !filtering()).then(expanded),
+            ..Default::default()
+        })
         .flex_row()
         .items_center()
         .gap_1()
         .pl(move || px(depth() as f32 * 12.0))
         .pr_1()
-        .h(px(30.0))
+        .min_h(px(30.0))
+        .py_0p5()
         .rounded(tokens::radius_row())
-        .bind_translate_x(&drag_x)
-        .bind_translate_y(&drag_y)
-        .pan_values(Some(&drag_x), Some(&drag_y))
-        .pan_enabled(pan_armed)
-        .on_touch(move |touch: &TouchEvent| match touch.phase {
-            TouchPhase::Start => down.set(touch.points.first().map(|p| p.page)),
-            TouchPhase::Move | TouchPhase::End => {
-                if drag.active.get_untracked() == Some(row_id)
-                    && let Some(at) = touch.points.first().map(|p| p.page)
-                {
-                    drag.target.set(drag.rects.with_untracked(|rects| {
-                        catalog_drop_target(rects, &outline(), row_id, at)
-                    }));
-                }
-            }
-            TouchPhase::Cancel => drag.target.set(None),
-        })
-        .on_pan_start(move |_: &PanEvent| {
-            drag.active.set(Some(node_id()));
-            drag.measure_rows();
-        })
-        .on_pan_end(move |event: &PanEvent| {
-            let released = down
-                .get()
-                .map(|origin| origin + event.translation)
-                .filter(|_| !event.cancelled);
-            let target = released
-                .and_then(|at| catalog_drop_target(&drag.rects.get(), &outline(), node_id(), at));
-            let committed = target
-                .is_some_and(|target| catalog_commit_drop(store, &outline(), node_id(), target));
-            drag.active.set(None);
-            drag.target.set(None);
-            if committed || reduce_motion() {
-                drag_x.set(0.0);
-                drag_y.set(0.0);
+        .drag_value(move || {
+            if renaming_this() {
+                DragValue::default()
+            } else if let Some(id) = current_id.get() {
+                DragValue::new(CatalogNodeDrag {
+                    book_id,
+                    node_id: id,
+                })
             } else {
-                drag_x.spring(0.0, Spring::default());
-                drag_y.spring(0.0, Spring::default());
+                DragValue::default()
             }
         })
-        // The dragged row lifts above its neighbors; the drop target
-        // answers the zone — a child nest tints the row, the outer
-        // quarters draw the accent edge (the prototype's `.over`).
-        .z_index(move || if dragging_this() { 10 } else { 0 })
-        // The current document's row highlights; locate-current expands
-        // the chain to it, so no separate marker is needed (a stale one
-        // would keep the old row lit after switching documents).
+        .drag_preview(drag_preview_capsule(
+            move || {
+                if is_document() {
+                    Icon::Document
+                } else {
+                    Icon::Folder
+                }
+            },
+            move || SharedString::from(title()),
+        ))
+        .opacity(move || if dragging_this() { 0.4_f32 } else { 1.0_f32 })
+        .can_drop(move |value: &DragValue| {
+            let Some(dragged) = value.downcast_ref::<CatalogNodeDrag>() else {
+                return false;
+            };
+            if dragged.book_id != book_id {
+                return false;
+            }
+            let Some(target_id) = current_id.get_untracked() else {
+                return false;
+            };
+            if dragged.node_id == target_id {
+                return false;
+            }
+            !outline.with_untracked(|entries| {
+                ancestor_ids(entries, target_id).contains(&dragged.node_id)
+            })
+        })
+        .on_drag_enter(move |event: &DragEvent| {
+            if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>() {
+                drag.enter(dragged.node_id);
+            }
+        })
+        .on_drag_over(move |event: &DragEvent| {
+            if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>()
+                && let Some(target_id) = current_id.get_untracked()
+            {
+                drag.enter(dragged.node_id);
+                let z = catalog_drop_zone(event.position, event.size);
+                drag.target.set(Some(DropTarget {
+                    node: target_id,
+                    zone: z,
+                }));
+            }
+        })
+        .on_drag_leave(move |_: &DragEvent| {
+            if let Some(target_id) = current_id.get_untracked()
+                && drag
+                    .target
+                    .with_untracked(|t| t.is_some_and(|t| t.node == target_id))
+            {
+                drag.target.set(None);
+            }
+            drag.schedule_leave_clear();
+        })
+        .on_drop(move |event: &DragEvent| {
+            if let Some(dragged) = event.value.downcast_ref::<CatalogNodeDrag>()
+                && let Some(target_id) = current_id.get_untracked()
+            {
+                let drop_target = DropTarget {
+                    node: target_id,
+                    zone: catalog_drop_zone(event.position, event.size),
+                };
+                outline.with_untracked(|entries| {
+                    catalog_commit_drop(store, entries, dragged.node_id, drop_target);
+                });
+            }
+            drag.clear();
+        })
+        // The current document's row highlights, and a middle-50% child
+        // drop hovers with `accent_soft`.
         .bg(move || {
             if zone() == Some(DropZone::Child) || is_current() {
                 tokens::accent_soft()
-            } else if dragging_this() {
-                tokens::panel_raised()
             } else {
                 theme().background.opacity(0.0)
             }
         })
-        .border_t(move || {
-            if zone() == Some(DropZone::Before) {
-                px(2.0)
-            } else {
-                px(0.0)
-            }
-        })
-        .border_b(move || {
-            if zone() == Some(DropZone::After) {
-                px(2.0)
-            } else {
-                px(0.0)
-            }
-        })
-        .border_color(move || match zone() {
-            Some(DropZone::Before) | Some(DropZone::After) => tokens::accent(),
-            _ => tokens::border_subtle(),
-        })
-        .hover(|s| s.bg(tokens::control_hover()))
+        .hover(|s| s.bg(tokens::control_hover))
+        .child(when(
+            move || zone() == Some(DropZone::Before),
+            || {
+                view()
+                    .test_id("catalog-drop-before")
+                    .pointer_events(PointerEvents::None)
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(2.0))
+                    .rounded_full()
+                    .bg(tokens::accent_ink)
+            },
+        ))
+        .child(when(
+            move || zone() == Some(DropZone::After),
+            || {
+                view()
+                    .test_id("catalog-drop-after")
+                    .pointer_events(PointerEvents::None)
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(2.0))
+                    .rounded_full()
+                    .bg(tokens::accent_ink)
+            },
+        ))
         .child(view().w(px(26.0)).child(when(
             move || has_children() && !filtering(),
             move || {
                 view()
                     .child(
                         panel_icon_button(
-                            move || if expanded() { "▾" } else { "▸" },
+                            move || {
+                                if expanded() {
+                                    Icon::Down
+                                } else {
+                                    Icon::Right
+                                }
+                            },
                             "切换展开",
-                            move || store.set_node_expanded(node_id(), !expanded()),
+                            move || {
+                                if let Some((id, was_expanded)) = entry.with_untracked(|e| {
+                                    e.as_ref().map(|e| (e.node.id, e.node.expanded))
+                                }) {
+                                    store.set_node_expanded(id, !was_expanded);
+                                }
+                            },
                         )
                         .accessibility_label(move || {
                             Some(
@@ -1683,56 +1729,117 @@ fn catalog_row(
                     .child(
                         input_field(
                             "重命名，回车确认",
-                            move || rename_draft.get(),
-                            move |text: &str| rename_draft.set(text.to_owned()),
+                            move || {
+                                let id = node_id();
+                                rename_drafts.with(|drafts| {
+                                    drafts.get(&id).cloned().unwrap_or_default()
+                                })
+                            },
+                            move |text: &str| {
+                                let id = current_id.get_untracked().unwrap_or(0);
+                                if id != 0 {
+                                    rename_drafts.update(|drafts| {
+                                        drafts.insert(id, text.to_owned());
+                                    });
+                                }
+                            },
                         )
                         .label("重命名，回车确认")
                         .auto_focus(true)
                         .on_submit(move |text: &str| {
-                            if !text.trim().is_empty() {
-                                store.rename_catalog_node(node_id(), text);
-                                renaming.set(None);
+                            let id = current_id.get_untracked().unwrap_or(0);
+                            if id != 0 && !text.trim().is_empty() {
+                                store.rename_catalog_node(id, text);
+                                rename_drafts.update(|drafts| {
+                                    drafts.remove(&id);
+                                });
+                                if renaming.get_untracked() == Some(id) {
+                                    renaming.set(None);
+                                }
                             }
                         }),
                     )
-                    .child(panel_icon_button("✕", "取消重命名", move || {
-                        renaming.set(None)
+                    .child(panel_icon_button(Icon::Close, "取消重命名", move || {
+                        let id = current_id.get_untracked().unwrap_or(0);
+                        if id != 0 {
+                            rename_drafts.update(|drafts| {
+                                drafts.remove(&id);
+                            });
+                        }
+                        if renaming.get_untracked() == Some(id) {
+                            renaming.set(None);
+                        }
                     }))
             })
             .otherwise(move || {
-                nsh_base::button()
-                    .on_press(move || {
-                        let (doc, id, was_expanded) = entry.with(|entry| {
-                            (entry.node.document_id, entry.node.id, entry.node.expanded)
-                        });
-                        if let Some(doc_id) = doc {
-                            dismiss_overlay();
-                            match nav {
-                                CatalogNav::Book => store.open_document(doc_id),
-                                CatalogNav::Project { .. } => {
-                                    store.set_project_document(Some(doc_id))
-                                }
-                            }
-                        } else {
-                            store.set_node_expanded(id, !was_expanded);
-                        }
-                    })
-                    .accessibility_label(move || Some(title().into()))
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                view()
                     .flex_1()
                     .min_w(px(0.0))
-                    .flex_row()
-                    .justify_start()
-                    .items_center()
-                    .gap_2()
+                    .on_aux_click(move |event: &AuxClickEvent| {
+                        if event.button == AuxClickButton::Middle
+                            && let Some(doc_id) = entry.with_untracked(|entry| {
+                                entry.as_ref().and_then(|entry| entry.node.document_id)
+                            })
+                        {
+                            dismiss_overlay();
+                            store.open_in_new_tab_route(Route::Document(doc_id));
+                        }
+                    })
                     .child(
-                        text(move || if is_document() { "📄" } else { "📁" }).text_size(px(13.0)),
-                    )
-                    .child(
-                        text(title)
-                            .text_size(px(13.0))
-                            .number_of_lines(1)
-                            .text_color(tokens::fg_primary()),
+                        nsh_base::button()
+                            .on_press(move || {
+                                let Some((doc, id, was_expanded)) =
+                                    entry.with_untracked(|entry| {
+                                        entry.as_ref().map(|entry| {
+                                            (
+                                                entry.node.document_id,
+                                                entry.node.id,
+                                                entry.node.expanded,
+                                            )
+                                        })
+                                    })
+                                else {
+                                    return;
+                                };
+                                if let Some(doc_id) = doc {
+                                    dismiss_overlay();
+                                    match nav {
+                                        CatalogNav::Book => store.open_document(doc_id),
+                                        CatalogNav::Project { .. } => {
+                                            store.set_project_document(Some(doc_id))
+                                        }
+                                    }
+                                } else {
+                                    store.set_node_expanded(id, !was_expanded);
+                                }
+                            })
+                            .accessibility_label(move || Some(title().into()))
+                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex_row()
+                            .justify_start()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                icon(
+                                    move || {
+                                        if is_document() {
+                                            Icon::Document
+                                        } else {
+                                            Icon::Folder
+                                        }
+                                    },
+                                    px(14.0),
+                                )
+                                .text_color(tokens::fg_muted),
+                            )
+                            .child(
+                                text(title)
+                                    .text_size(px(13.0))
+                                    .number_of_lines(1)
+                                    .text_color(tokens::fg_primary),
+                            ),
                     )
             }),
         )
@@ -1741,33 +1848,29 @@ fn catalog_row(
             move || {
                 nsh_base::button()
                     .on_press(move || {
-                        let parent = Some(node_id());
-                        pending.set(Some(PendingCreate::Document { parent }));
+                        if let Some(parent) = current_id.get_untracked() {
+                            pending.set(Some(PendingCreate::Document {
+                                parent: Some(parent),
+                            }));
+                        }
                     })
                     .accessibility_label("新建子文档")
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
+                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                     .size(px(22.0))
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .text_color(tokens::fg_muted())
-                    .hover(|s| s.bg(tokens::control_hover()).text_color(tokens::accent()))
-                    .child(text("＋").text_size(px(12.0)))
+                    .text_color(tokens::fg_muted)
+                    .hover(|s| s.bg(tokens::control_hover).text_color(tokens::accent))
+                    .child(icon(Icon::Plus, px(12.0)))
             },
         ))
         .child(when(
             move || !renaming_this(),
             move || {
-                menu()
-                    .offset(px(4.0))
-                    .popup_style(|s| {
-                        s.p_1()
-                            .rounded(tokens::radius_card())
-                            .bg(theme().popover)
-                            .shadow_md()
-                            .w(px(180.0))
-                    })
-                    .trigger(panel_icon_button("⋯", "节点菜单", || {}))
+                app_menu()
+                    .popup_style(|s| popup_surface(s).w(px(180.0)))
+                    .trigger(panel_icon_button(Icon::More, "节点菜单", || {}))
                     .children(menu_items())
             },
         ));
@@ -1775,15 +1878,8 @@ fn catalog_row(
     // The right-click menu (docs/kanon.html's `nodeMenu`): the same
     // actions at the pointer, the row its trigger; the ⋯ menu above
     // stays as the explicit overflow path.
-    context_menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .rounded(tokens::radius_card())
-                .bg(theme().popover)
-                .shadow_md()
-                .w(px(180.0))
-        })
+    app_context_menu()
+        .popup_style(|s| popup_surface(s).w(px(180.0)))
         .trigger(row)
         .children(menu_items())
 }
@@ -1838,7 +1934,7 @@ pub fn book_home(
     };
     view().flex_1().min_h(px(0.0)).child(
         // The book-page canvas (docs/kanon.html `.book-page`).
-        scroll().flex_1().bg(tokens::panel_subtle()).child(
+        scroll().flex_1().bg(tokens::panel_subtle).child(
             view()
                 .flex_col()
                 .gap_4()
@@ -1854,7 +1950,7 @@ pub fn book_home(
                         .w_full()
                         .rounded(tokens::radius_card())
                         .border_1()
-                        .border_color(tokens::border_subtle())
+                        .border_color(tokens::border_subtle)
                         .bg(move || theme().card)
                         .p_6()
                         .child(
@@ -1880,7 +1976,7 @@ pub fn book_home(
                                             text(title)
                                                 .text_size(px(28.0))
                                                 .font_weight(FontWeight::BOLD)
-                                                .text_color(tokens::fg_primary()),
+                                                .text_color(tokens::fg_primary),
                                         )
                                         .child(
                                             text(move || {
@@ -1889,7 +1985,7 @@ pub fn book_home(
                                             })
                                             .text_size(px(13.0))
                                             .tabular_nums()
-                                            .text_color(tokens::fg_muted()),
+                                            .text_color(tokens::fg_muted),
                                         ),
                                 )
                                 .child(
@@ -1901,13 +1997,17 @@ pub fn book_home(
                                             store.set_kb_favorite(book_id, !favorited);
                                         })
                                         .accessibility_label("收藏本书")
-                                        .h(px(32.0))
+                                        .min_h(px(32.0))
+                                        .py_1()
                                         .px_3()
                                         .items_center()
-                                        .gap_1()
+                                        .gap_1p5()
                                         .rounded_full()
                                         .border_1()
-                                        .border_color(tokens::border_subtle())
+                                        .border_color(tokens::border_subtle)
+                                        .focus_visible(|s| {
+                                            s.outline(px(2.0)).outline_color(tokens::accent_ink)
+                                        })
                                         .text_color(move || {
                                             if store
                                                 .knowledge_base(book_id)
@@ -1918,16 +2018,29 @@ pub fn book_home(
                                                 tokens::fg_muted()
                                             }
                                         })
-                                        .hover(|s| s.bg(tokens::control_hover()))
+                                        .hover(|s| s.bg(tokens::control_hover))
+                                        .child(icon(
+                                            move || {
+                                                if store
+                                                    .knowledge_base(book_id)
+                                                    .is_some_and(|kb| kb.favorited)
+                                                {
+                                                    Icon::StarFilled
+                                                } else {
+                                                    Icon::Star
+                                                }
+                                            },
+                                            px(14.0),
+                                        ))
                                         .child(
                                             text(move || {
                                                 if store
                                                     .knowledge_base(book_id)
                                                     .is_some_and(|kb| kb.favorited)
                                                 {
-                                                    "★ 已收藏"
+                                                    "已收藏"
                                                 } else {
-                                                    "☆ 收藏"
+                                                    "收藏"
                                                 }
                                             })
                                             .text_size(px(13.0)),
@@ -1995,14 +2108,15 @@ fn home_catalog(
     scope: Option<i64>,
     nav: CatalogNav,
 ) -> impl IntoElement {
-    let outline = move || {
+    let outline = computed(move || {
+        store.bump.get();
         let entries = store.catalog_outline(book_id);
         match scope {
             Some(root) => scope_to_subtree(&entries, root),
             None => entries,
         }
-    };
-    let visible = move || visible_entries(&outline(), "");
+    });
+    let visible = computed(move || outline.with(|entries| visible_entries(entries, "")));
     // A Project's Linked Documents sub-view names where its new
     // documents land (ADR-0001); the book shell doesn't need the note.
     let scope_hint = move || match nav {
@@ -2046,19 +2160,19 @@ fn home_catalog(
                 .justify_between()
                 .pb_2()
                 .border_b_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .child(section_heading("目录"))
                 .child(match nav {
                     // The Project sub-view keeps its own selector (the
                     // Linked Documents creation path is covered by the
                     // behavior tests).
                     CatalogNav::Project { .. } => {
-                        app_button(ButtonKind::Positive, "＋ 新建文档", create_document)
+                        app_button_icon(ButtonKind::Positive, Icon::Plus, "新建文档", create_document)
                             .test_id("project-doc-create")
                             .into_element()
                     }
                     CatalogNav::Book => {
-                        app_button(ButtonKind::Positive, "＋ 新建文档", create_document)
+                        app_button_icon(ButtonKind::Positive, Icon::Plus, "新建文档", create_document)
                             .into_element()
                     }
                 }),
@@ -2068,119 +2182,171 @@ fn home_catalog(
             move || {
                 text(scope_hint)
                     .text_size(px(11.0))
-                    .text_color(tokens::fg_muted())
+                    .text_color(tokens::fg_muted)
                     .px_1()
             },
         ))
-        .child(when(
-            move || visible().is_empty(),
-            move || empty_state("这本书还没有目录", "点击上方「＋ 新建文档」开始"),
-        ))
-        .child(each(
-            visible,
-            |entry: &CatalogEntry| entry.node.id,
-            move |entry, _index| {
-                let title = move || entry.with(|entry| entry.node.title.clone());
-                let depth = move || entry.with(|entry| entry.depth);
-                let is_document = move || entry.with(|entry| entry.node.document_id.is_some());
-                let updated = move || {
-                    entry.with(|entry| {
-                        if entry.node.document_id.is_some() {
-                            entry
-                                .node
-                                .updated_at
-                                .split(' ')
-                                .next()
-                                .unwrap_or("")
-                                .to_owned()
-                        } else {
-                            "分组".to_owned()
+        .child(
+            list(
+                move || visible.with(Vec::len),
+                move |at| {
+                    let entry =
+                        computed(move || visible.with(|rows| rows.get(at.index()).cloned()));
+                    home_catalog_row(store, nav, entry)
+                },
+            )
+            .role(AccessibilityRole::Tree)
+            .label("书目目录")
+            .viewport(ListViewport::Parent)
+            .key_at(move |i| {
+                visible.with(|rows| rows.get(i).map_or(0, |entry| entry.node.id))
+            })
+            .estimated_item_size(px(34.0))
+            .row_gap(px(4.0))
+            .empty(empty_state(
+                "这本书还没有目录",
+                "点击上方「新建文档」开始",
+            ))
+            .test_id("home-catalog-list"),
+        )
+}
+
+fn home_catalog_row(
+    store: Store,
+    nav: CatalogNav,
+    entry: Memo<Option<CatalogEntry>>,
+) -> impl IntoElement {
+    let title = move || {
+        entry.with(|entry| {
+            entry
+                .as_ref()
+                .map(|entry| entry.node.title.clone())
+                .unwrap_or_default()
+        })
+    };
+    let depth = move || entry.with(|entry| entry.as_ref().map_or(0, |entry| entry.depth));
+    let is_document = move || {
+        entry.with(|entry| {
+            entry
+                .as_ref()
+                .is_some_and(|entry| entry.node.document_id.is_some())
+        })
+    };
+    let expanded = move || {
+        entry.with(|entry| entry.as_ref().is_some_and(|entry| entry.node.expanded))
+    };
+    let updated = move || {
+        entry.with(|entry| match entry.as_ref() {
+            Some(entry) if entry.node.document_id.is_some() => entry
+                .node
+                .updated_at
+                .split(' ')
+                .next()
+                .unwrap_or("")
+                .to_owned(),
+            Some(_) => "分组".to_owned(),
+            None => String::new(),
+        })
+    };
+    view()
+        .role(AccessibilityRole::TreeItem)
+        .accessibility_level(move || depth() as u32 + 1)
+        .accessibility_state(move || nsh_core::AccessibilityState {
+            expanded: (!is_document()).then(expanded),
+            ..Default::default()
+        })
+        .flex_row()
+        .items_end()
+        .gap_2()
+        .pl(move || px(depth() as f32 * 15.0))
+        .py(px(4.0))
+        .on_aux_click(move |event: &AuxClickEvent| {
+            if event.button == AuxClickButton::Middle
+                && let Some(doc_id) = entry.with_untracked(|entry| {
+                    entry.as_ref().and_then(|entry| entry.node.document_id)
+                })
+            {
+                store.open_in_new_tab_route(Route::Document(doc_id));
+            }
+        })
+        .child(
+            nsh_base::button()
+                .on_press(move || {
+                    let Some((doc, id, was_expanded)) = entry.with_untracked(|entry| {
+                        entry.as_ref().map(|entry| {
+                            (entry.node.document_id, entry.node.id, entry.node.expanded)
+                        })
+                    }) else {
+                        return;
+                    };
+                    if let Some(doc_id) = doc {
+                        match nav {
+                            CatalogNav::Book => store.open_document(doc_id),
+                            CatalogNav::Project { .. } => store.set_project_document(Some(doc_id)),
                         }
-                    })
-                };
-                view()
-                    .flex_row()
-                    .items_end()
-                    .gap_2()
-                    .pl(move || px(depth() as f32 * 15.0))
-                    .py(px(4.0))
-                    .child(
-                        nsh_base::button()
-                            .on_press(move || {
-                                let (doc, id, was_expanded) = entry.with(|entry| {
-                                    (entry.node.document_id, entry.node.id, entry.node.expanded)
-                                });
-                                if let Some(doc_id) = doc {
-                                    match nav {
-                                        CatalogNav::Book => store.open_document(doc_id),
-                                        CatalogNav::Project { .. } => {
-                                            store.set_project_document(Some(doc_id))
-                                        }
-                                    }
-                                } else {
-                                    store.set_node_expanded(id, !was_expanded);
-                                }
-                            })
-                            .accessibility_label(move || Some(title().into()))
-                            .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent()))
-                            .flex_row()
-                            .items_center()
-                            .justify_start()
-                            .gap_2()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .child(
-                                text(move || {
-                                    if is_document() {
-                                        "📄".to_owned()
-                                    } else {
-                                        "📁".to_owned()
-                                    }
-                                })
-                                .text_size(px(13.0)),
-                            )
-                            .child(
-                                text(title)
-                                    .text_size(px(14.0))
-                                    .text_color(tokens::fg_primary())
-                                    .min_w(px(0.0))
-                                    .number_of_lines(1),
-                            )
-                            .child(
-                                view()
-                                    .flex_1()
-                                    .min_w(px(12.0))
-                                    .border_b_1()
-                                    .border_dotted()
-                                    .border_color(tokens::border_default()),
-                            )
-                            .child(
-                                text(updated)
-                                    .text_size(px(11.0))
-                                    .flex_none()
-                                    .text_color(tokens::fg_muted()),
-                            ),
-                    )
-                    .child(when(
-                        move || !is_document(),
+                    } else {
+                        store.set_node_expanded(id, !was_expanded);
+                    }
+                })
+                .accessibility_label(move || Some(title().into()))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                .flex_row()
+                .items_center()
+                .justify_start()
+                .gap_2()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(
+                    icon(
                         move || {
-                            panel_icon_button(
-                                move || {
-                                    if entry.with(|entry| entry.node.expanded) {
-                                        "▾"
-                                    } else {
-                                        "▸"
-                                    }
-                                },
-                                "切换展开",
-                                move || {
-                                    let (id, was_expanded) =
-                                        entry.with(|entry| (entry.node.id, entry.node.expanded));
-                                    store.set_node_expanded(id, !was_expanded);
-                                },
-                            )
+                            if is_document() {
+                                Icon::Document
+                            } else {
+                                Icon::Folder
+                            }
                         },
-                    ))
+                        px(14.0),
+                    )
+                    .text_color(tokens::fg_muted),
+                )
+                .child(
+                    text(title)
+                        .text_size(px(14.0))
+                        .text_color(tokens::fg_primary)
+                        .min_w(px(0.0))
+                        .number_of_lines(1),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(12.0))
+                        .border_b_1()
+                        .border_dotted()
+                        .border_color(tokens::border_default),
+                )
+                .child(
+                    text(updated)
+                        .text_size(px(11.0))
+                        .flex_none()
+                        .text_color(tokens::fg_muted),
+                ),
+        )
+        .child(when(
+            move || !is_document(),
+            move || {
+                panel_icon_button(
+                    move || if expanded() { Icon::Down } else { Icon::Right },
+                    "切换展开",
+                    move || {
+                        if let Some((id, was_expanded)) = entry.with_untracked(|entry| {
+                            entry
+                                .as_ref()
+                                .map(|entry| (entry.node.id, entry.node.expanded))
+                        }) {
+                            store.set_node_expanded(id, !was_expanded);
+                        }
+                    },
+                )
             },
         ))
 }
@@ -2236,418 +2402,424 @@ impl TrashPurge {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum TrashSection {
+    Book,
+    Project,
+    Task,
+    Note,
+    Node,
+}
+
+impl TrashSection {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Book => "知识库",
+            Self::Project => "项目",
+            Self::Task => "任务",
+            Self::Note => "小记",
+            Self::Node => "目录",
+        }
+    }
+
+    fn note(self) -> Option<&'static str> {
+        match self {
+            Self::Project => Some("彻底删除项目会解除任务归属，但不会删除任务、知识库或文档。"),
+            Self::Node => {
+                Some("彻底删除目录只会移除仍在回收站中的子树与文档；绑定到被删除目录的项目将解除绑定。")
+            }
+            Self::Book | Self::Task | Self::Note => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum TrashItemKind {
+    Book,
+    Project,
+    Task,
+    Note,
+    Node,
+}
+
+impl TrashItemKind {
+    fn test_prefix(self) -> &'static str {
+        match self {
+            Self::Book => "kb",
+            Self::Project => "project",
+            Self::Task => "task",
+            Self::Note => "note",
+            Self::Node => "node",
+        }
+    }
+
+    fn restore(self, store: Store, id: i64) {
+        match self {
+            Self::Book => store.restore_knowledge_base(id),
+            Self::Project => store.restore_project(id),
+            Self::Task => store.restore_task(id),
+            Self::Note => store.restore_quick_note(id),
+            Self::Node => store.restore_catalog_node(id),
+        }
+    }
+
+    fn purge(self, id: i64) -> TrashPurge {
+        match self {
+            Self::Book => TrashPurge::Book(id),
+            Self::Project => TrashPurge::Project(id),
+            Self::Task => TrashPurge::Task(id),
+            Self::Note => TrashPurge::Note(id),
+            Self::Node => TrashPurge::Node(id),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum TrashGlyph {
+    None,
+    Emoji(String),
+    Svg(Icon),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct TrashItem {
+    kind: TrashItemKind,
+    id: i64,
+    glyph: TrashGlyph,
+    title: String,
+    book_trashed: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum TrashRow {
+    Section(TrashSection),
+    Item(TrashItem),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum TrashKey {
+    None,
+    Section(TrashSection),
+    Item(TrashItemKind, i64),
+}
+
+impl TrashRow {
+    fn key(&self) -> TrashKey {
+        match self {
+            Self::Section(section) => TrashKey::Section(*section),
+            Self::Item(item) => TrashKey::Item(item.kind, item.id),
+        }
+    }
+}
+
 /// The Trash screen: trashed Knowledge Bases, Projects and catalog node
 /// subtrees, each with restore and permanent-delete actions. Permanent
 /// deletion applies the ADR-0001 scope rules: a Project's Tasks are
 /// detached (never deleted), and a catalog node's subtree deletion
 /// resets bound Projects to unbound.
 pub fn trash_view(store: Store) -> impl IntoElement {
-    let books = move || store.trashed_knowledge_bases();
-    let projects = move || store.trashed_projects();
-    let nodes = move || store.trashed_catalog_nodes_all();
-    let task_rows = move || store.trashed_tasks();
-    let notes = computed(move || store.trashed_quick_notes());
+    let rows = computed(move || {
+        store.bump.get();
+        let books = store.trashed_knowledge_bases();
+        let projects = store.trashed_projects();
+        let task_rows = store.trashed_tasks();
+        let notes = store.trashed_quick_notes();
+        let nodes = store.trashed_catalog_nodes_all();
+        let trashed_books: HashSet<_> = books.iter().map(|book| book.id).collect();
+        let mut out = Vec::new();
+        if !books.is_empty() {
+            out.push(TrashRow::Section(TrashSection::Book));
+            for kb in books {
+                out.push(TrashRow::Item(TrashItem {
+                    kind: TrashItemKind::Book,
+                    id: kb.id,
+                    glyph: TrashGlyph::Emoji(kb.icon),
+                    title: kb.name,
+                    book_trashed: false,
+                }));
+            }
+        }
+        if !projects.is_empty() {
+            out.push(TrashRow::Section(TrashSection::Project));
+            for project in projects {
+                out.push(TrashRow::Item(TrashItem {
+                    kind: TrashItemKind::Project,
+                    id: project.id,
+                    glyph: TrashGlyph::Emoji(project.emoji),
+                    title: project.name,
+                    book_trashed: false,
+                }));
+            }
+        }
+        if !task_rows.is_empty() {
+            out.push(TrashRow::Section(TrashSection::Task));
+            for aggregate in task_rows {
+                out.push(TrashRow::Item(TrashItem {
+                    kind: TrashItemKind::Task,
+                    id: aggregate.task.id,
+                    glyph: TrashGlyph::Svg(Icon::Tasks),
+                    title: aggregate.task.title,
+                    book_trashed: false,
+                }));
+            }
+        }
+        if !notes.is_empty() {
+            out.push(TrashRow::Section(TrashSection::Note));
+            for note in notes {
+                out.push(TrashRow::Item(TrashItem {
+                    kind: TrashItemKind::Note,
+                    id: note.id,
+                    glyph: TrashGlyph::None,
+                    title: note.content.lines().next().unwrap_or_default().to_owned(),
+                    book_trashed: false,
+                }));
+            }
+        }
+        if !nodes.is_empty() {
+            out.push(TrashRow::Section(TrashSection::Node));
+            for node in nodes {
+                out.push(TrashRow::Item(TrashItem {
+                    kind: TrashItemKind::Node,
+                    id: node.id,
+                    glyph: TrashGlyph::Svg(if node.document_id.is_some() {
+                        Icon::Document
+                    } else {
+                        Icon::Folder
+                    }),
+                    title: node.title,
+                    book_trashed: trashed_books.contains(&node.book_id),
+                }));
+            }
+        }
+        out
+    });
     let purge = signal(None::<TrashPurge>);
     let purge_failed = signal(false);
     let close_purge = move || {
         purge_failed.set(false);
         purge.set(None);
     };
-    let empty = move || {
-        books().is_empty()
-            && projects().is_empty()
-            && nodes().is_empty()
-            && task_rows().is_empty()
-            && notes.with(Vec::is_empty)
-    };
-    view().flex_1().min_h(px(0.0)).child(
-        scroll().flex_1().child(
-            view()
-                .flex_col()
-                .gap_4()
-                .p_5()
-                .max_w(px(860.0))
-                .w_full()
-                .self_center()
-                .child(
-                    text("回收站")
-                        .text_size(px(28.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(tokens::fg_primary()),
-                )
-                .child(when(empty, move || {
-                    empty_state(
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .child(
+            list(
+                move || rows.with(Vec::len),
+                move |at| {
+                    let row = computed(move || rows.with(|items| items.get(at.index()).cloned()));
+                    trash_row(store, purge, row)
+                },
+            )
+            .flex_1()
+            .min_h(px(0.0))
+            .key_at(move |i| rows.with(|items| items.get(i).map_or(TrashKey::None, TrashRow::key)))
+            .estimated_item_size(px(52.0))
+            .content_padding(px(20.0))
+            .row_gap(px(8.0))
+            .header(
+                view()
+                    .w_full()
+                    .max_w(px(860.0))
+                    .self_center()
+                    .pb_2()
+                    .child(
+                        text("回收站")
+                            .text_size(px(28.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(tokens::fg_primary),
+                    ),
+            )
+            .empty(
+                view()
+                    .w_full()
+                    .max_w(px(860.0))
+                    .self_center()
+                    .child(empty_state(
                         "回收站是空的",
                         "移入回收站的知识库、项目、目录、任务和小记会在这里出现",
-                    )
-                }))
-                .child(when(
-                    move || !books().is_empty(),
-                    move || {
-                        view()
-                            .flex_col()
-                            .gap_2()
-                            .child(section_heading("知识库"))
-                            .child(dynamic(move || {
-                                view().flex_col().gap_2().children(
-                                    books()
-                                        .into_iter()
-                                        .map(|kb| {
-                                            let id = kb.id;
-                                            let title = kb.name.clone();
-                                            view()
-                                                .flex_row()
-                                                .items_center()
-                                                .gap_3()
-                                                .px_3()
-                                                .py_2()
-                                                .rounded(tokens::radius_row())
-                                                .border_1()
-                                                .border_color(tokens::border_subtle())
-                                                .child(text(kb.icon.clone()).text_size(px(18.0)))
-                                                .child(
-                                                    text(title)
-                                                        .text_size(px(14.0))
-                                                        .text_color(tokens::fg_primary())
-                                                        .flex_1()
-                                                        .number_of_lines(1),
-                                                )
-                                                .child(
-                                                    app_button(
-                                                        ButtonKind::Soft,
-                                                        "恢复",
-                                                        move || {
-                                                            store.restore_knowledge_base(id);
-                                                        },
-                                                    )
-                                                    .test_id(&format!("kb-restore-{id}")),
-                                                )
-                                                .child(
-                                                    app_button(
-                                                        ButtonKind::Danger,
-                                                        "彻底删除",
-                                                        move || {
-                                                            purge.set(Some(TrashPurge::Book(id)))
-                                                        },
-                                                    )
-                                                    .test_id(&format!("kb-delete-{id}")),
-                                                )
-                                                .into_element()
-                                        })
-                                        .collect::<Vec<_>>(),
-                                )
-                            }))
-                    },
-                ))
-                .child(when(
-                    move || !projects().is_empty(),
-                    move || {
-                        view()
-                            .flex_col()
-                            .gap_2()
-                            .child(section_heading("项目"))
-                            .child(
-                                text("彻底删除项目会解除任务归属，但不会删除任务、知识库或文档。")
-                                    .text_size(px(11.0))
-                                    .text_color(tokens::fg_muted()),
-                            )
-                            .child(dynamic(move || {
-                                view().flex_col().gap_2().children(
-                                    projects()
-                                        .into_iter()
-                                        .map(|project| {
-                                            let id = project.id;
-                                            let title = project.name.clone();
-                                            let emoji = project.emoji.clone();
-                                            view()
-                                                .flex_row()
-                                                .items_center()
-                                                .gap_3()
-                                                .px_3()
-                                                .py_2()
-                                                .rounded(tokens::radius_row())
-                                                .border_1()
-                                                .border_color(tokens::border_subtle())
-                                                .child(text(emoji).text_size(px(18.0)))
-                                                .child(
-                                                    text(title)
-                                                        .text_size(px(14.0))
-                                                        .text_color(tokens::fg_primary())
-                                                        .flex_1()
-                                                        .number_of_lines(1),
-                                                )
-                                                .child(
-                                                    app_button(
-                                                        ButtonKind::Soft,
-                                                        "恢复",
-                                                        move || {
-                                                            store.restore_project(id);
-                                                        },
-                                                    )
-                                                    .test_id(&format!("project-restore-{id}")),
-                                                )
-                                                .child(
-                                                    app_button(
-                                                        ButtonKind::Danger,
-                                                        "彻底删除",
-                                                        move || {
-                                                            purge.set(Some(TrashPurge::Project(id)))
-                                                        },
-                                                    )
-                                                    .test_id(&format!("project-delete-{id}")),
-                                                )
-                                                .into_element()
-                                        })
-                                        .collect::<Vec<_>>(),
-                                )
-                            }))
-                    },
-                ))
-                .child(when(
-                    move || !task_rows().is_empty(),
-                    move || {
-                        view()
-                            .flex_col()
-                            .gap_2()
-                            .child(section_heading("任务"))
-                            .child(dynamic(move || {
-                                view().flex_col().gap_2().children(
-                                    task_rows()
-                                        .into_iter()
-                                        .map(|aggregate| {
-                                            let id = aggregate.task.id;
-                                            let title = aggregate.task.title.clone();
-                                            view()
-                                                .flex_row()
-                                                .items_center()
-                                                .gap_3()
-                                                .px_3()
-                                                .py_2()
-                                                .rounded(tokens::radius_row())
-                                                .border_1()
-                                                .border_color(tokens::border_subtle())
-                                                .child(
-                                                    text("☑".to_owned())
-                                                        .text_size(px(16.0))
-                                                        .text_color(tokens::fg_muted()),
-                                                )
-                                                .child(
-                                                    text(title)
-                                                        .text_size(px(14.0))
-                                                        .text_color(tokens::fg_primary())
-                                                        .flex_1()
-                                                        .number_of_lines(1),
-                                                )
-                                                .child(
-                                                    app_button(
-                                                        ButtonKind::Soft,
-                                                        "恢复",
-                                                        move || {
-                                                            store.restore_task(id);
-                                                        },
-                                                    )
-                                                    .test_id(&format!("task-restore-{id}")),
-                                                )
-                                                .child(
-                                                    app_button(
-                                                        ButtonKind::Danger,
-                                                        "彻底删除",
-                                                        move || {
-                                                            purge.set(Some(TrashPurge::Task(id)))
-                                                        },
-                                                    )
-                                                    .test_id(&format!("task-delete-{id}")),
-                                                )
-                                                .into_element()
-                                        })
-                                        .collect::<Vec<_>>(),
-                                )
-                            }))
-                    },
-                ))
-                .child(when(
-                    move || !notes.with(Vec::is_empty),
-                    move || {
-                        view()
-                            .flex_col()
-                            .gap_2()
-                            .child(section_heading("小记"))
-                            .child(each(
-                                notes,
-                                |note| note.id,
-                                move |note, _| {
-                                    let id = note.with(|note| note.id);
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_3()
-                                        .px_3()
-                                        .py_2()
-                                        .rounded(tokens::radius_row())
-                                        .border_1()
-                                        .border_color(tokens::border_subtle)
-                                        .child(
-                                            text(move || {
-                                                note.with(|note| {
-                                                    note.content
-                                                        .lines()
-                                                        .next()
-                                                        .unwrap_or_default()
-                                                        .to_owned()
-                                                })
-                                            })
-                                            .flex_1()
-                                            .min_w(px(0.0))
-                                            .number_of_lines(1)
-                                            .text_sm()
-                                            .text_color(tokens::fg_primary),
-                                        )
-                                        .child(
-                                            app_button(ButtonKind::Soft, "恢复", move || {
-                                                store.restore_quick_note(id)
-                                            })
-                                            .test_id(&format!("note-restore-{id}")),
-                                        )
-                                        .child(
-                                            app_button(
-                                                ButtonKind::Danger,
-                                                "彻底删除",
-                                                move || purge.set(Some(TrashPurge::Note(id))),
-                                            )
-                                            .test_id(&format!("note-delete-{id}")),
-                                        )
+                    )),
+            )
+            .test_id("trash-list"),
+        )
+        .child(dynamic(move || {
+            purge.get().map(|target| {
+                let (title, warning) = target.warning();
+                dialog_card(
+                    title,
+                    warning,
+                    AccessibilityRole::AlertDialog,
+                    close_purge,
+                    view()
+                        .flex_col()
+                        .gap_3()
+                        .child(when(purge_failed, || {
+                            text("删除未完成。内容仍在回收站中。")
+                                .text_sm()
+                                .text_color(tokens::danger)
+                        }))
+                        .child(
+                            view()
+                                .flex_row()
+                                .justify_end()
+                                .gap_2()
+                                .child(app_button(ButtonKind::Ghost, "取消", close_purge))
+                                .child(app_button(ButtonKind::Danger, "确认删除", move || {
+                                    if target.confirm(store) {
+                                        close_purge();
+                                    } else {
+                                        purge_failed.set(true);
+                                    }
+                                })),
+                        ),
+                )
+            })
+        }))
+}
+
+fn trash_row(
+    store: Store,
+    purge: Signal<Option<TrashPurge>>,
+    row: Memo<Option<TrashRow>>,
+) -> impl IntoElement {
+    let section = computed(move || {
+        row.with(|row| match row.as_ref() {
+            Some(TrashRow::Section(section)) => Some(*section),
+            _ => None,
+        })
+    });
+    let item = computed(move || {
+        row.with(|row| match row.as_ref() {
+            Some(TrashRow::Item(item)) => Some(item.clone()),
+            _ => None,
+        })
+    });
+    let action_identity = computed(move || {
+        item.with(|item| {
+            item.as_ref()
+                .map(|item| (item.kind, item.id, item.book_trashed))
+        })
+    });
+
+    view()
+        .w_full()
+        .max_w(px(860.0))
+        .self_center()
+        .child(when(
+            move || section.get().is_some(),
+            move || {
+                view()
+                    .flex_col()
+                    .gap_2()
+                    .pt_2()
+                    .child(section_heading(move || {
+                        section.get().map(TrashSection::title).unwrap_or("")
+                    }))
+                    .child(when(
+                        move || section.get().and_then(TrashSection::note).is_some(),
+                        move || {
+                            text(move || {
+                                section
+                                    .get()
+                                    .and_then(TrashSection::note)
+                                    .unwrap_or("")
+                                    .to_owned()
+                            })
+                            .text_size(px(11.0))
+                            .text_color(tokens::fg_muted)
+                        },
+                    ))
+            },
+        ))
+        .child(when(
+            move || item.with(Option::is_some),
+            move || {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .px_3()
+                    .py_2()
+                    .rounded(tokens::radius_row())
+                    .border_1()
+                    .border_color(tokens::border_subtle)
+                    .child(when(
+                        move || {
+                            item.with(|item| {
+                                item.as_ref()
+                                    .is_some_and(|i| matches!(i.glyph, TrashGlyph::Emoji(_)))
+                            })
+                        },
+                        move || {
+                            text(move || {
+                                item.with(|item| match item.as_ref().map(|i| &i.glyph) {
+                                    Some(TrashGlyph::Emoji(emoji)) => emoji.clone(),
+                                    _ => String::new(),
+                                })
+                            })
+                            .text_size(px(18.0))
+                        },
+                    ))
+                    .child(when(
+                        move || {
+                            item.with(|item| {
+                                item.as_ref()
+                                    .is_some_and(|i| matches!(i.glyph, TrashGlyph::Svg(_)))
+                            })
+                        },
+                        move || {
+                            icon(
+                                move || {
+                                    item.with(|item| match item.as_ref().map(|i| &i.glyph) {
+                                        Some(TrashGlyph::Svg(glyph)) => *glyph,
+                                        _ => Icon::Document,
+                                    })
                                 },
-                            ))
-                    },
-                ))
-                .child(when(
-                    move || !nodes().is_empty(),
-                    move || {
-                        view()
-                            .flex_col()
-                            .gap_2()
-                            .child(section_heading("目录"))
-                            .child(
-                                text(
-                                    "彻底删除目录只会移除仍在回收站中的子树与文档；绑定到被删除目录的项目将解除绑定。",
-                                )
-                                .text_size(px(11.0))
-                                .text_color(tokens::fg_muted()),
+                                px(16.0),
                             )
-                            .child(dynamic(move || {
-                                let trashed_books: std::collections::HashSet<_> =
-                                    books().into_iter().map(|book| book.id).collect();
-                                view().flex_col().gap_2().children(
-                                    nodes()
-                                        .into_iter()
-                                        .map(|node| {
-                                            let id = node.id;
-                                            view()
-                                                .flex_row()
-                                                .items_center()
-                                                .gap_3()
-                                                .px_3()
-                                                .py_2()
-                                                .rounded(tokens::radius_row())
-                                                .border_1()
-                                                .border_color(tokens::border_subtle())
-                                                .child(
-                                                    text(if node.document_id.is_some() {
-                                                        "📄"
-                                                    } else {
-                                                        "📁"
-                                                    })
-                                                    .text_size(px(18.0)),
-                                                )
-                                                .child(
-                                                    text(node.title.clone())
-                                                        .text_size(px(14.0))
-                                                        .text_color(tokens::fg_primary())
-                                                        .flex_1()
-                                                        .number_of_lines(1),
-                                                )
-                                                .child(if trashed_books.contains(&node.book_id) {
-                                                    text("请先恢复知识库")
-                                                        .text_sm()
-                                                        .text_color(tokens::fg_muted)
-                                                        .into_element()
-                                                } else {
-                                                    app_button(ButtonKind::Soft, "恢复", move || {
-                                                        store.restore_catalog_node(id);
-                                                    })
-                                                    .test_id(&format!("node-restore-{id}"))
-                                                    .into_element()
-                                                })
-                                                .child(
-                                                    app_button(
-                                                        ButtonKind::Danger,
-                                                        "彻底删除",
-                                                        move || {
-                                                            purge.set(Some(TrashPurge::Node(id)))
-                                                        },
-                                                    )
-                                                    .test_id(&format!("node-delete-{id}")),
-                                                )
-                                                .into_element()
-                                        })
-                                        .collect::<Vec<_>>(),
+                            .text_color(tokens::fg_muted)
+                        },
+                    ))
+                    .child(
+                        text(move || {
+                            item.with(|item| {
+                                item.as_ref().map(|i| i.title.clone()).unwrap_or_default()
+                            })
+                        })
+                        .text_size(px(14.0))
+                        .text_color(tokens::fg_primary)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .number_of_lines(1),
+                    )
+                    .child(dynamic(move || {
+                        action_identity.get().map(|(kind, id, book_trashed)| {
+                            let prefix = kind.test_prefix();
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_3()
+                                .child(if book_trashed {
+                                    text("请先恢复知识库")
+                                        .text_sm()
+                                        .text_color(tokens::fg_muted)
+                                        .into_element()
+                                } else {
+                                    app_button(ButtonKind::Soft, "恢复", move || {
+                                        kind.restore(store, id);
+                                    })
+                                    .test_id(&format!("{prefix}-restore-{id}"))
+                                    .into_element()
+                                })
+                                .child(
+                                    app_button(ButtonKind::Danger, "彻底删除", move || {
+                                        purge.set(Some(kind.purge(id)));
+                                    })
+                                    .test_id(&format!("{prefix}-delete-{id}")),
                                 )
-                            }))
-                    },
-                ))
-                .child(dynamic(move || {
-                    purge.get().map(|target| {
-                        let (title, warning) = target.warning();
-                        nsh_base::dialog()
-                            .label(title)
-                            .on_cancel(close_purge)
-                            .flex_1()
-                            .p_4()
-                            .items_center()
-                            .justify_center()
-                            .bg(tokens::overlay)
-                            .child(
-                                view()
-                                    .w_full()
-                                    .max_w(px(420.0))
-                                    .gap_3()
-                                    .p_5()
-                                    .rounded(tokens::radius_card())
-                                    .bg(tokens::panel_raised)
-                                    .child(section_heading(title))
-                                    .child(text(warning).text_sm().text_color(tokens::fg_muted))
-                                    .child(when(purge_failed, || {
-                                        text("删除未完成。内容仍在回收站中。")
-                                            .text_sm()
-                                            .text_color(tokens::danger)
-                                    }))
-                                    .child(
-                                        view()
-                                            .flex_row()
-                                            .justify_end()
-                                            .gap_2()
-                                            .child(app_button(
-                                                ButtonKind::Ghost,
-                                                "取消",
-                                                close_purge,
-                                            ))
-                                            .child(app_button(
-                                                ButtonKind::Danger,
-                                                "确认删除",
-                                                move || {
-                                                    if target.confirm(store) {
-                                                        close_purge();
-                                                    } else {
-                                                        purge_failed.set(true);
-                                                    }
-                                                },
-                                            )),
-                                    ),
-                            )
-                    })
-                })),
-        ),
-    )
+                        })
+                    }))
+            },
+        ))
 }
 
 // ---------------------------------------------------------------------

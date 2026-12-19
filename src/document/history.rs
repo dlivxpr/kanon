@@ -6,6 +6,7 @@
 use nsh_core::prelude::*;
 
 use crate::shell::Store;
+use crate::ui::chrome::Icon;
 use crate::ui::controls::{
     ButtonKind, app_button, app_button_with, field_error, input_field, panel_icon_button,
 };
@@ -13,7 +14,7 @@ use crate::ui::theme as tokens;
 
 /// The header toggle of the docked history panel.
 pub fn history_button(open: Signal<bool>) -> impl IntoElement {
-    panel_icon_button("🕘", "本地历史版本", move || {
+    panel_icon_button(Icon::History, "本地历史版本", move || {
         open.update(|value| *value = !*value)
     })
 }
@@ -37,11 +38,12 @@ pub fn history_panel(
             view()
                 .w(px(300.0))
                 .flex_none()
+                .min_h(px(0.0))
                 .flex_col()
                 .rounded(tokens::radius_card())
-                .bg(tokens::panel_subtle())
+                .bg(tokens::panel_subtle)
                 .border_1()
-                .border_color(tokens::border_subtle())
+                .border_color(tokens::border_subtle)
                 .child(panel_header(open))
                 .child(save_named_row(store, tab_id, document_id, shown_version))
                 .child(revision_list(store, can_restore, revisions))
@@ -56,15 +58,15 @@ fn panel_header(open: Signal<bool>) -> impl IntoElement {
         .px_3()
         .py_2()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             text("本地历史版本")
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tokens::fg_primary())
+                .text_color(tokens::fg_primary)
                 .flex_1(),
         )
-        .child(panel_icon_button("✕", "关闭历史", move || {
+        .child(panel_icon_button(Icon::Close, "关闭历史", move || {
             open.set(false)
         }))
 }
@@ -81,7 +83,7 @@ fn save_named_row(
         .gap_2()
         .p_3()
         .border_b_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view()
                 .flex_row()
@@ -121,52 +123,65 @@ fn revision_list(
     can_restore: bool,
     revisions: Memo<Vec<crate::domain::DocumentRevision>>,
 ) -> impl IntoElement {
-    scroll().flex_1().min_h(px(0.0)).child(
-        view()
-            .flex_col()
-            .p_2()
-            .gap_1()
-            .child(each(
-                revisions,
-                |revision: &crate::domain::DocumentRevision| revision.id,
-                move |revision, _index| revision_row(store, can_restore, revision),
-            ))
-            .child(when(
-                move || revisions.with(|list| list.is_empty()),
-                || {
-                    text("暂无历史版本")
-                        .text_size(px(12.0))
-                        .text_color(tokens::fg_muted())
-                        .px_2()
-                        .py_3()
-                },
-            )),
+    list(
+        move || revisions.with(Vec::len),
+        move |at| {
+            let revision = computed(move || revisions.with(|list| list.get(at.index()).cloned()));
+            revision_row(store, can_restore, revision)
+        },
     )
+    .flex_1()
+    .min_h(px(0.0))
+    .key_at(move |i| revisions.with(|list| list.get(i).map_or(0, |revision| revision.id)))
+    .estimated_item_size(px(56.0))
+    .content_padding(px(8.0))
+    .row_gap(px(4.0))
+    .empty(
+        text("暂无历史版本")
+            .text_size(px(12.0))
+            .text_color(tokens::fg_muted)
+            .px_2()
+            .py_3(),
+    )
+    .test_id("revision-list")
 }
 
 fn revision_row(
     store: Store,
     can_restore: bool,
-    revision: ReadSignal<crate::domain::DocumentRevision>,
+    revision: Memo<Option<crate::domain::DocumentRevision>>,
 ) -> impl IntoElement {
     let label = move || {
         revision.with(|revision| {
             revision
-                .name
-                .clone()
+                .as_ref()
+                .and_then(|revision| revision.name.clone())
                 .unwrap_or_else(|| "自动快照".to_owned())
         })
     };
-    let stamped = move || revision.with(|revision| revision.created_at.clone());
-    let title = move || revision.with(|revision| revision.title.clone());
-    let revision_id = move || revision.with(|revision| revision.id);
+    let stamped = move || {
+        revision.with(|revision| {
+            revision
+                .as_ref()
+                .map(|revision| revision.created_at.clone())
+                .unwrap_or_default()
+        })
+    };
+    let title = move || {
+        revision.with(|revision| {
+            revision
+                .as_ref()
+                .map(|revision| revision.title.clone())
+                .unwrap_or_default()
+        })
+    };
     view()
         .flex_col()
         .gap_1()
         .px_2()
         .py_2()
         .rounded(tokens::radius_row())
-        .hover(|s| s.bg(tokens::control_bg()))
+        .hover(|s| s.bg(tokens::control_bg))
         .child(
             view()
                 .flex_row()
@@ -176,7 +191,7 @@ fn revision_row(
                     text(label)
                         .text_size(px(12.0))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(tokens::fg_primary())
+                        .text_color(tokens::fg_primary)
                         .flex_1()
                         .min_w(px(0.0)),
                 )
@@ -184,7 +199,7 @@ fn revision_row(
                     text(stamped)
                         .text_size(px(11.0))
                         .tabular_nums()
-                        .text_color(tokens::fg_muted()),
+                        .text_color(tokens::fg_muted),
                 ),
         )
         .child(
@@ -195,7 +210,7 @@ fn revision_row(
                 .child(
                     text(title)
                         .text_size(px(11.0))
-                        .text_color(tokens::fg_muted())
+                        .text_color(tokens::fg_muted)
                         .flex_1()
                         .min_w(px(0.0)),
                 )
@@ -207,7 +222,11 @@ fn revision_row(
                             ButtonKind::Ghost,
                             move || format!("恢复 {}", name_for_label()).into(),
                             move || {
-                                store.restore_revision(revision_id());
+                                if let Some(id) =
+                                    revision.with_untracked(|revision| revision.as_ref().map(|r| r.id))
+                                {
+                                    store.restore_revision(id);
+                                }
                             },
                         )
                     },
@@ -217,7 +236,7 @@ fn revision_row(
                     || {
                         text("退出编辑后可恢复")
                             .text_size(px(11.0))
-                            .text_color(tokens::fg_muted())
+                            .text_color(tokens::fg_muted)
                     },
                 )),
         )

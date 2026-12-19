@@ -3,11 +3,13 @@ mod text_import;
 
 use nsh_base::{ButtonElement, button, theme};
 use nsh_core::file_dialog::{FileFilter, SaveDialog};
-use nsh_core::{platform::Appearance, prelude::*};
+use nsh_core::platform::{Appearance, Os};
+use nsh_core::prelude::*;
 
 use crate::ui::{
     chrome::{Icon, icon},
     controls::{ButtonKind, app_button, section_heading},
+    motion::press_scale,
     theme as tokens,
 };
 
@@ -30,8 +32,8 @@ pub(super) const PREF_UI_FONT: &str = "ui_font";
 pub(super) const PREF_TEXT_SIZE: &str = "text_size";
 pub(super) const PREF_DENSITY: &str = "density";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Page {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SettingsPage {
     General,
     Appearance,
     Editor,
@@ -40,6 +42,8 @@ enum Page {
     Shortcuts,
     About,
 }
+
+type Page = SettingsPage;
 
 const PAGES: [(Page, &str, Icon); 7] = [
     (Page::General, "通用", Icon::Settings),
@@ -52,7 +56,7 @@ const PAGES: [(Page, &str, Icon); 7] = [
 ];
 
 pub fn settings_view(store: Store) -> impl IntoElement {
-    let page = signal(Page::General);
+    let page = store.settings_page;
     let failed = signal(false);
     let compact = move || {
         let width = window().width.0;
@@ -90,15 +94,18 @@ pub fn settings_view(store: Store) -> impl IntoElement {
                 .gap_6()
                 .style_when(compact, |s| s.flex_col().items_stretch())
                 .child(
-                    view()
+                    nsh_base::tabs()
+                        .accessibility_label("设置分类")
                         .flex_col()
                         .gap_1()
                         .w(px(176.0))
                         .flex_shrink(0.0)
                         .style_when(compact, |s| s.w_full().flex_row().flex_wrap())
                         .children(PAGES.map(|(item, title, glyph)| {
-                            button()
-                                .h(px(32.0))
+                            let selected = move || page.get() == item;
+                            nsh_base::tab()
+                                .min_h(px(32.0))
+                                .py_1()
                                 .px_2()
                                 .rounded(tokens::radius_row())
                                 .flex_row()
@@ -109,14 +116,15 @@ pub fn settings_view(store: Store) -> impl IntoElement {
                                     failed.set(false);
                                     page.set(item);
                                 })
-                                .selected(move || page.get() == item)
+                                .selected(selected)
                                 .selected_style(|s| {
                                     s.bg(tokens::control_bg).text_color(tokens::accent_ink)
                                 })
                                 .text_color(tokens::fg_body)
                                 .hover(|s| s.bg(tokens::control_hover))
-                                .active(|s| s.opacity(0.75))
+                                .active(|s| s.opacity(0.75).scale(press_scale(0.97)))
                                 .transition_colors()
+                                .transition_transform()
                                 .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
                                 .focus_visible(|s| {
                                     s.outline(px(2.0)).outline_color(tokens::accent_ink)
@@ -138,6 +146,7 @@ pub fn settings_view(store: Store) -> impl IntoElement {
                             )
                             .child(when(failed, || {
                                 text("无法保存设置。请检查工作区是否可写，然后重试。")
+                                    .role(AccessibilityRole::Status)
                                     .text_sm()
                                     .text_color(tokens::danger)
                             })),
@@ -292,6 +301,10 @@ fn settings_page(store: Store, page: Page, failed: Signal<bool>) -> View {
                         (
                             tokens::TEXT_SIZE_PRESETS[2].key,
                             tokens::TEXT_SIZE_PRESETS[2].label,
+                        ),
+                        (
+                            tokens::TEXT_SIZE_PRESETS[3].key,
+                            tokens::TEXT_SIZE_PRESETS[3].label,
                         ),
                     ],
                 ),
@@ -664,43 +677,90 @@ fn settings_card() -> View {
         .border_color(tokens::border_subtle)
 }
 
+fn reveal_label() -> &'static str {
+    if os() == Os::MacOs {
+        "在访达中显示"
+    } else {
+        "在文件资源管理器中显示"
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct DataNotice {
+    pub(super) is_error: bool,
+    pub(super) message: String,
+    pub(super) reveal_path: Option<String>,
+}
+
+impl DataNotice {
+    pub(super) fn ok(message: String, reveal_path: Option<String>) -> Self {
+        Self {
+            is_error: false,
+            message,
+            reveal_path,
+        }
+    }
+
+    pub(super) fn error(message: impl Into<String>) -> Self {
+        Self {
+            is_error: true,
+            message: message.into(),
+            reveal_path: None,
+        }
+    }
+
+    pub(super) fn error_with_path(message: String, reveal_path: String) -> Self {
+        Self {
+            is_error: true,
+            message,
+            reveal_path: Some(reveal_path),
+        }
+    }
+}
+
+pub(super) async fn export_workspace_backup(store: Store) -> Option<DataNotice> {
+    let result = pick_save_path(
+        SaveDialog::new()
+            .title("导出工作区备份")
+            .button_label("导出")
+            .file_name(format!("kanon-{}.sqlite3", store.now().date))
+            .filter(FileFilter::new("Kanon 工作区备份", ["sqlite3"])),
+    )
+    .await;
+    match result {
+        Ok(Some(path)) => match store.export_backup(&path) {
+            Ok(()) => Some(DataNotice::ok(
+                format!("备份已保存到 {}", path.display()),
+                Some(path.to_string_lossy().into_owned()),
+            )),
+            Err(crate::domain::WorkspaceError::Io(error))
+                if error.kind() == std::io::ErrorKind::AlreadyExists =>
+            {
+                Some(DataNotice::error("文件已存在。请选择一个新文件名。"))
+            }
+            Err(error) => {
+                log::warn!("workspace backup failed: {error}");
+                Some(DataNotice::error(
+                    "无法保存备份。请检查目标文件夹是否可写，然后重试。",
+                ))
+            }
+        },
+        Ok(None) => None,
+        Err(error) => {
+            log::warn!("workspace backup picker failed: {error}");
+            Some(DataNotice::error("无法打开保存对话框。请重试。"))
+        }
+    }
+}
+
 fn data_page(store: Store, content: View) -> View {
     let busy = signal(false);
-    let notice = signal(None::<(bool, String)>);
+    let notice = signal(None::<DataNotice>);
     let export = move || {
         busy.set(true);
         notice.set(None);
         spawn(async move {
-            let result = pick_save_path(
-                SaveDialog::new()
-                    .title("导出工作区备份")
-                    .button_label("导出")
-                    .file_name(format!("kanon-{}.sqlite3", store.now().date))
-                    .filter(FileFilter::new("Kanon 工作区备份", ["sqlite3"])),
-            )
-            .await;
-            let status = match result {
-                Ok(Some(path)) => match store.export_backup(&path) {
-                    Ok(()) => Some((true, format!("备份已保存到 {}", path.display()))),
-                    Err(crate::domain::WorkspaceError::Io(error))
-                        if error.kind() == std::io::ErrorKind::AlreadyExists =>
-                    {
-                        Some((false, "文件已存在。请选择一个新文件名。".to_owned()))
-                    }
-                    Err(error) => {
-                        log::warn!("workspace backup failed: {error}");
-                        Some((
-                            false,
-                            "无法保存备份。请检查目标文件夹是否可写，然后重试。".to_owned(),
-                        ))
-                    }
-                },
-                Ok(None) => None,
-                Err(error) => {
-                    log::warn!("workspace backup picker failed: {error}");
-                    Some((false, "无法打开保存对话框。请重试。".to_owned()))
-                }
-            };
+            let status = export_workspace_backup(store).await;
             notice.set(status);
             busy.set(false);
         });
@@ -729,14 +789,32 @@ fn data_page(store: Store, content: View) -> View {
             text_import::import_control(store, busy, notice),
         ))
         .child(dynamic(move || {
-            notice.get().map(|(success, message)| {
-                text(message).text_sm().text_color(move || {
-                    if success {
-                        tokens::positive()
-                    } else {
-                        tokens::danger()
-                    }
-                })
+            notice.get().map(|item| {
+                let is_error = item.is_error;
+                let mut row = view().flex_row().gap_2().items_center().child(
+                    text(item.message)
+                        .role(AccessibilityRole::Status)
+                        .text_sm()
+                        .text_color(move || {
+                            if is_error {
+                                tokens::danger()
+                            } else {
+                                tokens::positive()
+                            }
+                        }),
+                );
+                if let Some(path) = item.reveal_path {
+                    row = row.child(
+                        app_button(ButtonKind::Soft, reveal_label(), move || {
+                            let p = path.clone();
+                            spawn(async move {
+                                let _ = reveal_path(p).await;
+                            });
+                        })
+                        .test_id("reveal-export-path"),
+                    );
+                }
+                row
             })
         }))
 }
@@ -751,13 +829,37 @@ fn workspace_status_card(store: Store) -> View {
         ("任务", |s| s.tasks),
         ("小记", |s| s.quick_notes),
     ];
-    settings_card()
+    let card = settings_card()
         .child(section_heading("本地工作区状态"))
         .child(
             text("数据不会上传。备份可单独打开，不会覆盖当前工作区。")
                 .text_sm()
                 .text_color(tokens::fg_muted),
+        );
+    
+    let card = if let Some(path) = store.db_path() {
+        let reveal_target = path.clone();
+        card.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(text(path).text_sm().text_color(tokens::fg_muted).flex_1())
+                .child(
+                    app_button(ButtonKind::Soft, reveal_label(), move || {
+                        let p = reveal_target.clone();
+                        spawn(async move {
+                            let _ = reveal_path(p).await;
+                        });
+                    })
+                    .test_id("reveal-workspace-path"),
+                ),
         )
+    } else {
+        card
+    };
+
+    card
         .child(
             view()
                 .flex_row()
@@ -805,13 +907,13 @@ fn preference_row(
                 .gap_1()
                 .child(
                     text(title.into())
-                        .text_size(tokens::text_px(13.0))
+                        .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens::fg_primary),
                 )
                 .child(
                     text(description)
-                        .text_size(tokens::text_px(12.0))
+                        .text_size(px(12.0))
                         .text_color(tokens::fg_muted),
                 ),
         )
@@ -883,6 +985,7 @@ fn launch_at_login_control() -> impl IntoElement {
             move || !notice.get().is_empty(),
             move || {
                 text(move || notice.get())
+                    .role(AccessibilityRole::Status)
                     .text_sm()
                     .text_color(tokens::fg_muted)
             },
@@ -918,8 +1021,10 @@ fn preference_switch(
 /// preset (apply and restore share that one path).
 fn accent_choices(store: Store, failed: Signal<bool>) -> View {
     let current = computed(move || store.preference(PREF_ACCENT));
+    let system_selected = move || current.with(|pref| pref.as_deref() == Some(tokens::SYSTEM_ACCENT_KEY));
     view()
         .flex_row()
+        .flex_wrap()
         .gap_3()
         .items_center()
         .children(tokens::ACCENT_PRESETS.iter().map(|preset| {
@@ -952,17 +1057,68 @@ fn accent_choices(store: Store, failed: Signal<bool>) -> View {
                     }
                 })
                 .hover(|s| s.opacity(0.85))
-                .active(|s| s.scale(0.94))
+                .active(|s| s.scale(press_scale(0.94)))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                .transition_colors()
+                .transition_transform()
+                .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
+                .child(when(selected, move || {
+                    icon(Icon::Check, px(13.0)).text_color(move || preset.on_marker_color())
+                }))
+        }))
+        .child(
+            button()
+                .test_id("accent-system")
+                .accessibility_label("跟随系统强调色")
+                .min_h(px(26.0))
+                .px_2p5()
+                .py_0p5()
+                .flex_row()
+                .items_center()
+                .gap_1p5()
+                .rounded_full()
+                .on_press(move || {
+                    failed.set(!store.set_preference(PREF_ACCENT, tokens::SYSTEM_ACCENT_KEY));
+                })
+                .selected(system_selected)
+                .bg(move || {
+                    if system_selected() {
+                        tokens::accent_soft()
+                    } else {
+                        tokens::control_bg()
+                    }
+                })
+                .border_2()
+                .border_color(move || {
+                    if system_selected() {
+                        tokens::accent_ink()
+                    } else {
+                        tokens::border_default()
+                    }
+                })
+                .text_color(move || {
+                    if system_selected() {
+                        tokens::accent_ink()
+                    } else {
+                        tokens::fg_body()
+                    }
+                })
+                .hover(|s| s.bg(tokens::control_hover))
+                .active(|s| s.scale(press_scale(0.96)))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                 .transition_colors()
                 .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-                .child(when(selected, move || {
-                    text("✓")
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(preset.on_marker_color())
-                }))
-        }))
+                .child(
+                    view()
+                        .size(px(12.0))
+                        .rounded_full()
+                        .bg(tokens::accent),
+                )
+                .child(text("跟随系统").text_size(px(12.0)))
+                .child(when(system_selected, move || {
+                    icon(Icon::Check, px(12.0)).text_color(tokens::accent_ink)
+                })),
+        )
 }
 
 fn theme_option(

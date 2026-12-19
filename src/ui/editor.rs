@@ -1,12 +1,17 @@
 //! Styled pieces of the document formatting bar and writing paper.
-use nsh_base::rich_editor::view::{
-    PartStyles, RichEditorClasses, RichEditorElement, RichEditorStyles, rich_editor,
+use nsh_base::{
+    rich_editor::view::{
+        PartStyles, RichEditorClasses, RichEditorElement, RichEditorStyles, rich_editor,
+    },
+    theme,
 };
 use nsh_core::prelude::*;
-use nsh_core::{LineHeight, PropertyValue, StyleKey, element::Style};
+use nsh_core::{Checked, LineHeight, PropertyValue, StyleKey, element::Style};
 
 use super::{
     chrome::{Icon, hint, icon},
+    controls::{app_menu, app_menu_item_row, popup_fade_opacity, popup_surface},
+    motion::press_scale,
     theme as tokens,
 };
 
@@ -74,23 +79,9 @@ pub(crate) fn format_menu(
     trigger: View,
     items: impl IntoIterator<Item = AnyElement>,
 ) -> impl IntoElement {
-    nsh_base::menu()
+    app_menu()
         .flex_none()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.w(px(196.0))
-                .p_1()
-                .rounded(tokens::radius_card())
-                .bg(tokens::panel_raised)
-                .border_1()
-                .border_color(tokens::border_default)
-                .shadow_md()
-                .transition_all()
-                .duration(tokens::ms(tokens::MOTION_FAST_MS))
-                .ease_out()
-        })
-        .popup_starting_style(|s| s.opacity(if reduce_motion() { 1.0 } else { 0.0 }))
-        .popup_ending_style(|s| s.opacity(if reduce_motion() { 1.0 } else { 0.0 }))
+        .popup_style(|s| popup_surface(s).w(px(196.0)))
         .trigger(trigger)
         .children(items)
 }
@@ -101,7 +92,7 @@ pub(crate) fn format_item(
     disabled: impl Fn() -> bool + 'static,
     select: impl Fn() + 'static,
 ) -> AnyElement {
-    nsh_base::menu_item()
+    app_menu_item_row()
         .accessibility_label(label)
         .disabled(disabled)
         .on_select(select)
@@ -111,13 +102,9 @@ pub(crate) fn format_item(
         .flex_row()
         .items_center()
         .text_color(tokens::fg_body)
-        .rounded(tokens::radius_row())
-        .hover(|s| s.bg(tokens::control_hover))
-        .focus(|s| s.bg(tokens::control_hover))
-        .active(|s| s.bg(tokens::control_bg))
         .disabled_style(|s| s.opacity(0.4))
         .child(icon(move || glyph, px(15.0)))
-        .child(text(label).text_size(tokens::text_px(13.0)))
+        .child(text(label).text_size(px(13.0)))
         .into_element()
 }
 
@@ -132,14 +119,9 @@ pub(crate) fn insert_popover(
         .align(Align::Start)
         .offset(px(5.0))
         .on_open(move || field.focus())
-        .popup_style(|s| {
-            insert_surface(s)
-                .transition_all()
-                .duration(tokens::ms(tokens::MOTION_FAST_MS))
-                .ease_out()
-        })
-        .popup_starting_style(|s| s.opacity(if reduce_motion() { 1.0 } else { 0.0 }))
-        .popup_ending_style(|s| s.opacity(if reduce_motion() { 1.0 } else { 0.0 }))
+        .popup_style(|s| popup_surface(s).w(px(296.0)).p_2())
+        .popup_starting_style(|s| s.opacity(popup_fade_opacity()))
+        .popup_ending_style(|s| s.opacity(popup_fade_opacity()))
         .trigger(
             tool_face(true)
                 .label("插入卡片")
@@ -149,28 +131,15 @@ pub(crate) fn insert_popover(
         )
 }
 
-fn insert_surface<S: Styled>(surface: S) -> S {
-    surface
-        .w(px(296.0))
-        .p_2()
-        .rounded(tokens::radius_card())
-        .border_1()
-        .border_color(tokens::border_default)
-        .bg(tokens::panel_raised)
-        .shadow_md()
-}
-
 pub(crate) fn insert_search(
     field: ElementRef,
     query: Signal<String>,
-    selected: Signal<usize>,
     accept: impl Fn() + 'static,
 ) -> impl IntoElement {
     super::controls::input_field(
         "搜索插入内容",
         move || query.get(),
         move |value| {
-            selected.set(0);
             query.set(value.to_owned());
         },
     )
@@ -193,7 +162,7 @@ pub(crate) fn insert_group(label: &str, rows: Vec<AnyElement>) -> View {
         .child(
             text(label.to_owned())
                 .px_2()
-                .text_size(tokens::text_px(12.0))
+                .text_size(px(12.0))
                 .text_color(tokens::fg_muted),
         )
         .child(insert_grid(rows))
@@ -227,7 +196,8 @@ pub(crate) fn insert_row(
         // not blur it and unmount the row before release.
         .focusable(focusable)
         .w(px(136.0))
-        .h(px(32.0))
+        .min_h(px(32.0))
+        .py_1()
         .px_2()
         .flex_row()
         .gap_2()
@@ -250,7 +220,7 @@ pub(crate) fn insert_row(
         .child(
             text(label)
                 .number_of_lines(1)
-                .text_size(tokens::text_px(13.0)),
+                .text_size(px(13.0)),
         )
         .into_element()
 }
@@ -258,12 +228,14 @@ pub(crate) fn insert_row(
 pub(crate) fn insert_empty() -> impl IntoElement {
     text("没有匹配的插入项")
         .p_2()
-        .text_size(tokens::text_px(13.0))
+        .text_size(px(13.0))
         .text_color(tokens::fg_muted)
 }
 
 pub(crate) fn slash_popup(rows: impl IntoElement) -> impl IntoElement {
-    insert_surface(view())
+    popup_surface(view())
+        .w(px(296.0))
+        .p_2()
         .test_id("document-slash-menu")
         .child(rows)
 }
@@ -338,13 +310,12 @@ pub(crate) fn paper_body() -> RichEditorElement {
             bottom: px(SCROLL_MARGIN_BOTTOM),
             ..Default::default()
         })
-        .text_size(tokens::text_px(15.0))
+        .text_size(px(15.0))
         .line_height(LineHeight::Multiple(1.78))
         .text_color(tokens::fg_body)
 }
 
 fn paper_body_styles() -> RichEditorStyles {
-    let scale = tokens::text_scale();
     let nodes = [
         ("heading[level=1]", 26.0),
         ("heading[level=2]", 22.0),
@@ -359,7 +330,7 @@ fn paper_body_styles() -> RichEditorStyles {
                 // RichEditor's part merger uses declarations, not typed refinements.
                 let style = Style::default().with(
                     StyleKey::FontSize,
-                    PropertyValue::FontSize(Some(px(size * scale)), None),
+                    PropertyValue::FontSize(Some(px(size)), None),
                 );
                 (name.into(), style)
             })
@@ -379,10 +350,11 @@ pub(crate) fn paper_title(
         .label("文档标题")
         .placeholder_color(|| color(tokens::fg_muted()))
         .caret_color(|| color(tokens::positive()))
-        .h(px(48.0))
+        .min_h(px(48.0))
+        .py_1()
         .flex_none()
         .min_w(px(0.0))
-        .text_size(tokens::text_px(PAPER_TITLE_SIZE))
+        .text_size(px(PAPER_TITLE_SIZE))
         .font_weight(FontWeight::BOLD)
         .text_color(tokens::fg_primary)
         .focus_visible(|s| s.outline(px(1.0)).outline_color(tokens::border_default))
@@ -420,14 +392,139 @@ pub(crate) fn template_card(
                 .child(icon(|| Icon::Document, px(16.0)).text_color(tokens::positive))
                 .child(
                     text(title)
-                        .text_size(tokens::text_px(13.0))
+                        .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(tokens::fg_primary),
                 ),
         )
         .child(
             text(sections.join(" · "))
-                .text_size(tokens::text_px(12.0))
+                .text_size(px(12.0))
                 .text_color(tokens::fg_muted),
         )
+}
+
+pub(crate) fn find_surface() -> View {
+    let enter = super::motion::find_bar_enter();
+    view()
+        .test_id("document-find-bar")
+        .bind_motion(&enter)
+        .w(px(368.0))
+        .p_2()
+        .gap_1p5()
+        .flex_col()
+        .rounded(tokens::radius_card())
+        .border_1()
+        .border_color(tokens::border_default)
+        .bg(tokens::panel_raised)
+        .shadow_md()
+}
+
+pub(crate) fn find_input(
+    placeholder: &'static str,
+    label: &'static str,
+    field_ref: &ElementRef,
+    value: impl Fn() -> String + 'static,
+    on_change: impl Fn(&str) + 'static,
+    on_submit: impl Fn(&str) + 'static,
+) -> nsh_base::Input {
+    let field_ref = *field_ref;
+    nsh_base::input()
+        .element_ref(&field_ref)
+        .value(value)
+        .on_change(on_change)
+        .on_submit(move |text: &str| {
+            field_ref.commit_composition();
+            on_submit(text);
+        })
+        .placeholder(placeholder)
+        .label(label)
+        .placeholder_color(|| color(theme().muted_foreground))
+        .caret_color(|| color(tokens::accent_ink()))
+        .min_h(px(28.0))
+        .py_0p5()
+        .px_2()
+        .text_size(px(12.5))
+        .text_color(tokens::fg_primary)
+        .rounded(tokens::radius_row())
+        .bg(tokens::control_bg)
+        .border_1()
+        .border_color(move || theme().background.opacity(0.0))
+        .focus(|s| s.border_color(tokens::accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+        .transition_colors()
+        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
+        .flex_1()
+        .min_w(px(0.0))
+}
+
+pub(crate) fn find_toggle_button(
+    caption: &'static str,
+    label: &'static str,
+    selected: impl Fn() -> bool + Copy + 'static,
+    press: impl Fn() + 'static,
+) -> nsh_base::ButtonElement {
+    nsh_base::button()
+        .on_press(press)
+        .accessibility_label(label)
+        .accessibility_state(move || AccessibilityState {
+            selected: selected(),
+            pressed: Some(if selected() {
+                Checked::True
+            } else {
+                Checked::False
+            }),
+            ..Default::default()
+        })
+        .selected(selected)
+        .min_w(px(26.0))
+        .min_h(px(26.0))
+        .px_1()
+        .py_0p5()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(tokens::radius_row())
+        .text_color(tokens::fg_muted)
+        .selected_style(|s| s.bg(tokens::accent_soft).text_color(tokens::accent_ink))
+        .hover(|s| s.bg(tokens::control_hover).text_color(tokens::fg_primary))
+        .active(|s| s.opacity(0.75).scale(press_scale(0.95)))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+        .transition_colors()
+        .transition_transform()
+        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
+        .child(
+            text(caption)
+                .text_size(px(11.5))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(hint(label))
+}
+
+pub(crate) fn find_action_button(
+    label: &'static str,
+    disabled: impl Fn() -> bool + 'static,
+    press: impl Fn() + 'static,
+) -> nsh_base::ButtonElement {
+    nsh_base::button()
+        .on_press(press)
+        .accessibility_label(label)
+        .disabled(disabled)
+        .min_h(px(28.0))
+        .py_0p5()
+        .px_2p5()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(tokens::radius_row())
+        .bg(tokens::control_bg)
+        .text_color(tokens::fg_primary)
+        .hover(|s| s.bg(tokens::control_hover))
+        .active(|s| s.opacity(0.85).scale(press_scale(0.96)))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+        .disabled_style(|s| s.opacity(0.4))
+        .transition_colors()
+        .transition_transform()
+        .duration(tokens::ms(tokens::MOTION_FAST_MS))
+        .child(text(label).text_size(px(12.0)))
 }

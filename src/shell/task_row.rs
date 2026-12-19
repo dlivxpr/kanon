@@ -21,8 +21,17 @@ use super::store::Store;
 
 /// One Task row of a grouped list; the list decides the grouping.
 pub fn task_row(store: Store, id: i64) -> impl IntoElement {
+    task_row_reactive(store, move || Some(id))
+}
+
+/// Reactive variant of [`task_row`] for virtualized `list()` cells whose
+/// domain task ID updates on cell recycle without rebuilding the row tree.
+pub fn task_row_reactive(
+    store: Store,
+    id: impl Fn() -> Option<i64> + Copy + 'static,
+) -> impl IntoElement {
     // A keyed row outlives its initial aggregate. Share one lookup among its bindings.
-    let live = computed(move || store.task(id));
+    let live = computed(move || id().and_then(|id| store.task(id)));
     let title = move || {
         live.with(|task| {
             task.as_ref()
@@ -59,7 +68,9 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
         })
     };
     let tags = move || live.with(|task| task.as_ref().map(|a| a.tags.clone()).unwrap_or_default());
-    let document = computed(move || store.task_documents(id, Some(1)).into_iter().next());
+    let document = computed(move || {
+        id().and_then(|id| store.task_documents(id, Some(1)).into_iter().next())
+    });
     list_row()
         .items_start()
         .pt_3()
@@ -67,7 +78,11 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
         .child(view().pt(px(2.0)).child(task_circle(
             done,
             move || Some(SharedString::from(format!("完成 {}", title()))),
-            move || store.toggle_circle(id),
+            move || {
+                if let Some(id) = id() {
+                    store.toggle_circle(id);
+                }
+            },
         )))
         .child(
             view()
@@ -93,11 +108,11 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
                                     .px_1p5()
                                     .py(px(1.0))
                                     .rounded(px(6.0))
-                                    .bg(tokens::info_soft())
+                                    .bg(tokens::info_soft)
                                     .child(
                                         text("进行中")
-                                            .text_size(tokens::text_px(11.0))
-                                            .text_color(tokens::info()),
+                                            .text_size(px(11.0))
+                                            .text_color(tokens::info),
                                     )
                             },
                         )),
@@ -117,15 +132,16 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
                             move || project_meta(project),
                         ))
                         .child(dynamic(move || {
-                            document.get().map(|(id, title)| {
+                            document.get().map(|(doc_id, title)| {
                                 let label = format!("关联文档 {title}");
                                 crate::ui::controls::app_button(
                                     crate::ui::controls::ButtonKind::Ghost,
                                     title,
-                                    move || store.open_document(id),
+                                    move || store.open_document(doc_id),
                                 )
                                 .accessibility_label(label)
-                                .h(px(22.0))
+                                .min_h(px(22.0))
+                                .py_0p5()
                                 .px_2()
                             })
                         }))
@@ -136,7 +152,7 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
                         .child(when(high_priority, || {
                             text("高优先级")
                                 .text_size(px(11.0))
-                                .text_color(tokens::warning())
+                                .text_color(tokens::warning)
                         }))
                         .child(dynamic(move || {
                             view().flex_row().items_center().gap_1().children(
@@ -156,9 +172,9 @@ pub fn task_row(store: Store, id: i64) -> impl IntoElement {
                         .map(|time| store.format_time(time))
                         .unwrap_or_default()
                 })
-                .text_size(tokens::text_px(12.0))
+                .text_size(px(12.0))
                 .tabular_nums()
-                .text_color(tokens::fg_muted())
+                .text_color(tokens::fg_muted)
             },
         ))
 }
@@ -208,9 +224,9 @@ pub fn board_card(store: Store, aggregate: TaskAggregate) -> impl IntoElement {
         .px(px(10.0))
         .py(px(10.0))
         .rounded(tokens::radius_row())
-        .bg(theme().card)
+        .bg(move || theme().card)
         .border_1()
-        .border_color(tokens::border_subtle())
+        .border_color(tokens::border_subtle)
         .child(
             view()
                 .flex_row()
@@ -221,7 +237,7 @@ pub fn board_card(store: Store, aggregate: TaskAggregate) -> impl IntoElement {
                     move || Some(SharedString::from(format!("完成 {}", title()))),
                     move || store.toggle_circle(id),
                 ))
-                .child(title_button(store, id, title, done))
+                .child(title_button(store, move || Some(id), title, done))
                 .child(when(overdue, overdue_badge)),
         )
         .child(
@@ -241,7 +257,7 @@ pub fn board_card(store: Store, aggregate: TaskAggregate) -> impl IntoElement {
                 .child(when(high_priority, || {
                     text("高优先级")
                         .text_size(px(11.0))
-                        .text_color(tokens::warning())
+                        .text_color(tokens::warning)
                 })),
         )
 }
@@ -251,17 +267,21 @@ pub fn board_card(store: Store, aggregate: TaskAggregate) -> impl IntoElement {
 /// `.task-row.done .task-name`).
 fn title_button(
     store: Store,
-    id: i64,
+    id: impl Fn() -> Option<i64> + Copy + 'static,
     title: impl Fn() -> String + Copy + 'static,
     done: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
     button()
-        .on_press(move || store.open_task(id))
+        .on_press(move || {
+            if let Some(id) = id() {
+                store.open_task(id);
+            }
+        })
         .accessibility_label(move || Some(SharedString::from(format!("打开任务 {}", title()))))
         .items_center()
         .child(
             text(title)
-                .text_size(tokens::text_px(14.0))
+                .text_size(px(14.0))
                 .text_color(move || {
                     if done() {
                         tokens::fg_muted()
@@ -317,7 +337,7 @@ fn project_meta(project: impl Fn() -> Option<ProjectRef> + Copy + 'static) -> im
         .child(
             text(move || project().map(|project| project.name).unwrap_or_default())
                 .text_size(px(11.0))
-                .text_color(tokens::fg_muted()),
+                .text_color(tokens::fg_muted),
         )
 }
 
@@ -330,5 +350,5 @@ fn subtask_progress(subtasks: impl Fn() -> Vec<Subtask> + Copy + 'static) -> imp
     })
     .text_size(px(11.0))
     .tabular_nums()
-    .text_color(tokens::fg_muted())
+    .text_color(tokens::fg_muted)
 }

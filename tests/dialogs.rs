@@ -1,26 +1,26 @@
 //! The startup-typography and modal-dialog seam: the real Rust root driven
 //! headlessly. Covers issue #34 — the startup `zh-CN` locale pin reaches the
 //! platform text engines (CJK glyph shaping, NSH 0.9.0 #4135), and every
-//! modal flow dismisses cleanly on Escape under 0.9.0's dialog semantics
-//! (#3936 `autoFocus`, #4021: Escape leaves a focused field, so a dialog
-//! with an auto-focused input binds Escape itself, as `nsh_base::command`
-//! does for the command palette).
+//! modal flow dismisses cleanly on Escape under NSH 0.10.0's native dialog
+//! semantics (`autoFocus`, and #5445 where Escape inside a dialog's focused
+//! field closes the dialog on macOS without a custom `When::Always` handler).
 //!
 //! Focus note: the headless driver, like Android, does not move the focus
 //! into a presented modal — the focus stays on the view under the dialog
 //! (see NSH's own `dialog-escape` test). The tests below therefore give the
 //! field the focus by typing into it (as every existing UI test does),
 //! which is exactly the state the Escape audit cares about: with the focus
-//! inside a dialog's field, one Escape must close the dialog, not just blur
-//! the field.
+//! inside a dialog's field on desktop (`Os::MacOs`), one Escape must close
+//! the dialog natively, not just blur the field.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use nsh_app_kanon::AppProps;
+use nsh_core::platform::{Idiom, Os};
 use nsh_core::{ApproxTextEngine, AttributedText, Size, TextEngine, TextLayout};
-use nsh_engine::{EngineConfig, Points, Root};
+use nsh_engine::{EngineConfig, Environment, Points, Root};
 use nsh_testing::Headless;
 
 const NOW: &str = "2026-11-20 09:00";
@@ -43,6 +43,11 @@ fn start(path: &std::path::Path, now: &str) -> Headless {
     let now = now.to_owned();
     Headless::start(EngineConfig {
         viewport: Size::new(Points(1280.0), Points(800.0)),
+        environment: Environment {
+            os: Os::MacOs,
+            idiom: Idiom::Desktop,
+            ..Default::default()
+        },
         ..EngineConfig::new(Root::new::<nsh_app_kanon::App>(move || AppProps {
             workspace_path: Some(path.clone()).into(),
             fixed_now: Some(now.clone()).into(),
@@ -146,8 +151,7 @@ fn quick_create_escape_closes_even_while_the_name_field_has_focus() -> Result<()
     app.wait_for("label:名称")?;
 
     // Type into the name field, then dismiss with Escape: one press must
-    // close the dialog. Under NSH 0.9.0 (#4021) an unbound Escape in a
-    // focused field only blurs it — the dialog binds Escape itself.
+    // close the dialog natively under NSH 0.10.0 (#5445).
     app.type_text("label:名称", "验收任务")?;
     app.press_key("escape")?;
     app.wait_for_gone("label:名称", Duration::from_secs(2))?;
@@ -189,6 +193,12 @@ fn command_palette_escape_clears_the_query_then_closes() -> Result<(), String> {
     );
     app.press_key("escape")?;
     app.wait_for_gone("label:搜索工作区", Duration::from_secs(2))?;
+
+    // With an empty query, the very first Escape closes the palette immediately.
+    app.press_key("mod+k")?;
+    app.wait_for("label:搜索工作区")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("label:搜索工作区", Duration::from_secs(2))?;
     drop(app);
     let _ = std::fs::remove_file(path);
     Ok(())
@@ -207,8 +217,8 @@ fn tag_rename_escape_closes_even_while_the_field_has_focus() -> Result<(), Strin
     app.press("label:重命名标签")?;
     app.wait_for("label:新名称")?;
 
-    // With the focus in the field, one Escape closes the dialog (the
-    // dialog binds Escape; #4021 would otherwise leave it open).
+    // With the focus in the field, one Escape closes the dialog natively
+    // under NSH 0.10.0 (#5445).
     app.type_text("label:新名称", "计划")?;
     app.press_key("escape")?;
     app.wait_for_gone("label:新名称", Duration::from_secs(2))?;
