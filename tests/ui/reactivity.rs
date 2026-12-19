@@ -48,7 +48,7 @@ impl Fixture {
                     fixed_now: None.into(),
                 })
                 .tokens(
-                    nsh_base::Theme::from_json(include_str!("../theme.json"))
+                    nsh_base::Theme::from_json(include_str!("../../theme.json"))
                         .expect("theme.json")
                         .into_tokens(),
                 ),

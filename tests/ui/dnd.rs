@@ -604,7 +604,10 @@ fn kanban_virtualized_column_recycles_cells_cleanly_under_drag() -> Result<(), S
     );
 
     // Scroll to bottom so recycled cells hold 看板任务-049, then drag 看板任务-049 to 进行中.
-    app.scroll("id:kanban-todo >> id:kanban-list-todo", Points(5000.0))?;
+    app.wheel(
+        "id:kanban-todo >> id:kanban-list-todo",
+        Point::new(Points::ZERO, Points(5000.0)),
+    )?;
     app.wait_for("id:kanban-todo >> text:看板任务-049")?;
 
     let lane_doing = app

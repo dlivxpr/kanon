@@ -6,7 +6,7 @@ use nsh_app_kanon::domain::{
     FixedClock, LocalDate, LocalDateTime, LocalTime, NewTask, TaskPatch, TaskStatus, Workspace,
 };
 use nsh_app_kanon::AppProps;
-use nsh_engine::{EngineConfig, Points, Root, Size};
+use nsh_engine::{EngineConfig, Point, Points, Root, Size};
 use nsh_testing::Headless;
 
 const NOW: &str = "2026-11-20 09:00";
@@ -51,7 +51,7 @@ fn assert_ordered_matches(app: &mut Headless, names: &[&str]) -> Result<(), Stri
     let mut found = Vec::new();
     for step in [0.0, 170.0, 170.0] {
         if step > 0.0 {
-            app.scroll(RESULTS, Points(step))?;
+            app.wheel(RESULTS, Point::new(Points::ZERO, Points(step)))?;
         }
         for text in app.screen().texts() {
             if text.starts_with(['甲', '乙']) {
@@ -222,7 +222,7 @@ fn palette_search_returns_the_first_eight_distinct_tasks_and_notes_in_order() ->
     app.press("label:关闭任务详情")?;
     app.press("label:全局搜索")?;
     app.type_text(SEARCH, "杭州")?;
-    app.scroll(RESULTS, Points(170.0))?;
+    app.wheel(RESULTS, Point::new(Points::ZERO, Points(170.0)))?;
     app.press(&format!("{RESULTS} >> text:乙 小记1"))?;
     app.wait_for("label:返回全部小记")?;
     app.wait_for("text:乙 小记1")?;

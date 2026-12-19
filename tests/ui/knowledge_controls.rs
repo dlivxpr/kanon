@@ -571,11 +571,11 @@ fn catalog_sidebar_virtualizes_large_tree_filters_and_locates_offscreen() -> Res
 
     // Clear filter, scroll down to 分组-075, collapse it, then scroll back to top.
     app.clear("id:catalog-filter")?;
-    app.scroll("id:catalog-tree", Points(2200.0))?;
+    app.wheel("id:catalog-tree", Point::new(Points::ZERO, Points(2200.0)))?;
     app.wait_for("id:catalog-tree >> text:分组-075")?;
     app.press("收起 分组-075")?;
     app.wait_for_gone("id:catalog-tree >> text:深层文档-075", Duration::from_secs(2))?;
-    app.scroll("id:catalog-tree", Points(-3000.0))?;
+    app.wheel("id:catalog-tree", Point::new(Points::ZERO, Points(-3000.0)))?;
     app.wait_for("id:catalog-tree >> text:节点-000")?;
     assert!(
         !app.shows("id:catalog-tree >> text:分组-075"),
@@ -631,7 +631,7 @@ fn catalog_sidebar_rename_draft_stays_bound_to_node_across_scroll_and_collapse()
     app.type_text("label:重命名，回车确认", "草稿-000")?;
 
     // Scroll far down so 条目-000's cell recycles to a later node; no rename input may leak.
-    app.scroll("id:catalog-tree", Points(1800.0))?;
+    app.wheel("id:catalog-tree", Point::new(Points::ZERO, Points(1800.0)))?;
     app.wait_for("id:catalog-tree >> text:条目-069")?;
     assert!(
         !app.shows("label:重命名，回车确认"),
@@ -639,7 +639,7 @@ fn catalog_sidebar_rename_draft_stays_bound_to_node_across_scroll_and_collapse()
     );
 
     // Scroll back to the top: the draft remains bound to 条目-000 and submits cleanly.
-    app.scroll("id:catalog-tree", Points(-2500.0))?;
+    app.wheel("id:catalog-tree", Point::new(Points::ZERO, Points(-2500.0)))?;
     app.wait_for("label:重命名，回车确认")?;
     assert_eq!(
         app.screen().input_text("label:重命名，回车确认")?,
@@ -716,7 +716,10 @@ fn book_home_catalog_virtualizes_large_tree_and_scrolls_to_open_offscreen() -> R
     app.wait_for("id:home-catalog >> text:书目子文-000")?;
 
     // Scroll Book Home down to row 099: row 000 recycles out and row 099 mounts and opens.
-    app.scroll("id:home-catalog", Points(2600.0))?;
+    app.wheel(
+        "id:home-catalog >> text:书目文档-001",
+        Point::new(Points::ZERO, Points(2600.0)),
+    )?;
     app.wait_for("id:home-catalog >> text:书目文档-099")?;
     assert!(
         !app.shows("id:home-catalog >> text:书目组-000"),
@@ -789,7 +792,7 @@ fn trash_list_virtualizes_large_trash_and_recycles_cleanly_on_restore_and_purge(
     );
 
     // Scroll down to the bottom of the Trash list: early items recycle out, 078 & 079 mount.
-    app.scroll("id:trash-list", Points(4000.0))?;
+    app.wheel("id:trash-list", Point::new(Points::ZERO, Points(4000.0)))?;
     app.wait_for("废稿-079")?;
     assert!(
         !app.shows("废稿-000"),
@@ -859,7 +862,7 @@ fn document_history_virtualizes_large_revision_list_and_restores_offscreen_versi
     );
 
     // Scroll down to the oldest revision: earlier revisions recycle out, 000 mounts.
-    app.scroll("id:revision-list", Points(6000.0))?;
+    app.wheel("id:revision-list", Point::new(Points::ZERO, Points(6000.0)))?;
     app.wait_for("恢复 版本-000")?;
     assert!(
         !app.shows("版本-050"),

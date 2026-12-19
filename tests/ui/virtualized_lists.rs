@@ -11,7 +11,7 @@ use nsh_app_kanon::domain::{
     FixedClock, LocalDate, LocalDateTime, NewTask, TaskPatch, TaskStatus, Workspace,
 };
 use nsh_core::Checked;
-use nsh_engine::{EngineConfig, Points, Root, Size};
+use nsh_engine::{EngineConfig, Point, Points, Root, Size};
 use nsh_testing::Headless;
 
 fn temp_db(name: &str) -> PathBuf {
@@ -54,6 +54,10 @@ fn seed<T>(
 
 fn date(text: &str) -> LocalDate {
     LocalDate::parse(text).unwrap()
+}
+
+fn fast_scroll(app: &mut Headless, selector: &str, dy: f32) -> Result<(), String> {
+    app.wheel(selector, Point::new(Points::ZERO, Points(dy)))
 }
 
 fn circle_checked(app: &Headless, label: &str) -> bool {
@@ -104,7 +108,7 @@ fn today_list_virtualizes_large_dataset_recycles_cleanly_and_persists_toggle() -
     );
 
     // Scroll far down the list so cells recycle to later items.
-    app.scroll("id:today-task-list", Points(3200.0))?;
+    fast_scroll(&mut app, "id:today-task-list", 3200.0)?;
     app.wait_for("id:today-task-list >> text:今日事项 075")?;
     let mounted_after = app
         .screen()
@@ -131,7 +135,7 @@ fn today_list_virtualizes_large_dataset_recycles_cleanly_and_persists_toggle() -
     ));
 
     // Scroll back to top: recycled cells must not leak checked state onto item 001.
-    app.scroll("id:today-task-list", Points(-3500.0))?;
+    fast_scroll(&mut app, "id:today-task-list", -3500.0)?;
     app.wait_for("id:today-task-list >> text:今日事项 001")?;
     assert!(
         !circle_checked(&app, "id:today-task-list >> label:完成 今日事项 001"),
@@ -148,7 +152,7 @@ fn today_list_virtualizes_large_dataset_recycles_cleanly_and_persists_toggle() -
     });
     let mut app = start(&path, now);
     app.wait_for("id:today-task-list >> text:今日事项 001")?;
-    app.scroll("id:today-task-list", Points(3200.0))?;
+    fast_scroll(&mut app, "id:today-task-list", 3200.0)?;
     app.wait_for("id:today-task-list >> text:今日事项 075")?;
     assert!(circle_checked(
         &app,
@@ -229,7 +233,7 @@ fn tasks_grouped_list_virtualizes_flattened_rows_and_persists_toggle() -> Result
         "off-screen task 065 must not be mounted initially"
     );
 
-    app.scroll("id:tasks-list", Points(3000.0))?;
+    fast_scroll(&mut app, "id:tasks-list", 3000.0)?;
     app.wait_for("id:tasks-list >> text:待办收件箱 065")?;
     app.wait_for("id:tasks-list >> text:已完成")?;
     assert!(
@@ -247,7 +251,7 @@ fn tasks_grouped_list_virtualizes_flattened_rows_and_persists_toggle() -> Result
     ));
 
     // Scroll back to top: recycled cell must not leak checked state onto 待办逾期 01.
-    app.scroll("id:tasks-list", Points(-3200.0))?;
+    fast_scroll(&mut app, "id:tasks-list", -3200.0)?;
     app.wait_for("id:tasks-list >> text:待办逾期 01")?;
     assert!(!circle_checked(
         &app,
@@ -261,7 +265,7 @@ fn tasks_grouped_list_virtualizes_flattened_rows_and_persists_toggle() -> Result
     let mut app = start(&path, now);
     app.wait_for("今天")?;
     app.press("id:nav-待办")?;
-    app.scroll("id:tasks-list", Points(3000.0))?;
+    fast_scroll(&mut app, "id:tasks-list", 3000.0)?;
     app.wait_for("id:tasks-list >> text:待办收件箱 065")?;
     assert!(circle_checked(
         &app,
@@ -314,7 +318,7 @@ fn upcoming_stream_virtualizes_day_headers_and_task_rows_and_persists_toggle() -
         "off-screen task 065 must not be mounted before scrolling"
     );
 
-    app.scroll("id:upcoming-list", Points(3400.0))?;
+    fast_scroll(&mut app, "id:upcoming-list", 3400.0)?;
     app.wait_for("id:upcoming-list >> text:即将到来任务 065")?;
     assert!(
         !app.screen()
@@ -328,7 +332,7 @@ fn upcoming_stream_virtualizes_day_headers_and_task_rows_and_persists_toggle() -
         "id:upcoming-list >> label:完成 即将到来任务 065"
     ));
 
-    app.scroll("id:upcoming-list", Points(-3600.0))?;
+    fast_scroll(&mut app, "id:upcoming-list", -3600.0)?;
     app.wait_for("id:upcoming-list >> text:即将到来任务 001")?;
     assert!(!circle_checked(
         &app,
@@ -342,7 +346,7 @@ fn upcoming_stream_virtualizes_day_headers_and_task_rows_and_persists_toggle() -
     let mut app = start(&path, now);
     app.wait_for("今天")?;
     app.press("id:nav-即将到来")?;
-    app.scroll("id:upcoming-list", Points(3400.0))?;
+    fast_scroll(&mut app, "id:upcoming-list", 3400.0)?;
     app.wait_for("id:upcoming-list >> text:即将到来任务 065")?;
     assert!(circle_checked(
         &app,
@@ -387,7 +391,7 @@ fn quick_notes_stream_and_grid_virtualize_and_persist_mutations() -> Result<(), 
     );
 
     // Scroll down the stream to reach note 002.
-    app.scroll("id:quick-notes-list", Points(6500.0))?;
+    fast_scroll(&mut app, "id:quick-notes-list >> text:小记条目 060", 6500.0)?;
     app.wait_for("id:quick-notes-list >> text:小记条目 002")?;
     assert!(
         !app.screen()
@@ -400,7 +404,7 @@ fn quick_notes_stream_and_grid_virtualize_and_persist_mutations() -> Result<(), 
     assert!(circle_checked(&app, "id:quick-notes-list >> label:待办行 002"));
 
     // Scroll back up to top and switch to 2-column grid layout.
-    app.scroll("id:quick-notes-list", Points(-7000.0))?;
+    fast_scroll(&mut app, "id:quick-notes-list >> text:小记条目 008", -7000.0)?;
     app.wait_for("id:quick-notes-list >> text:小记条目 060")?;
     assert!(!circle_checked(&app, "id:quick-notes-list >> label:待办行 060"));
 
@@ -413,14 +417,14 @@ fn quick_notes_stream_and_grid_virtualize_and_persist_mutations() -> Result<(), 
     );
 
     // Scroll down in grid layout, reach note 002, and pin it so it jumps to top.
-    app.scroll("id:quick-notes-list", Points(4000.0))?;
+    fast_scroll(&mut app, "id:quick-notes-list >> text:小记条目 059", 4000.0)?;
     app.wait_for("id:quick-notes-list >> text:小记条目 002")?;
     app.press(&format!("id:quick-notes-list >> label:小记操作 {bottom_id}"))?;
     app.wait_for("置顶")?;
     app.press("置顶")?;
 
     // Scroll back to top: pinned note 002 is now at the top with its checked line intact.
-    app.scroll("id:quick-notes-list", Points(-3500.0))?;
+    fast_scroll(&mut app, "id:quick-notes-list >> text:小记条目 008", -3500.0)?;
     app.wait_for("id:quick-notes-list >> text:小记条目 002")?;
     assert!(circle_checked(&app, "id:quick-notes-list >> label:待办行 002"));
     drop(app);
@@ -518,7 +522,7 @@ fn project_milestones_and_tasks_virtualize_with_externalized_edit_state() -> Res
     app.type_text("label:里程碑名称，回车添加", "x")?;
     app.clear("label:里程碑名称，回车添加")?;
 
-    app.scroll("id:project-milestones-list", Points(2600.0))?;
+    fast_scroll(&mut app, "id:project-milestones-list >> text:里程碑 001", 2600.0)?;
     app.wait_for("id:project-milestones-list >> text:里程碑 070")?;
     assert!(
         !app.screen().matches("id:milestone-save")?,
@@ -531,7 +535,7 @@ fn project_milestones_and_tasks_virtualize_with_externalized_edit_state() -> Res
     );
 
     // Scroll back up: Milestone 010 retains its unsaved draft and saves cleanly.
-    app.scroll("id:project-milestones-list", Points(-2800.0))?;
+    fast_scroll(&mut app, "id:project-milestones-list >> text:里程碑 055", -2800.0)?;
     app.wait_for("id:milestone-save")?;
     assert_eq!(
         app.screen().input_text("label:里程碑名称")?,
@@ -556,7 +560,7 @@ fn project_milestones_and_tasks_virtualize_with_externalized_edit_state() -> Res
         "off-screen project task 050 must not be mounted before scrolling"
     );
 
-    app.scroll("id:project-task-list", Points(2400.0))?;
+    fast_scroll(&mut app, "id:project-task-list", 2400.0)?;
     app.wait_for("id:project-task-list >> text:项目任务 050")?;
     assert!(
         !app.screen()
@@ -570,7 +574,7 @@ fn project_milestones_and_tasks_virtualize_with_externalized_edit_state() -> Res
         "id:project-task-list >> label:完成 项目任务 050"
     ));
 
-    app.scroll("id:project-task-list", Points(-2600.0))?;
+    fast_scroll(&mut app, "id:project-task-list", -2600.0)?;
     app.wait_for("id:project-task-list >> text:项目任务 001")?;
     assert!(!circle_checked(
         &app,
@@ -632,7 +636,7 @@ fn context_overview_list_virtualizes_and_persists_toggle() -> Result<(), String>
         "off-screen overview task 080 must not be mounted before scrolling"
     );
 
-    app.scroll("id:context-overview-list", Points(2600.0))?;
+    fast_scroll(&mut app, "id:context-overview-list >> text:速览待办 001", 2600.0)?;
     app.wait_for("id:context-overview-list >> text:速览待办 080")?;
     assert!(
         !app.screen()
@@ -642,7 +646,7 @@ fn context_overview_list_virtualizes_and_persists_toggle() -> Result<(), String>
 
     app.press("id:context-overview-list >> label:完成 速览待办 080")?;
     // Toggling Done removes it from Inbox in Overview; scroll back to top and check 001.
-    app.scroll("id:context-overview-list", Points(-2800.0))?;
+    fast_scroll(&mut app, "id:context-overview-list >> text:速览待办 079", -2800.0)?;
     app.wait_for("id:context-overview-list >> text:速览待办 001")?;
     assert!(!circle_checked(
         &app,
@@ -729,7 +733,7 @@ fn context_links_and_backlinks_virtualize_and_persist_toggle() -> Result<(), Str
     );
 
     // Scroll down to linked task 048 and toggle it.
-    app.scroll("id:context-links-scroll", Points(1400.0))?;
+    fast_scroll(&mut app, "id:context-links-scroll", 1400.0)?;
     app.wait_for("id:context-linked-tasks-list >> text:卡片任务 048")?;
     app.press("id:context-linked-tasks-list >> label:完成关联任务 卡片任务 048")?;
     assert!(circle_checked(
@@ -738,7 +742,7 @@ fn context_links_and_backlinks_virtualize_and_persist_toggle() -> Result<(), Str
     ));
 
     // Scroll further down into the backlinks list and open an off-screen backlink.
-    app.scroll("id:context-links-scroll", Points(1800.0))?;
+    fast_scroll(&mut app, "id:context-links-scroll", 1800.0)?;
     app.wait_for("id:context-backlinks-list >> label:打开文档 引用文档 050")?;
     app.press("id:context-backlinks-list >> label:打开文档 引用文档 050")?;
     app.wait_for("核心文档")?;

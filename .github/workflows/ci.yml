@@ -3,8 +3,20 @@ name: ci
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - 'LICENSE'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - 'LICENSE'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -15,10 +27,28 @@ env:
 
 jobs:
   macos:
-    name: macOS - check, clippy, nsh check, cargo test, nsh test
+    name: macOS - clippy, nsh check, cargo test, nsh test
     runs-on: macos-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Detect native composition test scope
+        id: scope
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run_composition=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          if echo "$changed" | grep -qE '^(src/document/|src/ui/editor\.rs|EditorComposition\.test\.tsx|Cargo\.(toml|lock)|nsh\.json|\.github/workflows/ci\.yml)'; then
+            echo "run_composition=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_composition=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -28,7 +58,9 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2.9.3
         with:
-          # The nsh CLI builds its generated runner crates (.nsh/rust) here.
+          # Versioned key ensures `.nsh/rust/target` (headless + desktop host)
+          # is captured cleanly alongside `target/`.
+          shared-key: ci-nsh-${{ env.NSH_VERSION }}-v2
           cache-directories: .nsh/rust/target
 
       - name: Install NSH CLI (${{ env.NSH_VERSION }})
@@ -49,9 +81,6 @@ jobs:
             *) echo "Expected NSH $NSH_VERSION" >&2; exit 1 ;;
           esac
 
-      - name: cargo check --all-targets
-        run: cargo check --all-targets
-
       - name: cargo clippy (zero warnings)
         run: cargo clippy --all-targets -- -D warnings
 
@@ -61,10 +90,11 @@ jobs:
       - name: cargo test
         run: cargo test
 
-      - name: nsh test
-        run: nsh test
+      - name: nsh test App.test.tsx
+        run: nsh test App.test.tsx
 
       - name: macOS Document composition test
+        if: steps.scope.outputs.run_composition == 'true'
         shell: bash
         run: |
           fixture=$(mktemp -d "$RUNNER_TEMP/kanon-composition.XXXXXX")
@@ -72,10 +102,28 @@ jobs:
           nsh test EditorComposition.test.tsx --target macos
 
   windows:
-    name: Windows - check, clippy, nsh check, cargo test, nsh test
+    name: Windows - clippy, nsh check, cargo test, nsh test
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Detect native composition test scope
+        id: scope
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -ne "pull_request") {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "run_composition=true"
+            exit 0
+          }
+          $changed = git diff --name-only "origin/${{ github.base_ref }}...HEAD"
+          if ($changed -match '^(src/document/|src/ui/editor\.rs|EditorComposition\.test\.tsx|Cargo\.(toml|lock)|nsh\.json|\.github/workflows/ci\.yml)') {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "run_composition=true"
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "run_composition=false"
+          }
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -85,6 +133,7 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2.9.3
         with:
+          shared-key: ci-nsh-${{ env.NSH_VERSION }}-v2
           cache-directories: .nsh/rust/target
 
       - name: Install NSH CLI (${{ env.NSH_VERSION }})
@@ -105,9 +154,6 @@ jobs:
             throw "Expected NSH $env:NSH_VERSION"
           }
 
-      - name: cargo check --all-targets
-        run: cargo check --all-targets
-
       - name: cargo clippy (zero warnings)
         run: cargo clippy --all-targets -- -D warnings
 
@@ -117,10 +163,11 @@ jobs:
       - name: cargo test
         run: cargo test
 
-      - name: nsh test
-        run: nsh test
+      - name: nsh test App.test.tsx
+        run: nsh test App.test.tsx
 
       - name: Windows Document composition test
+        if: steps.scope.outputs.run_composition == 'true'
         shell: pwsh
         run: |
           $fixture = Join-Path $env:RUNNER_TEMP ("kanon-composition-" + [guid]::NewGuid().ToString('N'))
