@@ -26,3 +26,12 @@ nsh-platform-windows = { version = "=0.10.1", default-features = false, features
 rusqlite = { version = "0.43", features = ["trace"] }
 nsh-engine = { version = "=0.10.1", default-features = false }
 nsh-testing = { version = "=0.10.1", default-features = false }
+
+# Keep line numbers for Kanon backtraces while omitting full DWARF/PDB debug
+# info for dependency crates — significantly reduces dev/test link times
+# (especially MSVC PDB generation on Windows) and CI cache size.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

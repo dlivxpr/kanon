@@ -81,8 +81,8 @@ Rust edits under `nsh run` rebuild and restart the app.
 
 ## Testing & QA
 
-- Use the [contributor test map](README.md#按改动选择测试) to choose between the public `Workspace` seam, real Rust `App` through `Headless`, the restart journey, and native desktop checks. Run the focused case and confirm the runner selected it.
-- For Rust workbench tests, follow `tests/app.rs`. Drive semantic controls, isolate the SQLite workspace, and control time when the behavior depends on it. Verify persisted behavior by reopening the workspace and reading the result.
+- Use the [contributor test map](README.md#按改动选择测试) to choose between the public `Workspace` seam (`cargo test --test workspace`), the consolidated Rust `App` `Headless` suite (`cargo test --test ui <module>::`), the lean NSH runner smoke suite (`nsh test App.test.tsx`, which skips re-running `cargo test`), and native desktop checks (`EditorComposition.test.tsx --target macos|windows`). Run the focused case first and confirm the runner selected it.
+- For Rust workbench tests, add modules under `tests/ui/` (registered in `tests/ui/main.rs`) rather than creating new top-level `tests/*.rs` binaries. Drive semantic controls, isolate the SQLite workspace, control time when behavior depends on it, and prefer `app.wheel(...)` over large `app.scroll(...)` distances (since `Headless::scroll` steps 10 pt per frame). Verify persisted behavior by reopening the workspace and reading the result.
 
 ## Agent Working Conventions
 

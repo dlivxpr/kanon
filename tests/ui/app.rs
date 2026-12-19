@@ -1090,7 +1090,7 @@ fn open_seeded_document(app: &mut Headless, title: &str) -> Result<(), String> {
 const QUIT_TEST_NOW: &str = "2026-11-20 09:00";
 
 fn start_desktop_for_quit(path: &std::path::Path, os: nsh_core::platform::Os) -> Headless {
-    let manifest: serde_json::Value = serde_json::from_str(include_str!("../nsh.json")).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../nsh.json")).unwrap();
     let workspace_path = path.to_string_lossy().into_owned();
     let root = Root::new::<nsh_app_kanon::App>(move || AppProps {
         workspace_path: Some(workspace_path.clone()).into(),
@@ -3097,7 +3097,7 @@ fn settings_about_copy_version_info_writes_the_build_string_to_the_clipboard() -
     let now = "2026-11-20 09:00";
     // The manifest is the independent source of truth for the copied text.
     let config: serde_json::Value =
-        serde_json::from_str(include_str!("../nsh.json")).expect("valid nsh.json");
+        serde_json::from_str(include_str!("../../nsh.json")).expect("valid nsh.json");
     let version = config["version"].as_str().expect("nsh.json version");
     let build = &config["build"];
     let id = config["id"].as_str().expect("nsh.json id");
@@ -3324,7 +3324,7 @@ fn workbench_renders_svg_icons_without_unicode_or_emoji_glyphs() -> Result<(), S
 fn start_with_os(path: &std::path::Path, now: &str, os: nsh_core::platform::Os) -> Headless {
     let path = path.to_string_lossy().into_owned();
     let now = now.to_owned();
-    let tokens = nsh_base::Theme::from_json(include_str!("../theme.json"))
+    let tokens = nsh_base::Theme::from_json(include_str!("../../theme.json"))
         .expect("theme.json")
         .into_tokens();
     Headless::start(EngineConfig {
