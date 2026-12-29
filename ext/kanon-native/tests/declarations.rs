@@ -2,7 +2,8 @@
 //!
 //! Ensures every exported component, module, class, method, prop, event, and
 //! DTO field carries Rust doc comments (with Rust-only notes kept under `#`)
-//! and that the generated TypeScript declarations expose the expected contract.
+//! and that the generated TypeScript declarations expose ONLY the final hybrid
+//! contract (`DocumentCanvas`, `KanonRuntime`, `KanonWorkspace`).
 
 use nsh_core::element::declarations;
 
@@ -18,13 +19,18 @@ fn native_module_has_zero_undocumented_exports() {
 }
 
 #[test]
-fn generated_declarations_expose_runtime_workspace_and_legacy_app() {
+fn generated_declarations_expose_only_final_hybrid_contract() {
     let dts = declarations(&kanon_native::registry(), &[]);
     assert!(!dts.is_empty(), "expected non-empty declarations output");
 
+    for retired in ["LegacyApp", "LegacyRouteView"] {
+        assert!(
+            !dts.contains(retired),
+            "retired legacy export `{retired}` must not appear in generated declarations:\n{dts}"
+        );
+    }
+
     for symbol in [
-        "LegacyApp",
-        "LegacyRouteView",
         "DocumentCanvas",
         "onOpenTask",
         "onOpenDocument",

@@ -1,19 +1,12 @@
-//! The Document screen (docs/ui-design.md §4.4, issue #6): distraction-free
-//! reading, single-owner editing with continuous auto-save, local history,
-//! and the single-editor lock across workbench tabs.
-//!
-//! The workbench owns the draft and decides which tab renders the editor.
+//! The Document rich-text editor kernel backing [`canvas::DocumentCanvas`]:
+//! extension manager, Markdown/archive codec, find/replace, block insert menu,
+//! templates, and heading reveal helpers.
 
 pub mod canvas;
-mod editing;
-mod export;
 mod find;
-mod history;
 mod insert;
 pub(crate) mod kanon;
-mod mention;
-mod reading;
-mod task_card;
+mod keymap;
 pub(crate) mod templates;
 
 use std::sync::{Arc, LazyLock};
@@ -30,9 +23,6 @@ use nsh_base::rich_editor::{
     state::{EditorState, EditorStateConfig},
     view::{EditorSession, NodeViews},
 };
-use nsh_core::prelude::*;
-
-use crate::shell::Store;
 
 pub(crate) const SLASH_KEY: &str = "slash";
 /// The `@` inline-mention suggestion's plugin key.
@@ -43,33 +33,6 @@ pub(crate) const SEARCH_ACTIVE_MATCH_CLASS: &str = "bg-(--accent-soft) text-(--a
 pub(crate) use kanon::CARD_NODE;
 
 static MARKDOWN: LazyLock<MarkdownFormat> = LazyLock::new(MarkdownFormat::default);
-
-fn wide_paper(store: Store) -> bool {
-    store
-        .preference(crate::shell::store::PREF_DOCUMENT_WIDTH)
-        .as_deref()
-        == Some("wide")
-}
-
-/// One Document tab: reading chrome or editing chrome, by lock ownership.
-pub fn document_view(store: Store, tab_id: u64, document_id: i64) -> impl IntoElement {
-    let find = find::DocumentFind::new();
-    let editor = computed(move || {
-        store
-            .editor_for(document_id)
-            .filter(|key| key.tab_id == tab_id)
-    });
-    dynamic(move || {
-        let key = editor.get();
-        untracked(move || {
-            if let Some(key) = key {
-                editing::editing_view(store, key, find).into_element()
-            } else {
-                reading::reading_view(store, tab_id, document_id, find).into_element()
-            }
-        })
-    })
-}
 
 /// Kanon's editor kernel: the starter kit (headings, lists, local
 /// Checklist Items, marks, history, Markdown shortcuts) plus tables, the

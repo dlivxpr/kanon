@@ -10,7 +10,6 @@ use nsh_core::element::{LinkedSignal, linked_signal};
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
-use crate::shell::Store;
 use crate::ui::{chrome::Icon, editor as ui};
 
 use super::SLASH_KEY;
@@ -214,32 +213,6 @@ fn step(selected: LinkedSignal<usize>, len: usize, forward: bool) {
             (index + len - 1) % len
         });
     }
-}
-
-pub(super) fn caret_menu(
-    store: Store,
-    session: EditorSession,
-    revision: Signal<u64>,
-    focused: Signal<bool>,
-    composing: Memo<bool>,
-    open_task_picker: impl Fn() + Copy + 'static,
-    insert_task: impl Fn(&EditorSession, i64) + Copy + 'static,
-) -> impl IntoElement {
-    caret_menu_with_tasks(
-        move || {
-            store
-                .live_tasks()
-                .into_iter()
-                .map(|row| (row.task.id, row.task.title))
-                .collect()
-        },
-        session,
-        revision,
-        focused,
-        composing,
-        open_task_picker,
-        insert_task,
-    )
 }
 
 pub(super) fn caret_menu_with_tasks(

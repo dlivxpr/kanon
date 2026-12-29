@@ -1,9 +1,8 @@
-//! Kanon's reusable UI foundation layer (docs/ui-design.md §5.3):
-//! semantic theme tokens and the styled controls built on them.
+//! Retained UI foundation helpers for [`DocumentCanvas`](crate::document::canvas::DocumentCanvas)
+//! and the dynamic theme token engine in [`KanonRuntime`](crate::bridge::KanonRuntime).
 
 pub mod chrome;
 pub mod controls;
 pub mod editor;
 pub mod motion;
-pub mod settings;
 pub mod theme;
