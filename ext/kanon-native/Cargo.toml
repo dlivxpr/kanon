@@ -1,0 +1,31 @@
+[package]
+name = "kanon-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = { version = "=0.11.1", features = ["svg"] }
+nsh-base = { version = "=0.11.1", default-features = false, features = ["rich-editor", "highlight", "math"] }
+log = "0.4"
+rusqlite = { version = "0.43", features = ["backup", "bundled", "functions"] }
+time = { version = "0.3", features = ["local-offset"] }
+serde_json = "1"
+tempfile = "3"
+
+[dev-dependencies]
+rusqlite = { version = "0.43", features = ["trace"] }
+nsh-core = { version = "=0.11.1", features = ["svg", "declarations"] }
+nsh-engine = { version = "=0.11.1", default-features = false }
+nsh-testing = { version = "=0.11.1", default-features = false }
+
+# Keep line numbers for Kanon backtraces while omitting full DWARF/PDB debug
+# info for dependency crates — significantly reduces dev/test link times
+# (especially MSVC PDB generation on Windows) and CI cache size.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

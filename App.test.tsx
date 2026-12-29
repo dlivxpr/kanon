@@ -1,7 +1,7 @@
 // Focused end-to-end smoke tests driven through the NSH JS test runner
 // (`nsh test App.test.tsx`). Comprehensive functional, persistence, and
-// edge-case coverage lives in the Rust `Headless` suite (`tests/ui/`), which
-// runs in-process with deterministic clocks and isolated SQLite workspaces.
+// edge-case coverage lives in the modular `tests/*.test.tsx` suites and
+// Rust domain/bridge tests under `ext/kanon-native/tests/`.
 import { expect, open, test } from "nsh/test";
 
 const QUICK_ADD = "text:添加任务，回车保存到所选日期";

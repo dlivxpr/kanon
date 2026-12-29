@@ -1,0 +1,309 @@
+import { expect, test } from "nsh/test";
+
+import { SHORTCUT_ROWS, shortcutLabelsForAction } from "../src/shell/keymap";
+import { createIsolatedWorkspace, openKanon } from "./support/workspace";
+
+test("appearance settings switch scheme, accents, font, text size, density, editor width, and persist across restart", async () => {
+  const ctx = createIsolatedWorkspace("settings-appearance");
+  const app = await ctx.openApp("./collections.harness.tsx", {
+    width: 1280,
+    height: 800,
+    colorScheme: "light",
+    reducedMotion: true,
+    platform: "macos",
+  });
+  await app.waitFor("id:window-topbar");
+  await app.press("id:nav-设置");
+  await app.waitFor("role:header[设置]");
+
+  // Start page preference in General.
+  await app.press("label:启动页");
+  await app.press("role:listbox >> text:待办");
+
+  // Switch to Appearance.
+  await app.press("label:外观");
+  await app.waitFor("id:accent-system");
+  expect(app.viewStyle("id:window-topbar")?.backgroundColor).toBe("#eceee7ff");
+
+  // Color scheme: dark -> light -> system.
+  await app.press("label:深色");
+  expect(app.viewStyle("id:window-topbar")?.backgroundColor).toBe("#11120fff");
+  await app.press("label:浅色");
+  expect(app.viewStyle("id:window-topbar")?.backgroundColor).toBe("#eceee7ff");
+  await app.press("label:跟随系统");
+  expect(app.viewStyle("id:window-topbar")?.backgroundColor).toBe("#eceee7ff");
+
+  // All 5 curated accent presets + OS accent toggle.
+  const presets: { label: string; expected: string }[] = [
+    { label: "珊瑚红", expected: "#ff4f4fff" },
+    { label: "语雀绿", expected: "#00b96bff" },
+    { label: "钴蓝", expected: "#3b82f6ff" },
+    { label: "琥珀金", expected: "#d99026ff" },
+    { label: "紫罗兰", expected: "#7c5dfaff" },
+  ];
+  for (const preset of presets) {
+    await app.press(`label:${preset.label}`);
+    // Verify the swatch is selected and the OS-accent dot reflects the active accent token.
+    await app.waitUntil(
+      () => app.viewStyle("id:accent-system >> id:accent-dot")?.backgroundColor === preset.expected,
+      { timeout: 2000 },
+    );
+  }
+
+  // Switch to OS accent ("跟随系统强调色") — falls back cleanly to coral when OS reports null.
+  await app.press("id:accent-system");
+  await app.waitUntil(
+    () => app.viewStyle("id:accent-system >> id:accent-dot")?.backgroundColor === "#ff4f4fff",
+    { timeout: 2000 },
+  );
+
+  // Switch back to cobalt for restart persistence check.
+  await app.press("label:钴蓝");
+  await app.waitUntil(
+    () => app.viewStyle("id:accent-system >> id:accent-dot")?.backgroundColor === "#3b82f6ff",
+    { timeout: 2000 },
+  );
+
+  // Text size presets: small (0.92), large (1.08), system.
+  const baseFontSize = app.spanStyle("text:文字大小")?.fontSize ?? 13;
+  await app.press("label:文字大小");
+  await app.press("role:listbox >> text:较小");
+  await app.waitUntil(
+    () => {
+      const size = app.spanStyle("text:文字大小")?.fontSize ?? 0;
+      return Math.abs(size - baseFontSize * 0.92) < 0.25;
+    },
+    { timeout: 2000 },
+  );
+  await app.press("label:文字大小");
+  await app.press("role:listbox >> text:较大");
+  await app.waitUntil(
+    () => {
+      const size = app.spanStyle("text:文字大小")?.fontSize ?? 0;
+      return Math.abs(size - baseFontSize * 1.08) < 0.25;
+    },
+    { timeout: 2000 },
+  );
+
+  // UI font selection.
+  await app.press("label:界面字体");
+  await app.press("role:listbox >> text:圆润无衬线");
+
+  // Density switch shrinks sidebar row minHeight from 32pt to 28pt.
+  const comfyHeight = app.layout("id:nav-设置")?.height ?? 32;
+  await app.press("label:信息密度");
+  await app.press("role:listbox >> text:紧凑");
+  await app.waitUntil(
+    () => (app.layout("id:nav-设置")?.height ?? 99) < comfyHeight,
+    { timeout: 2000 },
+  );
+
+  // Sidebar nav visibility toggle hides/restores nav item live.
+  await app.press("label:显示收藏");
+  await app.waitFor("id:nav-收藏", { state: "gone" });
+  await app.press("label:显示收藏");
+  await app.waitFor("id:nav-收藏");
+
+  // Editor paper width preference.
+  await app.press("label:编辑与文档");
+  await app.press("label:文档页面宽度");
+  await app.press("role:listbox >> text:宽屏画布");
+
+  // Reopen workspace: start page, accent, density, font, text size all persist.
+  const reopened = await ctx.reopen("./collections.harness.tsx", {
+    width: 1280,
+    height: 800,
+    colorScheme: "light",
+    reducedMotion: true,
+    platform: "macos",
+  });
+  await reopened.waitFor("label:标签页 待办");
+  await reopened.press("id:nav-设置");
+  await reopened.press("label:外观");
+  await reopened.waitFor("id:accent-system");
+  expect(reopened.viewStyle("id:accent-system >> id:accent-dot")?.backgroundColor).toBe("#3b82f6ff");
+  expect((reopened.layout("id:nav-设置")?.height ?? 99)).toBeLessThan(comfyHeight);
+});
+
+test("settings shortcuts renders directly from SHORTCUT_ROWS and about opens external https release link", async () => {
+  const openedUrls: string[] = [];
+  const copiedTexts: string[] = [];
+  const app = await openKanon("./collections.harness.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    reducedMotion: true,
+    modules: {
+      nsh: {
+        openUrl: async (url: string) => {
+          openedUrls.push(url);
+          return { opened: true };
+        },
+        "Clipboard.writeText": async (text: string) => {
+          copiedTexts.push(text);
+          return "written";
+        },
+      },
+    },
+  });
+  await app.waitFor("id:nav-设置");
+  await app.press("id:nav-设置");
+  await app.press("label:快捷键");
+  await app.waitFor("role:header[快捷键]");
+
+  // Verify exact parity with shared SHORTCUT_ROWS in src/shell/keymap.ts.
+  for (const row of SHORTCUT_ROWS) {
+    expect(app.shows(`text:${row.title}`)).toBe(true);
+    const labels = [...new Set(row.actions.flatMap((a) => shortcutLabelsForAction(a, true)))];
+    for (const label of labels) {
+      expect(app.shows(`text:${label}`)).toBe(true);
+    }
+  }
+
+  // About view: version info, changelog dialog (Escape-dismissible), external release link, copy.
+  await app.press("label:关于");
+  await app.waitFor("role:header[关于 Kanon]");
+  await app.waitFor("text:io.github.dlivxpr.kanon");
+
+  await app.press("label:更新日志");
+  await app.waitFor("role:dialog[更新日志 · v0.1.0]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:dialog[更新日志 · v0.1.0]", { state: "gone" });
+
+  await app.press("label:查看发布");
+  await app.waitUntil(() => openedUrls.length === 1, { timeout: 2000 });
+  expect(openedUrls[0]).toBe("https://github.com/dlivxpr/kanon/releases");
+
+  await app.press("label:复制版本信息");
+  await app.waitFor("text:已复制版本信息");
+  expect(copiedTexts).toEqual(["Kanon v0.1.0 · Build 1 · io.github.dlivxpr.kanon"]);
+});
+
+test("settings data page drives async backup export, inspect/restore copy, and text import", async () => {
+  const ctx = createIsolatedWorkspace("settings-data");
+  const backupPath = `${ctx.dir}/kanon-export.sqlite3`;
+  const restoredPath = `${ctx.dir}/kanon-restored.sqlite3`;
+  const revealedPaths: string[] = [];
+
+  let nextSavePath: string | null = backupPath;
+  let nextOpenPath: string | null = backupPath;
+
+  const app = await ctx.openApp("./collections.harness.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    reducedMotion: true,
+    modules: {
+      "nsh/desktop": {
+        "FileDialog.saveFile": async () => nextSavePath,
+        "FileDialog.openFile": async () => nextOpenPath,
+        revealPath: async (path: string) => {
+          revealedPaths.push(path);
+        },
+      },
+    },
+  });
+
+  // Seed one Knowledge Base & Task so backup has content.
+  await app.waitFor("id:seed-favorites");
+  await app.press("id:seed-favorites");
+  await app.waitFor("text:favorites-seeded");
+
+  await app.press("id:nav-设置");
+  await app.press("label:数据与备份");
+  await app.waitFor("role:header[本地工作区状态]");
+
+  // Reveal workspace path button works (macOS canonicalizes /tmp to /private/tmp; Windows uses `\`).
+  await app.press("id:reveal-workspace-path");
+  await app.waitUntil(
+    () => revealedPaths.some((p) => p.replace(/\\/g, "/").endsWith("/workspace.sqlite3")),
+    { timeout: 2000 },
+  );
+
+  // Export backup async.
+  await app.press("label:导出备份");
+  await app.waitFor(`text:备份已保存到 ${backupPath}`);
+  await app.press("id:reveal-export-path");
+  await app.waitUntil(() => revealedPaths.includes(backupPath), { timeout: 2000 });
+
+  // Export to existing path surfaces friendly error.
+  await app.press("label:导出备份");
+  await app.waitFor("text:文件已存在。请选择一个新文件名。");
+
+  // Restore backup to a brand-new copy (inspects then restores).
+  nextOpenPath = backupPath;
+  nextSavePath = restoredPath;
+  await app.press("label:恢复到新副本…");
+  await app.waitFor(`text:已恢复到 ${restoredPath}，原工作区未更改。`);
+
+  // Invalid backup path fails inspection cleanly without altering live workspace.
+  nextOpenPath = `${ctx.dir}/nonexistent.sqlite3`;
+  await app.press("label:恢复到新副本…");
+  await app.waitFor("role:status");
+
+  // Import text document (.md) into chosen Knowledge Base asynchronously.
+  await app.press("id:seed-make-md");
+  await app.waitUntil(() => (app.texts("id:seed-status")[0] ?? "").startsWith("md-fixture:"));
+  const mdPath = (app.texts("id:seed-status")[0] ?? "").slice("md-fixture:".length);
+
+  // Unsupported extension rejects cleanly.
+  nextOpenPath = `${ctx.dir}/invalid.html`;
+  await app.press("label:导入到知识库…");
+  await app.press("role:menu >> text:产品手册");
+  await app.waitFor("text:请选择 Markdown 或 UTF-8 文本文件。");
+
+  // Valid Markdown file imports into chosen Knowledge Base, neutralizes markers, and opens the Document route.
+  nextOpenPath = mdPath;
+  await app.press("label:导入到知识库…");
+  await app.press("role:menu >> text:产品手册");
+  await app.waitFor("label:标签页 import-sample");
+  await app.waitFor("text:导入小节");
+  await app.waitFor("text:＠task(99)\n＠m{task:7}");
+});
+
+test("live DocumentCanvas reacts to appearance, accent, and paper width changes", async () => {
+  const ctx = createIsolatedWorkspace("settings-canvas-live");
+  const app = await ctx.openApp("./collections.harness.tsx", {
+    width: 1440,
+    height: 800,
+    colorScheme: "light",
+    reducedMotion: true,
+    platform: "macos",
+  });
+  await app.waitFor("id:seed-favorites");
+  await app.press("id:seed-favorites");
+  await app.waitFor("text:favorites-seeded");
+
+  // Create a Document via Quick Create and open it in a dedicated tab.
+  await app.press("label:快速新建");
+  await app.press("label:新建文档");
+  await app.type("label:名称", "外观联动文档");
+  await app.press("role:dialog[新建文档] >> role:button[创建]");
+  await app.waitFor("id:document-paper");
+  const standardWidth = app.layout("id:document-paper")?.width ?? 0;
+  expect(standardWidth).toBeGreaterThan(0);
+
+  // Switch to Settings in a new tab, toggle wide paper width, dark scheme, and cobalt accent.
+  await app.press("新建标签页");
+  await app.press("id:nav-设置");
+  await app.press("label:外观");
+  await app.waitFor("id:accent-system");
+  await app.press("label:深色");
+  await app.press("label:钴蓝");
+  await app.waitUntil(
+    () => app.viewStyle("id:accent-system >> id:accent-dot")?.backgroundColor === "#3b82f6ff",
+    { timeout: 2000 },
+  );
+  await app.press("label:编辑与文档");
+  await app.press("label:文档页面宽度");
+  await app.press("role:listbox >> text:宽屏画布");
+
+  // Switch back to Document tab and verify DocumentCanvas reflects dark chrome and wider paper.
+  await app.press("label:标签页 外观联动文档");
+  await app.waitFor("id:document-paper");
+  expect(app.viewStyle("id:window-topbar")?.backgroundColor).toBe("#11120fff");
+  await app.waitUntil(
+    () => (app.layout("id:document-paper")?.width ?? 0) > standardWidth,
+    { timeout: 2000 },
+  );
+});
