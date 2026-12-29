@@ -33,6 +33,7 @@ pub(crate) struct EditorDraft {
     pub(crate) tab_id: u32,
     pub(crate) document_id: i64,
     pub(crate) session_id: u64,
+    pub(crate) book_id: i64,
     pub(crate) title: String,
     pub(crate) body: String,
     pub(crate) base_version: i64,
@@ -40,6 +41,13 @@ pub(crate) struct EditorDraft {
     pub(crate) save_state: EditorSaveStateDto,
     pub(crate) composing_title: bool,
     pub(crate) composing_body: bool,
+    pub(crate) last_edit_ms: Option<u64>,
+    pub(crate) dirty_since_ms: Option<u64>,
+    pub(crate) save_retry_at_ms: Option<u64>,
+    pub(crate) pending_checkpoint: Option<(String, String)>,
+    pub(crate) last_checkpoint_ms: Option<u64>,
+    pub(crate) history_since_ms: Option<u64>,
+    pub(crate) history_retry_at_ms: Option<u64>,
 }
 
 impl EditorDraft {
@@ -174,7 +182,7 @@ impl WorkspaceEntry {
         (revision, editor_revision, clock)
     }
 
-    pub(crate) fn bump_revision(&mut self) {
+    pub(crate) fn bump_revision(&mut self) -> u64 {
         self.revision = self.revision.saturating_add(1);
         let next = self.revision;
         if let Some(handles) = &self.reactive {
@@ -182,9 +190,10 @@ impl WorkspaceEntry {
             box_guard.revision = Some(next);
             box_guard.wake();
         }
+        next
     }
 
-    pub(crate) fn bump_editor_revision(&mut self) {
+    pub(crate) fn bump_editor_revision(&mut self) -> u64 {
         self.editor_revision = self.editor_revision.saturating_add(1);
         let next = self.editor_revision;
         if let Some(handles) = &self.reactive {
@@ -192,6 +201,7 @@ impl WorkspaceEntry {
             box_guard.editor_revision = Some(next);
             box_guard.wake();
         }
+        next
     }
 
     pub(crate) fn sync_clock_signal(&self) -> ClockSnapshotDto {
@@ -239,6 +249,7 @@ impl WorkspaceEntry {
             tab_id,
             document_id,
             session_id: self.next_editor_session,
+            book_id: doc.book_id,
             title: doc.title,
             body: doc.body,
             base_version: doc.version,
@@ -246,11 +257,200 @@ impl WorkspaceEntry {
             save_state: EditorSaveStateDto::Saved,
             composing_title: false,
             composing_body: false,
+            last_edit_ms: None,
+            dirty_since_ms: None,
+            save_retry_at_ms: None,
+            pending_checkpoint: None,
+            last_checkpoint_ms: None,
+            history_since_ms: None,
+            history_retry_at_ms: None,
         };
         let dto = draft.to_dto();
         self.drafts.push(draft);
         self.bump_editor_revision();
         EditorLockOutcomeDto::Granted { lock: dto }
+    }
+
+    pub(crate) fn record_draft_edit(
+        &mut self,
+        tab_id: u32,
+        document_id: i64,
+        title: Option<String>,
+        body: Option<String>,
+        now_ms: u64,
+    ) -> Option<u64> {
+        let draft = self
+            .drafts
+            .iter_mut()
+            .find(|d| d.tab_id == tab_id && d.document_id == document_id)?;
+        let mut changed = false;
+        if let Some(next_title) = title
+            && draft.title != next_title
+        {
+            draft.title = next_title;
+            changed = true;
+        }
+        if let Some(next_body) = body
+            && draft.body != next_body
+        {
+            draft.body = next_body;
+            changed = true;
+        }
+        if !changed {
+            return None;
+        }
+        draft.last_edit_ms = Some(now_ms);
+        draft.dirty_since_ms.get_or_insert(now_ms);
+        draft.history_since_ms.get_or_insert(now_ms);
+        if draft.save_state == EditorSaveStateDto::Saved
+            || draft.save_state == EditorSaveStateDto::Failed
+        {
+            draft.save_state = EditorSaveStateDto::Dirty;
+        }
+        Some(self.bump_editor_revision())
+    }
+
+    pub(crate) fn finish_editor_lock(
+        &mut self,
+        tab_id: u32,
+        document_id: i64,
+        now_ms: u64,
+    ) -> Result<bool, String> {
+        let flushed = self.flush_one(tab_id, document_id)?;
+        if !flushed {
+            return Ok(false);
+        }
+        let _ = self.save_checkpoint_if_due(tab_id, document_id, now_ms, true);
+        let _ = self.release_lock(tab_id, document_id);
+        Ok(true)
+    }
+
+    pub(crate) fn promote_checklist_for_tab(
+        &mut self,
+        tab_id: u32,
+        document_id: i64,
+        editor_body: &str,
+        title: &str,
+        project_id: Option<i64>,
+        now_ms: u64,
+    ) -> Result<crate::domain::Promotion, String> {
+        let Some(index) = self
+            .drafts
+            .iter()
+            .position(|d| d.tab_id == tab_id && d.document_id == document_id)
+        else {
+            return Err(format!(
+                "[NotFound] no editor lock for document {document_id} in tab {tab_id}"
+            ));
+        };
+        if self.drafts[index].composing() {
+            return Err("[InvalidOperation] finish IME composition before promoting".to_owned());
+        }
+        let base_version = self.drafts[index].base_version;
+        match self.workspace.promote_checklist_item(
+            document_id,
+            Some(base_version),
+            editor_body,
+            title,
+            project_id,
+        ) {
+            Ok(promotion) => {
+                let draft = &mut self.drafts[index];
+                draft.base_version = promotion.document.version;
+                draft.title = promotion.document.title.clone();
+                draft.body = promotion.document.body.clone();
+                draft.conflict_version = None;
+                draft.save_state = EditorSaveStateDto::Saved;
+                draft.dirty_since_ms = None;
+                draft.save_retry_at_ms = None;
+                draft.last_edit_ms = Some(now_ms);
+                draft.history_since_ms.get_or_insert(now_ms);
+                draft.pending_checkpoint =
+                    Some((promotion.document.title.clone(), promotion.document.body.clone()));
+                self.bump_editor_revision();
+                self.bump_revision();
+                Ok(promotion)
+            }
+            Err(WorkspaceError::StaleDocument) => {
+                let current_version = self
+                    .workspace
+                    .document_version(document_id)
+                    .ok()
+                    .flatten();
+                let draft = &mut self.drafts[index];
+                draft.save_state = EditorSaveStateDto::Conflict;
+                draft.conflict_version = current_version;
+                self.bump_editor_revision();
+                Err(format_workspace_error(WorkspaceError::StaleDocument))
+            }
+            Err(err) => Err(format_workspace_error(err)),
+        }
+    }
+
+    pub(crate) fn save_checkpoint_if_due(
+        &mut self,
+        tab_id: u32,
+        document_id: i64,
+        now_ms: u64,
+        force: bool,
+    ) -> bool {
+        const CHECKPOINT_IDLE_MS: u64 = 10_000;
+        const CHECKPOINT_LIMIT_MS: u64 = 60_000;
+        const WRITE_RETRY_MS: u64 = 5_000;
+
+        let Some(index) = self
+            .drafts
+            .iter()
+            .position(|d| d.tab_id == tab_id && d.document_id == document_id)
+        else {
+            return false;
+        };
+        let draft = &self.drafts[index];
+        if draft.composing() {
+            return false;
+        }
+        if !force {
+            if let Some(retry_at) = draft.history_retry_at_ms
+                && now_ms < retry_at
+            {
+                return false;
+            }
+            let Some(last_edit) = draft.last_edit_ms else {
+                return false;
+            };
+            if !crate::domain::should_snapshot(
+                last_edit,
+                draft.history_since_ms,
+                now_ms,
+                CHECKPOINT_IDLE_MS,
+                CHECKPOINT_LIMIT_MS,
+            ) {
+                return false;
+            }
+        }
+        let Some((title, body)) = draft.pending_checkpoint.clone() else {
+            return false;
+        };
+        match self
+            .workspace
+            .save_automatic_revision(document_id, &title, &body)
+        {
+            Ok(saved) => {
+                let draft = &mut self.drafts[index];
+                draft.pending_checkpoint = None;
+                draft.history_since_ms = None;
+                draft.history_retry_at_ms = None;
+                draft.last_checkpoint_ms = Some(now_ms);
+                if saved {
+                    self.bump_revision();
+                }
+                saved
+            }
+            Err(_) => {
+                self.drafts[index].history_retry_at_ms = Some(now_ms.saturating_add(WRITE_RETRY_MS));
+                false
+            }
+        }
     }
 
     pub(crate) fn release_lock(&mut self, tab_id: u32, document_id: i64) -> bool {
@@ -295,10 +495,13 @@ impl WorkspaceEntry {
             Ok(doc) => {
                 let draft = &mut self.drafts[index];
                 draft.base_version = doc.version;
-                draft.title = doc.title;
-                draft.body = doc.body;
+                draft.title = doc.title.clone();
+                draft.body = doc.body.clone();
                 draft.conflict_version = None;
                 draft.save_state = EditorSaveStateDto::Saved;
+                draft.dirty_since_ms = None;
+                draft.save_retry_at_ms = None;
+                draft.pending_checkpoint = Some((doc.title, doc.body));
                 self.bump_editor_revision();
                 self.bump_revision();
                 Ok(true)
@@ -316,7 +519,9 @@ impl WorkspaceEntry {
                 Ok(false)
             }
             Err(err) => {
-                self.drafts[index].save_state = EditorSaveStateDto::Failed;
+                let draft = &mut self.drafts[index];
+                draft.save_state = EditorSaveStateDto::Failed;
+                draft.save_retry_at_ms = Some((nsh_core::time::unix_ms() as u64).saturating_add(5_000));
                 self.bump_editor_revision();
                 Err(format_workspace_error(err))
             }
@@ -375,6 +580,11 @@ impl WorkspaceEntry {
                         draft.body = doc.body.clone();
                         draft.conflict_version = None;
                         draft.save_state = EditorSaveStateDto::Saved;
+                        draft.dirty_since_ms = None;
+                        draft.save_retry_at_ms = None;
+                        draft.pending_checkpoint = None;
+                        draft.history_since_ms = None;
+                        draft.history_retry_at_ms = None;
                         self.bump_editor_revision();
                         self.bump_revision();
                         return Ok(doc.into());
@@ -467,6 +677,9 @@ impl WorkspaceEntry {
                 draft.body = doc.body.clone();
                 draft.conflict_version = None;
                 draft.save_state = EditorSaveStateDto::Saved;
+                draft.dirty_since_ms = None;
+                draft.save_retry_at_ms = None;
+                draft.pending_checkpoint = Some((doc.title.clone(), doc.body.clone()));
                 self.bump_editor_revision();
                 self.bump_revision();
                 Ok(Some(doc.into()))
@@ -530,9 +743,12 @@ impl WorkspaceEntry {
                 }
             }
         }
+        let now_ms = nsh_core::time::unix_ms() as u64;
         for (tab_id, doc_id) in keys {
             match self.flush_one(tab_id, doc_id) {
-                Ok(true) => {}
+                Ok(true) => {
+                    let _ = self.save_checkpoint_if_due(tab_id, doc_id, now_ms, true);
+                }
                 Ok(false) => {
                     blocked.push(doc_id);
                     if first_reason.is_none() {

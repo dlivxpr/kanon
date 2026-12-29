@@ -1,5 +1,5 @@
 import { LegacyRouteView } from "kanon-native";
-import { computed, type JSX } from "nsh";
+import { computed, View, type JSX } from "nsh";
 
 import {
   activeTab,
@@ -20,6 +20,7 @@ import {
   type ProjectSection,
   type Route,
 } from "../store";
+import { DocumentRouteView } from "../document";
 import { StartView } from "./start";
 import { openTaskDetail } from "./task-row";
 
@@ -186,7 +187,11 @@ export const ROUTE_RENDERERS: Record<Route["kind"], RouteRenderer> = {
   tag: renderLegacy,
   knowledgeBases: renderLegacy,
   book: renderLegacy,
-  document: renderLegacy,
+  document: (ctx) => (
+    <If when={ctx.route.kind === "document" ? ctx.route.id : null}>
+      {(id) => <DocumentRouteView tabId={ctx.tabId} documentId={id()} />}
+    </If>
+  ),
   project: renderLegacy,
   projectEditor: renderLegacy,
   trash: renderLegacy,
@@ -205,11 +210,11 @@ export function RouteOutlet(props: RouteRenderContext): JSX.Element {
       when={nonLegacyKind()}
       else={<LegacyRouteHost tabId={props.tabId} route={props.route} />}
     >
-      {() => {
-        const currentKind = nonLegacyKind();
-        if (!currentKind) return null;
-        return ROUTE_RENDERERS[currentKind](props);
-      }}
+      {(kind) => (
+        <View class="min-h-0 flex-1 flex-col">
+          {ROUTE_RENDERERS[kind()](props)}
+        </View>
+      )}
     </If>
   );
 }

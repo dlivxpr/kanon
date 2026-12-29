@@ -4,6 +4,7 @@
 //!
 //! The workbench owns the draft and decides which tab renders the editor.
 
+pub mod canvas;
 mod editing;
 mod export;
 mod find;

@@ -2025,9 +2025,16 @@ impl KanonWorkspace {
                 })?;
             let changed = draft.title != title || draft.body != body;
             if changed {
+                let now_ms = nsh_core::time::unix_ms() as u64;
                 draft.title = title;
                 draft.body = body;
-                if draft.save_state == super::dto::EditorSaveStateDto::Saved {
+                draft.last_edit_ms = Some(now_ms);
+                draft.dirty_since_ms.get_or_insert(now_ms);
+                draft.history_since_ms.get_or_insert(now_ms);
+                if matches!(
+                    draft.save_state,
+                    super::dto::EditorSaveStateDto::Saved | super::dto::EditorSaveStateDto::Failed
+                ) {
                     draft.save_state = super::dto::EditorSaveStateDto::Dirty;
                 }
             }
@@ -2099,6 +2106,15 @@ impl KanonWorkspace {
     /// Flushes a single active editor draft to SQLite.
     pub fn flush_editor(&mut self, tab_id: u32, document_id: i64) -> Result<bool, String> {
         with_workspace_mut(self.id, |entry| entry.flush_one(tab_id, document_id))?
+    }
+
+    /// Flushes a single active editor draft, writes any due automatic revision checkpoint,
+    /// and releases the single-editor lock when saved cleanly.
+    pub fn finish_editor(&mut self, tab_id: u32, document_id: i64) -> Result<bool, String> {
+        let now_ms = nsh_core::time::unix_ms() as u64;
+        with_workspace_mut(self.id, |entry| {
+            entry.finish_editor_lock(tab_id, document_id, now_ms)
+        })?
     }
 
     /// Flushes every active editor draft across all tabs and reports any blockers.
