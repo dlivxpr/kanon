@@ -28,7 +28,7 @@ import {
   sideRowMinHeight,
 } from "../ui";
 
-const PRIMARY_NAV: readonly { route: Route; prefKey: string }[] = [
+export const PRIMARY_NAV: readonly { route: Route; prefKey: string }[] = [
   { route: { kind: "start" }, prefKey: "show_nav_start" },
   { route: { kind: "today" }, prefKey: "show_nav_today" },
   { route: { kind: "upcoming" }, prefKey: "show_nav_upcoming" },

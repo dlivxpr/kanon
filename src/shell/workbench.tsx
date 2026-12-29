@@ -1,4 +1,4 @@
-import { computed, effect, View, windowSize } from "nsh";
+import { accentColor, colorScheme, computed, effect, View, windowSize } from "nsh";
 import { FileDialog, type WindowRef } from "nsh/desktop";
 
 import { installDesktopLifecycle, registerDesktopMenus, startReminderWatcher } from "../desktop";
@@ -61,6 +61,9 @@ import { Topbar } from "./topbar";
 function usePreferenceSync(): void {
   effect(() => {
     workspaceRevision();
+    // Subscribe to OS accent and color scheme so live system changes re-derive WCAG AA tokens.
+    accentColor();
+    colorScheme();
     if (!workspaceInstance()) return;
     const rawScheme = preference(PREF_APPEARANCE);
     const scheme = rawScheme === "light" || rawScheme === "dark" ? rawScheme : "system";

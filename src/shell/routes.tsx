@@ -1,5 +1,5 @@
 import { LegacyRouteView } from "kanon-native";
-import { computed, View, type JSX } from "nsh";
+import { computed, type JSX } from "nsh";
 
 import {
   activeTab,
@@ -20,7 +20,14 @@ import {
   type ProjectSection,
   type Route,
 } from "../store";
+import { CalendarView } from "../calendar";
+import { FavoritesView, TagsView, TrashView } from "../collections";
 import { DocumentRouteView } from "../document";
+import { QuickNotesView } from "../quick-notes";
+import { SettingsView } from "../settings";
+import { TasksView } from "../tasks";
+import { TodayView } from "../today";
+import { UpcomingView } from "../upcoming";
 import { StartView } from "./start";
 import { openTaskDetail } from "./task-row";
 
@@ -176,15 +183,17 @@ const renderLegacy: RouteRenderer = (ctx) => (
  */
 export const ROUTE_RENDERERS: Record<Route["kind"], RouteRenderer> = {
   start: () => <StartView />,
-  today: renderLegacy,
-  upcoming: renderLegacy,
-  tasks: renderLegacy,
-  calendar: renderLegacy,
-  quickNotes: renderLegacy,
-  quickNote: renderLegacy,
-  favorites: renderLegacy,
-  tags: renderLegacy,
-  tag: renderLegacy,
+  today: () => <TodayView />,
+  upcoming: () => <UpcomingView />,
+  tasks: () => <TasksView />,
+  calendar: () => <CalendarView />,
+  quickNotes: () => <QuickNotesView />,
+  quickNote: (ctx) => (
+    <QuickNotesView focusedId={ctx.route.kind === "quickNote" ? ctx.route.id : null} />
+  ),
+  favorites: () => <FavoritesView />,
+  tags: () => <TagsView />,
+  tag: () => <TagsView />,
   knowledgeBases: renderLegacy,
   book: renderLegacy,
   document: (ctx) => (
@@ -194,27 +203,28 @@ export const ROUTE_RENDERERS: Record<Route["kind"], RouteRenderer> = {
   ),
   project: renderLegacy,
   projectEditor: renderLegacy,
-  trash: renderLegacy,
-  settings: renderLegacy,
+  trash: () => <TrashView />,
+  settings: () => <SettingsView />,
 };
 
 /** Renders the active workbench route from `ROUTE_RENDERERS`, keeping `LegacyRouteHost` mounted across legacy routes. */
 export function RouteOutlet(props: RouteRenderContext): JSX.Element {
   const nonLegacyKind = computed<Route["kind"] | null>(() => {
     const renderer = ROUTE_RENDERERS[props.route.kind];
-    return renderer === renderLegacy ? null : props.route.kind;
+    if (renderer === renderLegacy) return null;
+    // Keep TagsView mounted across `tags` <-> `tag` switches so detail state updates reactively.
+    if (props.route.kind === "tag") return "tags";
+    return props.route.kind;
   });
 
   return (
     <If
-      when={nonLegacyKind()}
+      when={nonLegacyKind() !== null}
       else={<LegacyRouteHost tabId={props.tabId} route={props.route} />}
     >
-      {(kind) => (
-        <View class="min-h-0 flex-1 flex-col">
-          {ROUTE_RENDERERS[kind()](props)}
-        </View>
-      )}
+      <Each of={nonLegacyKind() ? [nonLegacyKind()!] : []} key={(k) => k}>
+        {(k) => ROUTE_RENDERERS[k()](props)}
+      </Each>
     </If>
   );
 }
