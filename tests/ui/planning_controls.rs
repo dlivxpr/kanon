@@ -77,10 +77,22 @@ fn calendar_ranges_step_across_months_and_quick_add_creates_on_the_day() -> Resu
     app.wait_for("id:calendar-day-2026-10-26")?;
     app.wait_for("id:calendar-day-2026-12-06")?;
     app.wait_for("id:calendar-day-2026-11-20")?;
+    assert_eq!(
+        app.screen()
+            .count("id:calendar >> id:calendar-weekdays >> text:/^周/")?,
+        7
+    );
+    app.wait_for("id:calendar >> id:calendar-weekdays >> text:周一")?;
+    app.wait_for("id:calendar >> id:calendar-weekdays >> text:周日")?;
 
     // Week range: one whole week per step, across the month boundary.
     app.press("label:范围 周")?;
     app.wait_for("11月16日 — 11月22日")?;
+    assert_eq!(
+        app.screen()
+            .count("id:calendar >> id:calendar-weekdays >> text:/^周/")?,
+        7
+    );
     app.press("label:下一期")?;
     app.wait_for("11月23日 — 11月29日")?;
     app.press("label:下一期")?;
@@ -89,12 +101,32 @@ fn calendar_ranges_step_across_months_and_quick_add_creates_on_the_day() -> Resu
     // Three-day range steps by three days around the same anchor.
     app.press("label:范围 3 天")?;
     app.wait_for("12月4日 — 12月6日")?;
+    assert_eq!(
+        app.screen()
+            .count("id:calendar >> id:calendar-weekdays >> text:/^周/")?,
+        3
+    );
+    app.wait_for("id:calendar >> id:calendar-weekdays >> text:周五")?;
+    app.wait_for("id:calendar >> id:calendar-weekdays >> text:周日")?;
     app.press("label:上一期")?;
     app.wait_for("12月1日 — 12月3日")?;
+    assert_eq!(
+        app.screen()
+            .count("id:calendar >> id:calendar-weekdays >> text:/^周/")?,
+        3
+    );
+    app.wait_for("id:calendar >> id:calendar-weekdays >> text:周二")?;
+    app.wait_for("id:calendar >> id:calendar-weekdays >> text:周四")?;
+    assert!(!app.shows("id:calendar >> id:calendar-weekdays >> text:周五"));
 
     // Back to the month range around the stepped anchor.
     app.press("label:范围 月")?;
     app.wait_for("2026年12月")?;
+    assert_eq!(
+        app.screen()
+            .count("id:calendar >> id:calendar-weekdays >> text:/^周/")?,
+        7
+    );
     app.press("label:上一期")?;
     app.wait_for("2026年11月")?;
 

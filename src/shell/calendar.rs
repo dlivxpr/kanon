@@ -223,20 +223,30 @@ fn step(range: Range, anchor: LocalDate, direction: i64) -> LocalDate {
 
 /// The centered column headers follow the range, including its column count.
 fn weekday_row(window: Memo<Window>) -> impl IntoElement {
-    view().test_id("calendar-weekdays").child(dynamic(move || {
-        let (start, _, columns) = window.get();
-        view()
-            .grid()
-            .grid_cols(columns)
-            .gap(px(3.0))
-            .pb_1()
-            .children((0..i64::from(columns)).map(|offset| {
-                text(start.add_days(offset).weekday_label())
+    let columns = move || window.with(|&(_, _, columns)| columns);
+    let headers = computed(move || {
+        window.with(|&(start, _, columns)| {
+            (0..i64::from(columns))
+                .map(|offset| (offset, start.add_days(offset).weekday_label()))
+                .collect::<Vec<_>>()
+        })
+    });
+    view()
+        .test_id("calendar-weekdays")
+        .grid()
+        .grid_cols(columns)
+        .gap(px(3.0))
+        .pb_1()
+        .child(each(
+            move || headers.get(),
+            |&(offset, _)| offset,
+            |item, _index| {
+                text(move || item.with(|&(_, label)| label))
                     .text_xs()
                     .text_center()
                     .text_color(tokens::fg_muted)
-            }))
-    }))
+            },
+        ))
 }
 
 /// The day grid: `days` cells from the window's first day laid into its
