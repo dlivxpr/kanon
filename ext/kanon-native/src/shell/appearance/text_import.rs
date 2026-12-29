@@ -116,7 +116,7 @@ fn pick_document(
     });
 }
 
-fn read_text(path: &Path) -> Result<String, &'static str> {
+pub(crate) fn read_text(path: &Path) -> Result<String, &'static str> {
     let metadata = std::fs::metadata(path).map_err(|_| "无法读取文件。请选择可访问的本地文件。")?;
     if !metadata.is_file() {
         return Err("请选择普通文本文件。");
@@ -136,7 +136,7 @@ fn read_text(path: &Path) -> Result<String, &'static str> {
 }
 
 /// Workspace-local IDs from an external file cannot establish relationships.
-fn portable_markdown(body: &str) -> Cow<'_, str> {
+pub(crate) fn portable_markdown(body: &str) -> Cow<'_, str> {
     let mut markers = body
         .match_indices('@')
         .filter(|(at, _)| {

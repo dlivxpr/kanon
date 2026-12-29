@@ -112,7 +112,7 @@ impl Store {
 /// The completion tone as a 16-bit mono PCM WAV: a 0.13 s sine sweep
 /// from 587.3 Hz to 880 Hz under an exponential envelope
 /// (0.05 → 0.001), the audible part of docs/kanon.html `playDoneTone`.
-fn completion_tone_wav() -> Vec<u8> {
+pub(crate) fn completion_tone_wav() -> Vec<u8> {
     const SAMPLE_RATE: u32 = 22050;
     const SAMPLES: usize = SAMPLE_RATE as usize * 13 / 100; // 0.13 s.
     const F0: f64 = 587.3;

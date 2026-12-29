@@ -1,0 +1,81 @@
+//! Declaration contract tests for the `kanon-native` native module boundary.
+//!
+//! Ensures every exported component, module, class, method, prop, event, and
+//! DTO field carries Rust doc comments (with Rust-only notes kept under `#`)
+//! and that the generated TypeScript declarations expose the expected contract.
+
+use nsh_core::element::declarations;
+
+#[test]
+fn native_module_has_zero_undocumented_exports() {
+    let registry = kanon_native::registry();
+    let missing = registry.undocumented();
+    assert!(
+        missing.is_empty(),
+        "undocumented exports in kanon-native:\n{}",
+        missing.join("\n")
+    );
+}
+
+#[test]
+fn generated_declarations_expose_runtime_workspace_and_legacy_app() {
+    let dts = declarations(&kanon_native::registry(), &[]);
+    assert!(!dts.is_empty(), "expected non-empty declarations output");
+
+    for symbol in [
+        "LegacyApp",
+        "KanonRuntime",
+        "defaultWorkspacePath",
+        "pinLocale",
+        "applyAppearance",
+        "accentPresets",
+        "deriveSystemAccent",
+        "textSizePresets",
+        "completionSoundWav",
+        "playCompletionSound",
+        "KanonWorkspace",
+        "openInMemory",
+        "revision",
+        "clockNow",
+        "editorRevision",
+        "createTask",
+        "taskGroups",
+        "carryover",
+        "createProjectWithBinding",
+        "createKnowledgeBase",
+        "catalogOutline",
+        "moveCatalogNode",
+        "createDocument",
+        "promoteChecklistItem",
+        "publishQuickNote",
+        "renameTag",
+        "favorites",
+        "setPreference",
+        "searchAll",
+        "exportBackup",
+        "inspectBackup",
+        "restoreBackupCopy",
+        "importTextDocument",
+        "exportDocumentMarkdown",
+        "exportDocumentHtml",
+        "acquireEditorLock",
+        "releaseEditorLock",
+        "canLeaveTab",
+        "saveNamedEditorRevision",
+        "resolveEditorConflict",
+        "flushEditor",
+        "flushAllEditors",
+        "Accessor<",
+    ] {
+        assert!(
+            dts.contains(symbol),
+            "expected symbol `{symbol}` in generated declarations:\n{dts}"
+        );
+    }
+
+    // Rust-only notes placed below `# Rust` must stay out of TypeScript docs.
+    assert!(
+        !dts.contains("nsh-macros 0.11.1 disallows"),
+        "Rust-only `# Rust` section leaked into generated .d.ts:\n{dts}"
+    );
+}

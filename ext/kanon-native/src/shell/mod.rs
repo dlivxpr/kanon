@@ -2,7 +2,7 @@
 //! top chrome with the tab strip, the collapsible outer sidebar, the
 //! main panel, and the toggleable right context panel.
 
-mod appearance;
+pub(crate) mod appearance;
 mod calendar;
 mod collections;
 pub mod context;

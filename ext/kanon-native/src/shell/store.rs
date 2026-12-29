@@ -22,7 +22,7 @@ use super::tabs::{ProjectSection, Route, TabStrip};
 mod collections;
 pub(crate) mod editor;
 mod notes;
-pub(super) mod preferences;
+pub(crate) mod preferences;
 
 /// The sidebar's persistence keys.
 pub const PREF_SIDEBAR_COLLAPSED: &str = "sidebar_collapsed";
