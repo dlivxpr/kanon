@@ -61,8 +61,8 @@ pub fn workbench(store: Store) -> View {
     });
     store.watch_clock();
     reminders::watch(store);
-    let search_open = signal(false);
-    let create_open = signal(None);
+    let search_open = store.search_open;
+    let create_open = store.create_open;
     let open_book_form = move || create_open.set(Some(create::Create::Book));
     let overview_filter = signal(context::OverviewFilter::All);
     let overview_capture = signal(context::CaptureMode::Task);
@@ -116,15 +116,10 @@ pub fn workbench(store: Store) -> View {
                 .child(when(
                     move || window().width.0 < 960.0 && store.panel_visible(),
                     move || {
-                        drawer_shell(move || {
-                            let top_modal = search_open.get_untracked()
-                                || create_open.with_untracked(Option::is_some);
-                            let sidebar_drawer = window().width.0 < 680.0
-                                && store.sidebar_temp_expand.get_untracked();
-                            if !top_modal && !sidebar_drawer {
-                                store.close_panel_drawer();
-                            }
-                        })
+                        drawer_shell(
+                            move || !store.top_modal_open() && !store.sidebar_drawer_open(),
+                            move || store.close_panel_drawer(),
+                        )
                         .z_index(1)
                         .pr(px(308.0))
                         .child(drawer_backdrop(
@@ -174,13 +169,10 @@ pub fn workbench(store: Store) -> View {
                 .child(when(
                     move || window().width.0 < 680.0 && store.sidebar_temp_expand.get(),
                     move || {
-                        drawer_shell(move || {
-                            if !search_open.get_untracked()
-                                && create_open.with_untracked(Option::is_none)
-                            {
-                                store.sidebar_temp_expand.set(false);
-                            }
-                        })
+                        drawer_shell(
+                            move || !store.top_modal_open(),
+                            move || store.sidebar_temp_expand.set(false),
+                        )
                         .z_index(3)
                         .child(
                             view()

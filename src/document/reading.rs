@@ -447,6 +447,18 @@ fn request_edit(store: Store, tab_id: u64, document_id: i64) {
 /// panel is closed, a slim handle on the paper's right edge opens the
 /// heading outline in a semantic `Popover`; a click jumps to the heading
 /// through the same single-editor outline channel the context panel uses.
+fn outline_popup_transition_style<S: Styled>(s: S) -> S {
+    s.opacity(crate::ui::controls::popup_fade_opacity())
+        .translate_x(move || {
+            if reduce_motion() {
+                px(0.0)
+            } else {
+                px(8.0)
+            }
+        })
+        .scale(crate::ui::motion::press_scale(0.97))
+}
+
 fn outline_rail(
     store: Store,
     tab_id: u64,
@@ -509,28 +521,8 @@ fn outline_rail(
                                 .flex_col()
                                 .gap_1()
                         })
-                        .popup_starting_style(|s| {
-                            s.opacity(crate::ui::controls::popup_fade_opacity())
-                                .translate_x(move || {
-                                    if reduce_motion() {
-                                        px(0.0)
-                                    } else {
-                                        px(8.0)
-                                    }
-                                })
-                                .scale(crate::ui::motion::press_scale(0.97))
-                        })
-                        .popup_ending_style(|s| {
-                            s.opacity(crate::ui::controls::popup_fade_opacity())
-                                .translate_x(move || {
-                                    if reduce_motion() {
-                                        px(0.0)
-                                    } else {
-                                        px(8.0)
-                                    }
-                                })
-                                .scale(crate::ui::motion::press_scale(0.97))
-                        })
+                        .popup_starting_style(outline_popup_transition_style)
+                        .popup_ending_style(outline_popup_transition_style)
                         .trigger(panel_icon_button(Icon::Outline, "文档大纲", || {}))
                         .child(each(
                             headings,
@@ -539,7 +531,7 @@ fn outline_rail(
                                 let jump = store;
                                 crate::ui::controls::bare_button()
                                     .on_press(move || {
-                                        let ordinal = item.with(|item| item.0);
+                                        let ordinal = item.with_untracked(|item| item.0);
                                         open.set(false);
                                         jump.request_outline_jump(tab_id, ordinal);
                                     })

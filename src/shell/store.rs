@@ -91,6 +91,8 @@ pub struct Store {
     pub outline_request: Signal<Option<OutlineRequest>>,
     /// The active page within Settings.
     pub(crate) settings_page: Signal<super::appearance::SettingsPage>,
+    pub(super) search_open: Signal<bool>,
+    pub(super) create_open: Signal<Option<super::create::Create>>,
 }
 
 impl Store {
@@ -157,6 +159,8 @@ impl Store {
             editors: editor::Editors::new(),
             outline_request: signal(None),
             settings_page: signal(super::appearance::SettingsPage::General),
+            search_open: signal(false),
+            create_open: signal(None),
         }
     }
 
@@ -1742,6 +1746,22 @@ impl Store {
             crate::ui::motion::panel_change();
             self.panel_drawer.set(false);
         }
+    }
+
+    pub(super) fn top_modal_open(&self) -> bool {
+        self.search_open.get() || self.create_open.with(Option::is_some)
+    }
+
+    pub(super) fn sidebar_drawer_open(&self) -> bool {
+        window().width.0 < 680.0 && self.sidebar_temp_expand.get()
+    }
+
+    pub(super) fn panel_drawer_open(&self) -> bool {
+        window().width.0 < 960.0 && self.panel_drawer.get()
+    }
+
+    pub(crate) fn outer_overlay_open(&self) -> bool {
+        self.top_modal_open() || self.sidebar_drawer_open() || self.panel_drawer_open()
     }
 
     pub fn open_task(&self, id: i64) {

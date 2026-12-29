@@ -1777,7 +1777,10 @@ fn linked_documents(store: Store, tab_id: u64, project_id: i64) -> impl IntoElem
                 .child(when(
                     move || narrow() && drawer.get(),
                     move || {
-                        drawer_shell(move || drawer.set(false))
+                        drawer_shell(
+                            move || !store.outer_overlay_open(),
+                            move || drawer.set(false),
+                        )
                             .child(drawer_backdrop("关闭目录", true, on_close))
                             .child(each(
                                 move || vec![linked_catalog_key(store, tab_id, project_id)],

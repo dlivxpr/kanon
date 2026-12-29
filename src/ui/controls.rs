@@ -646,18 +646,28 @@ pub(crate) fn inline_checkbox(
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
 }
 
-/// Full-area overlay shell for narrow-window drawers that dismisses on Escape.
+/// Full-area overlay shell for narrow-window drawers that dismisses on Escape
+/// only while `escape_enabled` is true, so higher-priority modals and outer
+/// drawers keep Escape without it being swallowed by lower layers.
 /// Compose with [`drawer_backdrop`] and the drawer panel child.
-pub(crate) fn drawer_shell(on_escape: impl Fn() + 'static) -> View {
-    on_key_with(
-        "escape",
-        nsh_core::element::KeyOptions {
-            when: nsh_core::keymap::When::Always,
-            ..Default::default()
+pub(crate) fn drawer_shell(
+    escape_enabled: impl Fn() -> bool + Copy + 'static,
+    on_escape: impl Fn() + Copy + 'static,
+) -> View {
+    view().absolute().inset_0().flex_row().child(when(
+        escape_enabled,
+        move || {
+            on_key_with(
+                "escape",
+                nsh_core::element::KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    ..Default::default()
+                },
+                move |_| on_escape(),
+            );
+            view().absolute()
         },
-        move |_| on_escape(),
-    );
-    view().absolute().inset_0().flex_row()
+    ))
 }
 
 /// Dismissible backdrop covering the area outside a narrow-window drawer.
@@ -710,17 +720,14 @@ pub(crate) fn bare_input() -> nsh_base::Input {
     nsh_base::input()
 }
 
-/// The app's text field: 32 px pill on a control background.
-/// Call `.auto_correct(false)` for non-prose fields (search, tags, filters, dates/times).
-pub fn input_field(
-    placeholder: &'static str,
+/// Shared base styling for [`input_field`] and [`submit_field`].
+fn styled_input_base(
     value: impl Fn() -> String + 'static,
     on_change: impl Fn(&str) + 'static,
 ) -> nsh_base::Input {
     nsh_base::input()
         .value(value)
         .on_change(on_change)
-        .placeholder(placeholder)
         .placeholder_color(|| color(tokens::muted_fg()))
         .caret_color(|| color(tokens::accent_ink()))
         .min_h(tokens::control_h())
@@ -737,6 +744,16 @@ pub fn input_field(
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .flex_1()
         .min_w(px(0.0))
+}
+
+/// The app's text field: 32 px pill on a control background.
+/// Call `.auto_correct(false)` for non-prose fields (search, tags, filters, dates/times).
+pub fn input_field(
+    placeholder: &'static str,
+    value: impl Fn() -> String + 'static,
+    on_change: impl Fn(&str) + 'static,
+) -> nsh_base::Input {
+    styled_input_base(value, on_change).placeholder(placeholder)
 }
 
 pub(crate) const DATE_CORRECTION: &str = "日期无效，请输入实际存在的日期（YYYY-MM-DD）。";
@@ -773,32 +790,14 @@ pub fn submit_field(
     let label: String = placeholder.into();
     let placeholder_text = label.clone();
     let field_ref = *field_ref;
-    nsh_base::input()
+    styled_input_base(value, on_change)
         .element_ref(&field_ref)
-        .value(value)
-        .on_change(on_change)
         .on_submit(move |text: &str| {
             field_ref.commit_composition();
             on_submit(text);
         })
         .placeholder(move || placeholder_text.clone())
         .label(move || label.clone())
-        .placeholder_color(|| color(tokens::muted_fg()))
-        .caret_color(|| color(tokens::accent_ink()))
-        .min_h(tokens::control_h())
-        .py_1()
-        .px_3()
-        .text_size(px(13.0))
-        .rounded(tokens::radius_control)
-        .bg(tokens::control_bg)
-        .border_1()
-        .border_color(tokens::transparent)
-        .focus(|s| s.border_color(tokens::accent))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-        .transition_colors()
-        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .flex_1()
-        .min_w(px(0.0))
 }
 
 /// A rounded workbench panel (main canvas, right context panel).

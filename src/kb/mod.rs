@@ -635,7 +635,10 @@ pub fn book_shell(
                 .child(when(
                     move || narrow() && drawer.get(),
                     move || {
-                        drawer_shell(move || drawer.set(false))
+                        drawer_shell(
+                            move || !store.outer_overlay_open(),
+                            move || drawer.set(false),
+                        )
                             .child(drawer_backdrop("关闭目录", true, on_close))
                             .child(
                                 catalog_sidebar(store, book_id, focus, true, on_close, nav)

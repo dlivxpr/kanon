@@ -622,22 +622,54 @@ fn narrow_catalog_drawers_dismiss_on_escape_and_backdrop() -> Result<(), String>
     app.wait_for("今天")?;
 
     // Knowledge base narrow catalog drawer: open book at wide width, then
-    // shrink below 960px and verify Escape + backdrop dismiss.
+    // shrink below 960px and verify Escape stacking priority + backdrop dismiss.
     app.press("label:手册库")?;
     app.wait_for("id:catalog-inline")?;
     app.set_viewport(Size::new(Points(900.0), Points(800.0)))?;
     app.wait_for("label:展开目录")?;
     app.press("label:展开目录")?;
     app.wait_for("id:catalog-overlay")?;
+
+    // Command palette above KB catalog drawer: Escape closes palette first.
+    app.press_key("mod+k")?;
+    app.wait_for("label:搜索工作区")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("label:搜索工作区", Duration::from_secs(2))?;
+    assert!(
+        app.screen().matches("id:catalog-overlay")?,
+        "closing command palette must leave KB catalog drawer open until next Escape"
+    );
+
+    // Second Escape closes KB catalog drawer.
     app.press_key("escape")?;
     app.wait_for_gone("id:catalog-overlay", Duration::from_secs(2))?;
+
+    // Create dialog above KB catalog drawer: Escape closes dialog first.
+    app.press("label:展开目录")?;
+    app.wait_for("id:catalog-overlay")?;
+    app.press("label:快速新建")?;
+    app.press("label:新建任务")?;
+    app.wait_for("role:dialog[新建任务]")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("role:dialog[新建任务]", Duration::from_secs(2))?;
+    assert!(
+        app.screen().matches("id:catalog-overlay")?,
+        "closing create dialog must leave KB catalog drawer open until next Escape"
+    );
+
+    // Second Escape closes KB catalog drawer.
+    app.press_key("escape")?;
+    app.wait_for_gone("id:catalog-overlay", Duration::from_secs(2))?;
+
+    // Backdrop dismiss still closes KB catalog drawer.
     app.press("label:展开目录")?;
     app.wait_for("id:catalog-overlay")?;
     app.press("关闭目录")?;
     app.wait_for_gone("id:catalog-overlay", Duration::from_secs(2))?;
 
     // Project linked-document narrow catalog drawer: switch to project at
-    // wide width, enter 关联文档, shrink below 960px, verify Escape + backdrop dismiss.
+    // wide width, enter 关联文档, shrink below 960px, verify Escape stacking
+    // priority + backdrop dismiss.
     app.set_viewport(Size::new(Points(1280.0), Points(800.0)))?;
     app.wait_for("label:文档项目")?;
     app.press("label:文档项目")?;
@@ -648,8 +680,55 @@ fn narrow_catalog_drawers_dismiss_on_escape_and_backdrop() -> Result<(), String>
     app.wait_for("label:展开目录")?;
     app.press("label:展开目录")?;
     app.wait_for("id:catalog-overlay")?;
+
+    // Command palette above Project catalog drawer: Escape closes palette first.
+    app.press_key("mod+k")?;
+    app.wait_for("label:搜索工作区")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("label:搜索工作区", Duration::from_secs(2))?;
+    assert!(
+        app.screen().matches("id:catalog-overlay")?,
+        "closing command palette must leave Project catalog drawer open until next Escape"
+    );
+
+    // Second Escape closes Project catalog drawer.
     app.press_key("escape")?;
     app.wait_for_gone("id:catalog-overlay", Duration::from_secs(2))?;
+
+    // Create dialog above Project catalog drawer: Escape closes dialog first.
+    app.press("label:展开目录")?;
+    app.wait_for("id:catalog-overlay")?;
+    app.press("label:快速新建")?;
+    app.press("label:新建任务")?;
+    app.wait_for("role:dialog[新建任务]")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("role:dialog[新建任务]", Duration::from_secs(2))?;
+    assert!(
+        app.screen().matches("id:catalog-overlay")?,
+        "closing create dialog must leave Project catalog drawer open until next Escape"
+    );
+
+    // Second Escape closes Project catalog drawer.
+    app.press_key("escape")?;
+    app.wait_for_gone("id:catalog-overlay", Duration::from_secs(2))?;
+
+    // Right context drawer above Project catalog drawer: Escape closes context drawer first.
+    app.press("label:展开目录")?;
+    app.wait_for("id:catalog-overlay")?;
+    app.press("label:切换上下文面板")?;
+    app.wait_for("label:关闭上下文面板")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("label:关闭上下文面板", Duration::from_secs(2))?;
+    assert!(
+        app.screen().matches("id:catalog-overlay")?,
+        "closing right context drawer must leave Project catalog drawer open until next Escape"
+    );
+
+    // Second Escape closes Project catalog drawer.
+    app.press_key("escape")?;
+    app.wait_for_gone("id:catalog-overlay", Duration::from_secs(2))?;
+
+    // Backdrop dismiss still closes Project catalog drawer.
     app.press("label:展开目录")?;
     app.wait_for("id:catalog-overlay")?;
     app.press("关闭目录")?;

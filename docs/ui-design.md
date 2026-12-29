@@ -244,8 +244,8 @@ Workspace（本地工作区）
 按 NSH Design Guides，先在 `src/ui/` 沉淀共享层，业务模块仅组合复用：
 - `src/ui/theme.rs` + `src/ui/motion.rs`：语义色、圆角、字阶、动效 Token 定义；所有色值引用均使用响应式闭包或函数引用，禁止构建期急切求值快照。
 - `src/ui/chrome.rs` + `src/ui/controls.rs` + `src/ui/editor.rs` + `src/ui/settings.rs`：核心控件涵盖 `Icon`（统一 SVG 家族）、`Button`（`primary / positive / soft / ghost / danger`）、`IconButton`、`Input`、`Textarea`、`Checkbox`（含任务圆圈变体）、`Switch`、`Select`、`SegmentedControl`、`Badge / Chip`、`ListRow`、`Popover`、`Menu`、`Dialog`、`EmptyState` 及富文本工具条。
-- **窄窗响应式抽屉与 `Sheet` 的取舍**：窄窗下的右侧上下文面板（`< 960px`）、左侧主导航抽屉（`< 680px`）与知识库目录抽屉均复用 `src/ui/controls.rs` 的共享 `drawer_shell` / `drawer_backdrop`（遮罩使用 `tokens::drawer_scrim`），而不迁入模态 `Sheet`。原因有三：① 跨宽度断点切换时保持同一子树存活，避免重新挂载导致草稿输入、滚动位置与过滤词丢失；② 保持确定的 `Escape` 叠层优先级（顶层 `search_dialog` / 新建弹窗优先于左侧主导航抽屉，左侧主导航抽屉优先于右侧上下文面板抽屉）；③ 与宽屏停靠面板共用同一套语义结构与焦点语义。
-- 无限增长集合（待办、今天、即将到来、小记、知识库目录树、书目首页、回收站、项目任务/里程碑、文档修订历史、右侧上下文列表）采用虚拟化 `list()`，严格遵守 cell 回收约束；小而有界、网格或表单视图保留 `scroll() + each()`。
+- **窄窗响应式抽屉与 `Sheet` 的取舍**：窄窗下的右侧上下文面板（`< 960px`）、左侧主导航抽屉（`< 680px`）以及知识库与项目关联文档目录抽屉（`< 960px`）均复用 `src/ui/controls.rs` 的共享 `drawer_shell` / `drawer_backdrop`；其中知识库与项目目录抽屉启用 `tokens::drawer_scrim` 遮罩（`scrim = true`），主壳层的右侧上下文面板与左侧主导航抽屉使用透明点击外部关闭遮罩（`scrim = false`），而不迁入模态 `Sheet`。原因有三：① 跨宽度断点切换时保持同一子树存活，避免重新挂载导致草稿输入、滚动位置与过滤词丢失；② 保持确定的 `Escape` 叠层优先级（顶层 `search_dialog` / 新建弹窗优先于左侧主导航抽屉，左侧主导航抽屉优先于右侧上下文面板抽屉，外层弹窗与主壳层抽屉均优先于目录抽屉）；③ 与宽屏停靠面板共用同一套语义结构与焦点语义。
+- 无限增长集合（待办、今天、即将到来、小记、收藏、标签相关内容、知识库目录树、书目首页、回收站、项目任务/里程碑、文档修订历史、右侧上下文列表）采用虚拟化 `list()`，严格遵守 cell 回收约束；小而有界、网格或表单视图保留 `scroll() + each()`。
 
 ---
 

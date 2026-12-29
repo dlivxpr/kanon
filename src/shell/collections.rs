@@ -18,6 +18,24 @@ use crate::ui::theme as tokens;
 use super::store::Store;
 use super::tabs::Route;
 
+impl FavoriteKind {
+    fn key_tag(self) -> u8 {
+        match self {
+            Self::Book => 0,
+            Self::Document => 1,
+            Self::Project => 2,
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Self::Book => Icon::Book,
+            Self::Document => Icon::Document,
+            Self::Project => Icon::Project,
+        }
+    }
+}
+
 /// The 收藏 view for the active tab.
 pub(super) fn favorites_view(store: Store) -> impl IntoElement {
     let filter = signal(None::<FavoriteKind>);
@@ -81,14 +99,9 @@ pub(super) fn favorites_view(store: Store) -> impl IntoElement {
         .min_h(px(0.0))
         .key_at(move |index| {
             filtered.with(|items| {
-                items.get(index).map(|entry| {
-                    let kind = match entry.kind {
-                        FavoriteKind::Book => 0_u8,
-                        FavoriteKind::Document => 1_u8,
-                        FavoriteKind::Project => 2_u8,
-                    };
-                    (kind, entry.id)
-                })
+                items
+                    .get(index)
+                    .map(|entry| (entry.kind.key_tag(), entry.id))
             })
         })
         .estimated_item_size(px(40.0))
@@ -108,17 +121,72 @@ pub(super) fn favorites_view(store: Store) -> impl IntoElement {
     )
 }
 
+type AuxClickHandler = Box<dyn Fn(&AuxClickEvent) + 'static>;
+
+/// Shared bucket row chrome (docs/kanon.html `.listline`) for recycled
+/// virtualized list cells on 收藏 and 标签 views.
+fn collection_row_reactive(
+    icon_glyph: impl IntoReactive<Icon>,
+    title: impl IntoReactive<SharedString>,
+    kind_label: impl IntoReactive<SharedString>,
+    open_label: impl Fn() -> Option<SharedString> + 'static,
+    on_press: impl Fn() + 'static,
+    on_aux_click: Option<AuxClickHandler>,
+    trailing: Option<AnyElement>,
+) -> impl IntoElement {
+    let mut open_wrap = view().flex_1().min_w(px(0.0));
+    if let Some(handler) = on_aux_click {
+        open_wrap = open_wrap.on_aux_click(handler);
+    }
+    let mut row = view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .min_h(px(40.0))
+        .py(px(9.0))
+        .border_b_1()
+        .border_color(tokens::border_subtle)
+        .child(
+            open_wrap.child(
+                bare_button()
+                    .on_press(on_press)
+                    .accessibility_label(open_label)
+                    .flex_row()
+                    .justify_start()
+                    .min_w(px(0.0))
+                    .rounded(tokens::radius_row)
+                    .hover(|s| s.bg(tokens::control_hover))
+                    .active(|s| s.bg(tokens::control_bg))
+                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                    .items_center()
+                    .gap_2()
+                    .child(icon(icon_glyph, px(16.0)))
+                    .child(
+                        text(title)
+                            .text_size(px(14.0))
+                            .text_color(tokens::fg_primary)
+                            .number_of_lines(1),
+                    ),
+            ),
+        )
+        .child(
+            text(kind_label)
+                .text_size(px(11.0))
+                .text_color(tokens::fg_muted),
+        );
+    if let Some(trailing) = trailing {
+        row = row.child(trailing);
+    }
+    row
+}
+
 /// One bucket row (docs/kanon.html `.listline`) for a recycled virtualized
 /// list cell: icon and title navigate to the item, a trailing label names the
 /// module, and the star unfavorites it. All bindings follow `entry` reactively
 /// so cells carry no local state across recycling.
 fn favorite_row_reactive(store: Store, entry: Memo<Option<FavoriteEntry>>) -> impl IntoElement {
     let icon_glyph = move || {
-        entry.with(|item| match item.as_ref().map(|entry| entry.kind) {
-            Some(FavoriteKind::Document) => Icon::Document,
-            Some(FavoriteKind::Project) => Icon::Project,
-            _ => Icon::Book,
-        })
+        entry.with(|item| item.as_ref().map_or(Icon::Book, |e| e.kind.icon()))
     };
     let title = move || {
         entry.with(|item| {
@@ -145,97 +213,61 @@ fn favorite_row_reactive(store: Store, entry: Memo<Option<FavoriteEntry>>) -> im
                 .map(|entry| SharedString::from(format!("取消收藏 {}", entry.title)))
         })
     };
-    view()
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .min_h(px(40.0))
-        .py(px(9.0))
-        .border_b_1()
-        .border_color(tokens::border_subtle)
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .on_aux_click(move |event: &AuxClickEvent| {
-                    if event.button == AuxClickButton::Middle {
-                        entry.with_untracked(|item| {
-                            if let Some(entry) = item {
-                                let route = match entry.kind {
-                                    FavoriteKind::Book => Route::Book(entry.id),
-                                    FavoriteKind::Document => Route::Document(entry.id),
-                                    FavoriteKind::Project => Route::Project(entry.id),
-                                };
-                                store.open_in_new_tab_route(route);
-                            }
-                        });
+    let star = bare_button()
+        .on_press(move || {
+            entry.with_untracked(|item| {
+                if let Some(entry) = item {
+                    match entry.kind {
+                        FavoriteKind::Book => store.set_kb_favorite(entry.id, false),
+                        FavoriteKind::Document => store.set_document_favorite(entry.id, false),
+                        FavoriteKind::Project => store.set_project_favorite(entry.id, false),
                     }
-                })
-                .child(
-                    bare_button()
-                        .on_press(move || {
-                            entry.with_untracked(|item| {
-                                if let Some(entry) = item {
-                                    match entry.kind {
-                                        FavoriteKind::Book => store.open_book(entry.id),
-                                        FavoriteKind::Document => store.open_document(entry.id),
-                                        FavoriteKind::Project => store.open_project(entry.id),
-                                    }
-                                }
-                            });
-                        })
-                        .accessibility_label(open_label)
-                        .flex_row()
-                        .justify_start()
-                        .min_w(px(0.0))
-                        .rounded(tokens::radius_row)
-                        .hover(|s| s.bg(tokens::control_hover))
-                        .active(|s| s.bg(tokens::control_bg))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-                        .items_center()
-                        .gap_2()
-                        .child(icon(icon_glyph, px(16.0)))
-                        .child(
-                            text(title)
-                                .text_size(px(14.0))
-                                .text_color(tokens::fg_primary)
-                                .number_of_lines(1),
-                        ),
-                ),
-        )
-        .child(
-            text(kind_label)
-                .text_size(px(11.0))
-                .text_color(tokens::fg_muted),
-        )
-        .child(
-            bare_button()
-                .on_press(move || {
-                    entry.with_untracked(|item| {
-                        if let Some(entry) = item {
-                            match entry.kind {
-                                FavoriteKind::Book => store.set_kb_favorite(entry.id, false),
-                                FavoriteKind::Document => {
-                                    store.set_document_favorite(entry.id, false)
-                                }
-                                FavoriteKind::Project => {
-                                    store.set_project_favorite(entry.id, false)
-                                }
-                            }
-                        }
-                    });
-                })
-                .accessibility_label(unfavorite_label)
-                .size(px(26.0))
-                .items_center()
-                .justify_center()
-                .rounded(tokens::radius_row)
-                .text_color(tokens::warning)
-                .hover(|s| s.bg(tokens::control_bg))
-                .active(|s| s.opacity(0.75))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-                .child(icon(Icon::StarFilled, px(14.0))),
-        )
+                }
+            });
+        })
+        .accessibility_label(unfavorite_label)
+        .size(px(26.0))
+        .items_center()
+        .justify_center()
+        .rounded(tokens::radius_row)
+        .text_color(tokens::warning)
+        .hover(|s| s.bg(tokens::control_bg))
+        .active(|s| s.opacity(0.75))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+        .child(icon(Icon::StarFilled, px(14.0)))
+        .into_element();
+    collection_row_reactive(
+        icon_glyph,
+        title,
+        kind_label,
+        open_label,
+        move || {
+            entry.with_untracked(|item| {
+                if let Some(entry) = item {
+                    match entry.kind {
+                        FavoriteKind::Book => store.open_book(entry.id),
+                        FavoriteKind::Document => store.open_document(entry.id),
+                        FavoriteKind::Project => store.open_project(entry.id),
+                    }
+                }
+            });
+        },
+        Some(Box::new(move |event: &AuxClickEvent| {
+            if event.button == AuxClickButton::Middle {
+                entry.with_untracked(|item| {
+                    if let Some(entry) = item {
+                        let route = match entry.kind {
+                            FavoriteKind::Book => Route::Book(entry.id),
+                            FavoriteKind::Document => Route::Document(entry.id),
+                            FavoriteKind::Project => Route::Project(entry.id),
+                        };
+                        store.open_in_new_tab_route(route);
+                    }
+                });
+            }
+        })),
+        Some(star),
+    )
 }
 
 /// One row of a Tag's 相关内容 list.
@@ -374,7 +406,7 @@ pub(super) fn tags_view(store: Store, selected: Option<i64>) -> impl IntoElement
                 )),
         )
         .child(when(
-            move || selected.is_some() && selected_name.with(Option::is_some),
+            move || selected_name.with(Option::is_some),
             || section_heading("相关内容"),
         ));
     view()
@@ -408,7 +440,7 @@ pub(super) fn tags_view(store: Store, selected: Option<i64>) -> impl IntoElement
             .content_padding(px(20.0))
             .header(header)
             .empty(when(
-                move || selected.is_some() && selected_name.with(Option::is_some),
+                move || selected_name.with(Option::is_some),
                 || {
                     view()
                         .max_w(px(860.0))
@@ -512,7 +544,7 @@ fn tag_chip_reactive(
     bare_button()
         .selected(move || selected == Some(id()))
         .on_press(move || {
-            let id = id();
+            let id = usage.with_untracked(|u| u.tag.id);
             store.open_or_focus(if selected == Some(id) {
                 Route::Tags
             } else {
@@ -538,54 +570,27 @@ fn related_row_reactive(store: Store, entry: Memo<Option<RelatedEntry>>) -> impl
                 .map(|entry| SharedString::from(format!("打开 {}", entry.title)))
         })
     };
-    view()
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .min_h(px(40.0))
-        .py(px(9.0))
-        .border_b_1()
-        .border_color(tokens::border_subtle)
-        .child(
-            view().flex_1().min_w(px(0.0)).child(
-                bare_button()
-                    .on_press(move || {
-                        entry.with_untracked(|item| {
-                            if let Some(entry) = item {
-                                match entry.kind {
-                                    RelatedKind::Task => store.open_task(entry.id),
-                                    RelatedKind::Document => store.open_document(entry.id),
-                                    RelatedKind::Note => {
-                                        store.open_or_focus(Route::QuickNote(entry.id));
-                                    }
-                                }
-                            }
-                        });
-                    })
-                    .accessibility_label(open_label)
-                    .flex_row()
-                    .justify_start()
-                    .min_w(px(0.0))
-                    .rounded(tokens::radius_row)
-                    .hover(|s| s.bg(tokens::control_hover))
-                    .active(|s| s.bg(tokens::control_bg))
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-                    .items_center()
-                    .gap_2()
-                    .child(icon(icon_glyph, px(16.0)))
-                    .child(
-                        text(title)
-                            .text_size(px(14.0))
-                            .text_color(tokens::fg_primary)
-                            .number_of_lines(1),
-                    ),
-            ),
-        )
-        .child(
-            text(kind_label)
-                .text_size(px(11.0))
-                .text_color(tokens::fg_muted),
-        )
+    collection_row_reactive(
+        icon_glyph,
+        title,
+        kind_label,
+        open_label,
+        move || {
+            entry.with_untracked(|item| {
+                if let Some(entry) = item {
+                    match entry.kind {
+                        RelatedKind::Task => store.open_task(entry.id),
+                        RelatedKind::Document => store.open_document(entry.id),
+                        RelatedKind::Note => {
+                            store.open_or_focus(Route::QuickNote(entry.id));
+                        }
+                    }
+                }
+            });
+        },
+        None,
+        None,
+    )
 }
 
 /// A Quick Note's bucket title: its first line, trimmed to one row
