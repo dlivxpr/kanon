@@ -5,7 +5,9 @@ use nsh_core::element::desktop::title_bar;
 use nsh_core::prelude::*;
 
 use crate::ui::chrome::{Icon, chrome_button, icon};
-use crate::ui::controls::{app_menu, app_menu_item, drag_preview_capsule, task_circle};
+use crate::ui::controls::{
+    app_menu, app_menu_item, bare_button, drag_preview_capsule, task_circle,
+};
 use crate::ui::theme as tokens;
 
 use super::ContextChoice;
@@ -160,7 +162,7 @@ fn panel_modes(store: Store) -> impl IntoElement {
                         .size(px(32.0))
                         .items_center()
                         .justify_center()
-                        .rounded(tokens::radius_row())
+                        .rounded(tokens::radius_row)
                         .text_color(tokens::shell_muted)
                         .hover(|s| s.bg(tokens::shell_surface))
                         .label("选择面板模式")
@@ -416,7 +418,7 @@ fn tab_chip(
         .h(px(32.0))
         .flex_shrink(0.0)
         .window_drag(false)
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .style_when(is_active, |s| s.bg(tokens::shell_surface_active))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
@@ -506,7 +508,7 @@ pub fn mini_task_row_reactive(
         .gap_2()
         .px_2()
         .py_1p5()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .hover(|s| s.bg(tokens::control_bg))
         .child(task_circle(
             done,
@@ -518,7 +520,7 @@ pub fn mini_task_row_reactive(
             },
         ))
         .child(
-            nsh_base::button()
+            bare_button()
                 .on_press(move || {
                     if let Some(id) = task_id() {
                         store.open_task(id);

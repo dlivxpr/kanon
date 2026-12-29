@@ -1736,6 +1736,13 @@ impl Store {
         }
     }
 
+    pub(super) fn close_panel_drawer(&self) {
+        if self.panel_drawer.get_untracked() {
+            crate::ui::motion::panel_change();
+            self.panel_drawer.set(false);
+        }
+    }
+
     pub fn open_task(&self, id: i64) {
         let scene = self.panel_scene();
         self.panels.update(|panels| panels[scene].task = Some(id));

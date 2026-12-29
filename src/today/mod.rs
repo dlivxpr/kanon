@@ -3,13 +3,14 @@
 //! card with stats and Carryover, quick task creation for the selected
 //! date, and the task list with overdue badges and circle toggles.
 
-use nsh_base::{button, theme};
 use nsh_core::FadingEdge;
 use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, TaskStatus};
 use crate::ui::chrome::{Icon, icon};
-use crate::ui::controls::{ButtonKind, app_button, empty_state, panel_icon_button, submit_field};
+use crate::ui::controls::{
+    ButtonKind, app_button, bare_button, empty_state, panel_icon_button, submit_field,
+};
 use crate::ui::theme as tokens;
 
 use super::shell::store::{PREF_CARRYOVER, Store};
@@ -137,14 +138,14 @@ fn date_nav(
     label: &'static str,
     offset: i64,
 ) -> impl IntoElement {
-    button()
+    bare_button()
         .on_press(move || store.set_selected_date(day.get().add_days(offset)))
         .accessibility_label(Some(label.into()))
         .size(px(30.0))
         .items_center()
         .justify_center()
-        .rounded(move || theme().radius)
-        .bg(move || theme().background.opacity(0.0))
+        .rounded(tokens::radius_control)
+        .bg(tokens::transparent)
         .text_color(tokens::fg_body)
         .hover(|s| s.bg(tokens::control_bg))
         .active(|s| s.opacity(0.7))
@@ -183,7 +184,7 @@ fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElemen
             cell_date().weekday_label().to_owned()
         }
     };
-    button()
+    bare_button()
         .on_press(move || store.set_selected_date(cell_date()))
         .accessibility_label(move || Some(format!("选择 {}", cell_date()).into()))
         .flex_1()
@@ -192,14 +193,14 @@ fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElemen
         .items_center()
         .gap(px(2.0))
         .py_2()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .bg(move || {
             // docs/kanon.html `.date-cell.chosen`: the selected day is a
             // filled accent cell, today is only its label text.
             if is_selected() {
                 tokens::accent()
             } else {
-                theme().background.opacity(0.0)
+                tokens::transparent()
             }
         })
         .hover(move |s| {
@@ -221,7 +222,7 @@ fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElemen
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(move || {
                     if is_selected() {
-                        theme().primary_foreground
+                        tokens::primary_fg()
                     } else {
                         tokens::fg_primary()
                     }
@@ -229,7 +230,7 @@ fn date_cell(store: Store, day: Memo<LocalDate>, offset: i64) -> impl IntoElemen
         )
         .child(text(label).text_size(px(10.0)).text_color(move || {
             if is_selected() {
-                theme().primary_foreground
+                tokens::primary_fg()
             } else {
                 tokens::fg_muted()
             }
@@ -273,7 +274,7 @@ fn greeting_card(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
         .to_owned()
     };
     view()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .bg(tokens::daybreak_bg)
         .relative()
         .overflow_hidden()
@@ -347,7 +348,7 @@ fn carryover_strip(store: Store, day: Memo<LocalDate>) -> impl IntoElement {
                 .child(
                     view()
                         .test_id("carryover-strip")
-                        .rounded(tokens::radius_card())
+                        .rounded(tokens::radius_card)
                         .bg(tokens::accent_soft)
                         .px(px(14.0))
                         .py_2()

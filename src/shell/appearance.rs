@@ -1,13 +1,15 @@
 mod backup;
 mod text_import;
 
-use nsh_base::{ButtonElement, button, theme};
 use nsh_core::platform::{Appearance, Os};
 use nsh_core::prelude::*;
 
 use crate::ui::{
     chrome::{Icon, icon},
-    controls::{ButtonKind, app_button, section_heading},
+    controls::{
+        ButtonElement, ButtonKind, TimeOfDay, app_button, app_time_field, bare_button, nav_tab,
+        nav_tabs, section_heading,
+    },
     motion::press_scale,
     theme as tokens,
 };
@@ -93,44 +95,13 @@ pub fn settings_view(store: Store) -> impl IntoElement {
                 .gap_6()
                 .style_when(compact, |s| s.flex_col().items_stretch())
                 .child(
-                    nsh_base::tabs()
-                        .accessibility_label("设置分类")
-                        .flex_col()
-                        .gap_1()
-                        .w(px(176.0))
-                        .flex_shrink(0.0)
-                        .style_when(compact, |s| s.w_full().flex_row().flex_wrap())
-                        .children(PAGES.map(|(item, title, glyph)| {
-                            let selected = move || page.get() == item;
-                            nsh_base::tab()
-                                .min_h(px(32.0))
-                                .py_1()
-                                .px_2()
-                                .rounded(tokens::radius_row())
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .accessibility_label(title)
-                                .on_press(move || {
-                                    failed.set(false);
-                                    page.set(item);
-                                })
-                                .selected(selected)
-                                .selected_style(|s| {
-                                    s.bg(tokens::control_bg).text_color(tokens::accent_ink)
-                                })
-                                .text_color(tokens::fg_body)
-                                .hover(|s| s.bg(tokens::control_hover))
-                                .active(|s| s.opacity(0.75).scale(press_scale(0.97)))
-                                .transition_colors()
-                                .transition_transform()
-                                .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-                                .focus_visible(|s| {
-                                    s.outline(px(2.0)).outline_color(tokens::accent_ink)
-                                })
-                                .child(icon(move || glyph, px(15.0)))
-                                .child(text(title).text_sm())
-                        })),
+                    nav_tabs("设置分类", compact).children(PAGES.map(|(item, title, glyph)| {
+                        let selected = move || page.get() == item;
+                        nav_tab(glyph, title, selected, move || {
+                            failed.set(false);
+                            page.set(item);
+                        })
+                    })),
                 )
                 .child(dynamic(move || {
                     let group = page.get();
@@ -420,7 +391,7 @@ fn settings_page(store: Store, page: Page, failed: Signal<bool>) -> View {
                             .text_xs()
                             .px_2()
                             .py_1()
-                            .rounded(tokens::radius_row())
+                            .rounded(tokens::radius_row)
                             .bg(tokens::control_bg)
                             .text_color(tokens::fg_primary)
                     }),
@@ -491,32 +462,24 @@ fn notification_page(store: Store, content: View, failed: Signal<bool>) -> View 
         .child(preference_row(
             "晨间概览时间",
             "按本地时间发送。",
-            nsh_base::time_field()
-                .accessibility_label("晨间概览时间")
-                .disabled(move || !digest_enabled())
-                .disabled_style(|s| s.opacity(0.55))
-                .value(move || {
+            app_time_field(
+                "晨间概览时间",
+                move || {
                     let saved = store.preference(PREF_DIGEST_TIME);
                     let time = saved
                         .as_deref()
                         .and_then(crate::domain::LocalTime::parse)
                         .unwrap_or(DEFAULT_DIGEST_TIME);
-                    time.to_string().parse().ok().map(nsh_base::TimeOfDay)
-                })
-                .on_change(move |time: &nsh_base::TimeOfDay| {
+                    time.to_string().parse().ok().map(TimeOfDay)
+                },
+                move |time: &TimeOfDay| {
                     failed.set(
                         !store
                             .set_preference(PREF_DIGEST_TIME, &time.0.format("%H:%M").to_string()),
                     );
-                })
-                .h_8()
-                .px_2()
-                .items_center()
-                .rounded(tokens::radius_row())
-                .bg(tokens::control_bg)
-                .segment_class(
-                    "min-w-5 rounded-sm px-1 focus:bg-accent-soft focus:text-accent-ink",
-                ),
+                },
+            )
+            .disabled(move || !digest_enabled()),
         ))
         .child(preference_row(
             "任务到期前提醒",
@@ -670,7 +633,7 @@ fn settings_card() -> View {
     view()
         .gap_2()
         .p_4()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .bg(tokens::panel_subtle)
         .border_1()
         .border_color(tokens::border_subtle)
@@ -869,7 +832,7 @@ fn workspace_status_card(store: Store) -> View {
                         .min_w(px(64.0))
                         .p_2()
                         .gap_1()
-                        .rounded(tokens::radius_row())
+                        .rounded(tokens::radius_row)
                         .bg(tokens::panel_raised)
                         .child(
                             text(move || status.with(|s| count(s).to_string()))
@@ -1030,7 +993,7 @@ fn accent_choices(store: Store, failed: Signal<bool>) -> View {
             let selected = move || {
                 current.with(|pref| pref.as_deref().unwrap_or(tokens::DEFAULT_ACCENT_KEY) == key)
             };
-            button()
+            bare_button()
                 .size(px(26.0))
                 .items_center()
                 .justify_center()
@@ -1051,7 +1014,7 @@ fn accent_choices(store: Store, failed: Signal<bool>) -> View {
                     if selected() {
                         tokens::accent_ink()
                     } else {
-                        theme().background.opacity(0.0)
+                        tokens::transparent()
                     }
                 })
                 .hover(|s| s.opacity(0.85))
@@ -1065,7 +1028,7 @@ fn accent_choices(store: Store, failed: Signal<bool>) -> View {
                 }))
         }))
         .child(
-            button()
+            bare_button()
                 .test_id("accent-system")
                 .accessibility_label("跟随系统强调色")
                 .min_h(px(26.0))
@@ -1127,7 +1090,7 @@ fn theme_option(
 ) -> ButtonElement {
     let dark = appearance == Appearance::Dark;
     let follow_system = appearance == Appearance::System;
-    button()
+    bare_button()
         .accessibility_label(label)
         .on_press(move || failed.set(!store.set_appearance(appearance)))
         .selected(move || store.appearance() == appearance)
@@ -1137,7 +1100,7 @@ fn theme_option(
         .p_2()
         .gap_2()
         .items_stretch()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .bg(tokens::panel_raised)
         .border_1()
         .border_color(tokens::border_subtle)
@@ -1151,7 +1114,7 @@ fn theme_option(
                 .h(px(76.0))
                 .flex_row()
                 .overflow_hidden()
-                .rounded(tokens::radius_row())
+                .rounded(tokens::radius_row)
                 .child(theme_preview(dark).flex_1())
                 .child(follow_system.then(|| theme_preview(true).flex_1())),
         )
@@ -1175,7 +1138,7 @@ fn theme_preview(dark: bool) -> View {
             view()
                 .flex_1()
                 .m_2()
-                .rounded(tokens::radius_row())
+                .rounded(tokens::radius_row)
                 .bg(move || sample(tokens::panel_bg()))
                 .border_1()
                 .border_color(move || sample(tokens::border_subtle())),

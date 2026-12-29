@@ -22,6 +22,7 @@ mod desktop_menus;
 
 use nsh_core::prelude::*;
 
+use crate::ui::controls::{drawer_backdrop, drawer_shell};
 use crate::ui::theme as tokens;
 
 pub use store::Store;
@@ -113,6 +114,27 @@ pub fn workbench(store: Store) -> View {
                 ))
                 .child(main_panel(store, create_open))
                 .child(when(
+                    move || window().width.0 < 960.0 && store.panel_visible(),
+                    move || {
+                        drawer_shell(move || {
+                            let top_modal = search_open.get_untracked()
+                                || create_open.with_untracked(Option::is_some);
+                            let sidebar_drawer = window().width.0 < 680.0
+                                && store.sidebar_temp_expand.get_untracked();
+                            if !top_modal && !sidebar_drawer {
+                                store.close_panel_drawer();
+                            }
+                        })
+                        .z_index(1)
+                        .pr(px(308.0))
+                        .child(drawer_backdrop(
+                            "关闭上下文面板",
+                            false,
+                            move || store.close_panel_drawer(),
+                        ))
+                    },
+                ))
+                .child(when(
                     move || store.panel_visible(),
                     move || {
                         view()
@@ -152,37 +174,23 @@ pub fn workbench(store: Store) -> View {
                 .child(when(
                     move || window().width.0 < 680.0 && store.sidebar_temp_expand.get(),
                     move || {
-                        on_key_with(
-                            "escape",
-                            nsh_core::element::KeyOptions {
-                                when: nsh_core::keymap::When::Always,
-                                ..Default::default()
-                            },
-                            move |_| {
-                                if !search_open.get_untracked()
-                                    && create_open.with_untracked(Option::is_none)
-                                {
-                                    store.sidebar_temp_expand.set(false);
-                                }
-                            },
-                        );
-                        view()
-                            .absolute()
-                            .inset_0()
-                            .z_index(3)
-                            .flex_row()
-                            .child(
-                                view()
-                                    .bg(tokens::shell_bg)
-                                    .shadow_lg()
-                                    .child(sidebar::sidebar(open_book_form)),
-                            )
-                            .child(
-                                nsh_base::button()
-                                    .flex_1()
-                                    .accessibility_label("关闭主导航")
-                                    .on_press(move || store.sidebar_temp_expand.set(false)),
-                            )
+                        drawer_shell(move || {
+                            if !search_open.get_untracked()
+                                && create_open.with_untracked(Option::is_none)
+                            {
+                                store.sidebar_temp_expand.set(false);
+                            }
+                        })
+                        .z_index(3)
+                        .child(
+                            view()
+                                .bg(tokens::shell_bg)
+                                .shadow_lg()
+                                .child(sidebar::sidebar(open_book_form)),
+                        )
+                        .child(drawer_backdrop("关闭主导航", false, move || {
+                            store.sidebar_temp_expand.set(false);
+                        }))
                     },
                 )),
         )

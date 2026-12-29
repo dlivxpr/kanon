@@ -6,7 +6,6 @@
 //! The right context panel reuses [`quick_capture_box`] (its 速记小记
 //! box) and [`recent_notes`] (its 最近小记 rows).
 
-use nsh_base::{button, theme};
 use nsh_core::EllipsizeMode;
 use nsh_core::prelude::*;
 
@@ -15,9 +14,10 @@ use crate::domain::{
 };
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, SegmentedKind, SegmentedOption, app_button, app_menu, app_menu_danger_item,
-    app_menu_item, app_menu_item_row, app_menu_separator, chip, dialog_card, empty_state,
-    input_field, panel_icon_button, popup_surface, segmented_control, task_circle,
+    ButtonKind, MenuElement, SegmentedKind, SegmentedOption, app_button, app_menu,
+    app_menu_danger_item, app_menu_item, app_menu_item_row, app_menu_separator, bare_button,
+    bare_input, chip, dialog_card, empty_state, input_field, panel_icon_button, popup_surface,
+    segmented_control, task_circle,
 };
 use crate::ui::theme as tokens;
 
@@ -162,8 +162,8 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
         .flex_col()
         .gap_3()
         .p_4()
-        .rounded(tokens::radius_card())
-        .bg(move || theme().card)
+        .rounded(tokens::radius_card)
+        .bg(tokens::card_bg)
         .border_1()
         .border_color(tokens::border_subtle)
         .child(
@@ -180,22 +180,22 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
                 ),
         )
         .child(
-            nsh_base::input()
+            bare_input()
                 .multiline(true)
                 .label("小记正文")
                 .element_ref(&body_ref)
                 .value(move || draft.get())
                 .on_change(move |text: &str| draft.set(text.to_owned()))
                 .placeholder("记下一闪而过的想法…")
-                .placeholder_color(|| color(theme().muted_foreground))
+                .placeholder_color(|| color(tokens::muted_fg()))
                 .caret_color(|| color(tokens::accent_ink()))
                 .min_h(px(120.0))
                 .p_3()
                 .text_size(px(13.0))
-                .rounded(tokens::radius_row())
+                .rounded(tokens::radius_row)
                 .bg(tokens::control_bg)
                 .border_1()
-                .border_color(move || theme().background.opacity(0.0))
+                .border_color(tokens::transparent)
                 .focus(|s| s.border_color(tokens::accent))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                 .transition_colors()
@@ -207,6 +207,7 @@ fn composer(store: Store, compact: impl Fn() -> bool + 'static) -> impl IntoElem
                 move || tags.get(),
                 move |text: &str| tags.set(text.to_owned()),
             )
+            .auto_correct(false)
             .label("小记标签")
             .element_ref(&tags_ref),
         )
@@ -306,11 +307,14 @@ fn note_stream(
         .min_w(px(0.0))
         .flex_col()
         .gap_3()
-        .child(input_field(
-            "搜索小记或标签…",
-            move || query.get(),
-            move |text: &str| query.set(text.to_owned()),
-        ))
+        .child(
+            input_field(
+                "搜索小记或标签…",
+                move || query.get(),
+                move |text: &str| query.set(text.to_owned()),
+            )
+            .auto_correct(false),
+        )
         .child(
             list(
                 move || rows.with(Vec::len),
@@ -428,10 +432,10 @@ fn note_card_reactive(
         .flex_col()
         .gap_2()
         .p_4()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .border_1()
         .border_color(tokens::border_subtle)
-        .bg(move || theme().card)
+        .bg(tokens::card_bg)
         .child(
             view()
                 .flex_row()
@@ -486,7 +490,7 @@ fn note_menu(
     note_id: impl Fn() -> Option<i64> + Copy + 'static,
     pinned: impl Fn() -> bool + Copy + 'static,
     converting: Signal<Option<i64>>,
-) -> nsh_base::MenuElement {
+) -> MenuElement {
     app_menu()
         .popup_style(|s| popup_surface(s).w(px(180.0)))
         .trigger(
@@ -627,7 +631,7 @@ fn convert_dialog(store: Store, converting: Signal<Option<i64>>) -> impl IntoEle
                                 books
                                     .into_iter()
                                     .map(|book| {
-                                        button()
+                                        bare_button()
                                             .on_press(move || {
                                                 converting.set(None);
                                                 if let Some(document) = store
@@ -646,9 +650,9 @@ fn convert_dialog(store: Store, converting: Signal<Option<i64>>) -> impl IntoEle
                                             .py_2()
                                             .w_full()
                                             .min_w(px(0.0))
-                                            .rounded(tokens::radius_row())
+                                            .rounded(tokens::radius_row)
                                             .justify_start()
-                                            .bg(move || theme().background.opacity(0.0))
+                                            .bg(tokens::transparent)
                                             .hover(|s| s.bg(tokens::control_hover))
                                             .focus_visible(|s| {
                                                 s.outline(px(2.0)).outline_color(tokens::accent_ink)
@@ -685,22 +689,22 @@ pub(super) fn quick_capture_box(store: Store) -> impl IntoElement {
         .flex_col()
         .gap_2()
         .child(
-            nsh_base::input()
+            bare_input()
                 .multiline(true)
                 .label("速记小记内容")
                 .element_ref(&field_ref)
                 .value(move || draft.get())
                 .on_change(move |text: &str| draft.set(text.to_owned()))
                 .placeholder("记下想法或摘录…")
-                .placeholder_color(|| color(theme().muted_foreground))
+                .placeholder_color(|| color(tokens::muted_fg()))
                 .caret_color(|| color(tokens::accent_ink()))
                 .min_h(px(64.0))
                 .p_3()
                 .text_size(px(13.0))
-                .rounded(tokens::radius_row())
+                .rounded(tokens::radius_row)
                 .bg(tokens::control_bg)
                 .border_1()
-                .border_color(move || theme().background.opacity(0.0))
+                .border_color(tokens::transparent)
                 .focus(|s| s.border_color(tokens::accent))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink)),
         )
@@ -757,7 +761,7 @@ pub(super) fn recent_notes(store: Store, limit: u32) -> impl IntoElement {
                                 .collect::<Vec<_>>()
                                 .join(" ")
                         );
-                        button()
+                        bare_button()
                             .on_press(move || store.open_or_focus(Route::QuickNote(id)))
                             .accessibility_label(Some(preview.clone().into()))
                             .flex_col()
@@ -766,10 +770,10 @@ pub(super) fn recent_notes(store: Store, limit: u32) -> impl IntoElement {
                             .p_3()
                             .w_full()
                             .min_w(px(0.0))
-                            .rounded(tokens::radius_row())
+                            .rounded(tokens::radius_row)
                             .border_1()
                             .border_color(tokens::border_subtle)
-                            .bg(move || theme().card)
+                            .bg(tokens::card_bg)
                             .hover(|s| s.bg(tokens::control_hover))
                             .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                             .child(

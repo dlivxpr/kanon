@@ -6,7 +6,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use nsh_base::theme;
 use nsh_core::PointerEvents;
 use nsh_core::prelude::*;
 use nsh_core::FadingEdge;
@@ -16,9 +15,10 @@ use crate::shell::store::Store;
 use crate::shell::tabs::Route;
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, app_button, app_button_icon, app_context_menu, app_menu, app_menu_danger_item,
-    app_menu_item, app_menu_item_row, app_menu_separator, dialog_card, drag_preview_capsule,
-    empty_state, input_field, panel_icon_button, popup_surface, section_heading, submit_field,
+    ButtonKind, MenuElement, app_button, app_button_icon, app_context_menu, app_menu,
+    app_menu_danger_item, app_menu_item, app_menu_item_row, app_menu_separator, bare_button,
+    dialog_card, drag_preview_capsule, drawer_backdrop, drawer_shell, empty_state, input_field,
+    panel_icon_button, popup_surface, section_heading, submit_field,
 };
 use crate::ui::theme as tokens;
 
@@ -382,7 +382,7 @@ fn book_card(
                             }
                         })
                         .child(
-                            nsh_base::button()
+                            bare_button()
                                 .on_press(open)
                                 .accessibility_label(Some(format!("打开知识库 {title}").into()))
                                 .items_center()
@@ -409,7 +409,7 @@ fn book_card(
                 )
                 .child(stats_line(store, id))
                 .into_element(),
-            nsh_base::button()
+            bare_button()
                 .on_press(move || {
                     let favorited = store.knowledge_base(id).is_some_and(|kb| kb.favorited);
                     store.set_kb_favorite(id, !favorited);
@@ -418,7 +418,7 @@ fn book_card(
                 .size(px(26.0))
                 .items_center()
                 .justify_center()
-                .rounded(tokens::radius_row())
+                .rounded(tokens::radius_row)
                 .text_color(move || {
                     if store.knowledge_base(id).is_some_and(|kb| kb.favorited) {
                         tokens::warning()
@@ -461,20 +461,20 @@ fn book_card(
             .gap_3()
             .px_3()
             .py(if tile { px(10.0) } else { px(6.0) })
-            .rounded(tokens::radius_card())
+            .rounded(tokens::radius_card)
             .border_1()
             .border_color(move || {
                 if tile {
                     tokens::border_subtle()
                 } else {
-                    theme().background.opacity(0.0)
+                    tokens::transparent()
                 }
             })
             .bg(move || {
                 if tile {
-                    theme().card
+                    tokens::card_bg()
                 } else {
-                    theme().background.opacity(0.0)
+                    tokens::transparent()
                 }
             })
             .hover(|s| s.bg(tokens::control_hover))
@@ -527,10 +527,10 @@ fn book_edit_form(store: Store, id: i64, editing: Signal<Option<i64>>) -> impl I
         .gap_2()
         .px_3()
         .py_3()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .border_1()
         .border_color(tokens::accent)
-        .bg(move || theme().card)
+        .bg(tokens::card_bg)
         .child(submit_field(
             "名称",
             &name_ref,
@@ -635,25 +635,8 @@ pub fn book_shell(
                 .child(when(
                     move || narrow() && drawer.get(),
                     move || {
-                        on_key_with(
-                            "escape",
-                            nsh_core::element::KeyOptions {
-                                when: nsh_core::keymap::When::Always,
-                                ..Default::default()
-                            },
-                            move |_| drawer.set(false),
-                        );
-                        view()
-                            .absolute()
-                            .inset_0()
-                            .flex_row()
-                            .child(
-                                nsh_base::button()
-                                    .on_press(on_close)
-                                    .flex_1()
-                                    .bg(move || theme().background.opacity(0.35))
-                                    .accessibility_label("关闭目录"),
-                            )
+                        drawer_shell(move || drawer.set(false))
+                            .child(drawer_backdrop("关闭目录", true, on_close))
                             .child(
                                 catalog_sidebar(store, book_id, focus, true, on_close, nav)
                                     .w(px(CATALOG_W))
@@ -859,6 +842,7 @@ pub fn catalog_sidebar(
                                     move || filter.get(),
                                     move |text: &str| filter.set(text.to_owned()),
                                 )
+                                .auto_correct(false)
                                 .test_id("catalog-filter"),
                             )
                             .child(
@@ -1076,7 +1060,7 @@ pub fn catalog_sidebar(
                                         .flex_1(),
                                 )
                                 .child(
-                                    nsh_base::button()
+                                    bare_button()
                                         .on_press(move || {
                                             let id = node.with(|node| node.id);
                                             store.restore_catalog_node(id);
@@ -1095,7 +1079,7 @@ pub fn catalog_sidebar(
                                         })
                                         .px_2()
                                         .py_1()
-                                        .rounded(tokens::radius_row())
+                                        .rounded(tokens::radius_row)
                                         .text_color(tokens::info)
                                         .hover(|s| s.bg(tokens::control_hover))
                                         .child(text("恢复").text_size(px(12.0))),
@@ -1312,7 +1296,7 @@ fn home_row(
             }
         })
         .child(
-            nsh_base::button()
+            bare_button()
                 .on_press(move || {
                     dismiss_overlay();
                     match nav {
@@ -1330,12 +1314,12 @@ fn home_row(
                 .items_center()
                 .gap_2()
                 .px_2()
-                .rounded(tokens::radius_row())
+                .rounded(tokens::radius_row)
                 .bg(move || {
                     if active {
                         tokens::accent_soft()
                     } else {
-                        theme().background.opacity(0.0)
+                        tokens::transparent()
                     }
                 })
                 .text_color(move || {
@@ -1351,11 +1335,11 @@ fn home_row(
         )
 }
 
-fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
+fn book_switcher(store: Store, book_id: i64) -> MenuElement {
     app_menu()
         .popup_style(|s| popup_surface(s).max_w(px(260.0)))
         .trigger(
-            nsh_base::button()
+            bare_button()
                 .accessibility_label("切换知识库")
                 .test_id("book-switcher")
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
@@ -1368,8 +1352,8 @@ fn book_switcher(store: Store, book_id: i64) -> nsh_base::MenuElement {
                 .items_center()
                 .gap_2()
                 .px_2()
-                .rounded(tokens::radius_row())
-                .bg(move || theme().background.opacity(0.0))
+                .rounded(tokens::radius_row)
+                .bg(tokens::transparent)
                 .text_color(tokens::fg_primary)
                 .hover(|s| s.bg(tokens::control_hover))
                 .child(
@@ -1557,7 +1541,7 @@ fn catalog_row(
         .pr_1()
         .min_h(px(30.0))
         .py_0p5()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .drag_value(move || {
             if renaming_this() {
                 DragValue::default()
@@ -1645,7 +1629,7 @@ fn catalog_row(
             if zone() == Some(DropZone::Child) || is_current() {
                 tokens::accent_soft()
             } else {
-                theme().background.opacity(0.0)
+                tokens::transparent()
             }
         })
         .hover(|s| s.bg(tokens::control_hover))
@@ -1786,7 +1770,7 @@ fn catalog_row(
                         }
                     })
                     .child(
-                        nsh_base::button()
+                        bare_button()
                             .on_press(move || {
                                 let Some((doc, id, was_expanded)) =
                                     entry.with_untracked(|entry| {
@@ -1846,7 +1830,7 @@ fn catalog_row(
         .child(when(
             move || !renaming_this(),
             move || {
-                nsh_base::button()
+                bare_button()
                     .on_press(move || {
                         if let Some(parent) = current_id.get_untracked() {
                             pending.set(Some(PendingCreate::Document {
@@ -1948,10 +1932,10 @@ pub fn book_home(
                         .flex_col()
                         .gap_4()
                         .w_full()
-                        .rounded(tokens::radius_card())
+                        .rounded(tokens::radius_card)
                         .border_1()
                         .border_color(tokens::border_subtle)
-                        .bg(move || theme().card)
+                        .bg(tokens::card_bg)
                         .p_6()
                         .child(
                             view()
@@ -1989,7 +1973,7 @@ pub fn book_home(
                                         ),
                                 )
                                 .child(
-                                    nsh_base::button()
+                                    bare_button()
                                         .on_press(move || {
                                             let favorited = store
                                                 .knowledge_base(book_id)
@@ -2270,7 +2254,7 @@ fn home_catalog_row(
             }
         })
         .child(
-            nsh_base::button()
+            bare_button()
                 .on_press(move || {
                     let Some((doc, id, was_expanded)) = entry.with_untracked(|entry| {
                         entry.as_ref().map(|entry| {
@@ -2739,7 +2723,7 @@ fn trash_row(
                     .gap_3()
                     .px_3()
                     .py_2()
-                    .rounded(tokens::radius_row())
+                    .rounded(tokens::radius_row)
                     .border_1()
                     .border_color(tokens::border_subtle)
                     .child(when(

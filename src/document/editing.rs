@@ -27,7 +27,9 @@ use serde_json::{Value, json};
 use crate::domain::LocalDate;
 use crate::shell::Store;
 use crate::shell::store::editor::{ConflictResolution, EditorKey, SaveState};
-use crate::ui::controls::{ButtonKind, app_button, app_button_with};
+use crate::ui::controls::{
+    ButtonKind, app_alert_dialog, app_button, app_button_with, bare_input,
+};
 use crate::ui::theme as tokens;
 use crate::ui::{
     chrome::{Icon, hint, icon},
@@ -154,7 +156,7 @@ pub(super) fn editing_view(store: Store, key: EditorKey, find: DocumentFind) -> 
             "可以用草稿覆盖已保存的内容，或放弃草稿并打开已保存的版本。"
         };
         spawn(async move {
-            let answer = nsh_base::alert_dialog()
+            let answer = app_alert_dialog()
                 .title("文档已被其他来源修改")
                 .description(description)
                 .cancel("cancel", "取消")
@@ -842,7 +844,7 @@ fn promote_panel(
                 .items_center()
                 .gap_1()
                 .flex_wrap()
-                .rounded(tokens::radius_card())
+                .rounded(tokens::radius_card)
                 .bg(tokens::panel_subtle)
                 .border_1()
                 .border_color(tokens::border_subtle)
@@ -1028,24 +1030,25 @@ fn task_card_picker(
                 .my_1()
                 .flex_col()
                 .gap_1()
-                .rounded(tokens::radius_card())
+                .rounded(tokens::radius_card)
                 .bg(tokens::panel_subtle)
                 .border_1()
                 .border_color(tokens::border_subtle)
                 .p_2()
                 .child(
-                    nsh_base::input()
+                    bare_input()
                         .auto_focus(true)
+                        .auto_correct(false)
                         .value(move || filter.get())
                         .on_change(move |text: &str| filter.set(text.to_owned()))
                         .placeholder("搜索任务，点选插入关联任务卡片")
-                        .placeholder_color(move || color(nsh_base::theme().muted_foreground))
+                        .placeholder_color(move || color(tokens::muted_fg()))
                         .min_h(px(30.0))
                         .py_0p5()
                         .px_2()
                         .text_size(px(13.0))
                         .caret_color(|| color(tokens::accent_ink()))
-                        .rounded(tokens::radius_row())
+                        .rounded(tokens::radius_row)
                         .bg(tokens::control_bg)
                         .label("搜索任务"),
                 )
@@ -1254,7 +1257,7 @@ fn mention_panel(
                 .flex_row()
                 .gap_1()
                 .flex_wrap()
-                .rounded(tokens::radius_card())
+                .rounded(tokens::radius_card)
                 .bg(tokens::panel_subtle)
                 .border_1()
                 .border_color(tokens::border_subtle)

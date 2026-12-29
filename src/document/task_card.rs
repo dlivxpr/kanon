@@ -7,19 +7,16 @@
 //! non-interactive removed-task placeholder instead; restoring the Task
 //! brings the live card back.
 
-use nsh_base::{
-    button,
-    rich_editor::{
-        model::Node,
-        view::{NodeView, NodeViewCx},
-    },
+use nsh_base::rich_editor::{
+    model::Node,
+    view::{NodeView, NodeViewCx},
 };
 use nsh_core::prelude::*;
 use serde_json::Value as JsonValue;
 
 use crate::domain::TaskStatus;
 use crate::shell::Store;
-use crate::ui::controls::{chip, task_circle};
+use crate::ui::controls::{bare_button, chip, task_circle};
 use crate::ui::theme as tokens;
 
 /// Renders `taskCard` nodes in both reading and editing tabs; the card
@@ -55,7 +52,7 @@ impl NodeView for TaskCardView {
             .my_1()
             .px_3()
             .py_2()
-            .rounded(tokens::radius_card())
+            .rounded(tokens::radius_card)
             .border_1()
             .border_color(move || {
                 if live().is_some() { tokens::border_subtle() } else { tokens::border_default() }
@@ -79,7 +76,7 @@ impl NodeView for TaskCardView {
                             move || store.toggle_circle(task_id),
                         ))
                         .child(
-                            button()
+                            bare_button()
                                 .on_press(move || open.open_task(open_id))
                                 .accessibility_label(Some(nsh_core::element::SharedString::from(format!(
                                     "打开任务 {}",

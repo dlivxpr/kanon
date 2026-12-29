@@ -40,7 +40,7 @@ pub fn history_panel(
                 .flex_none()
                 .min_h(px(0.0))
                 .flex_col()
-                .rounded(tokens::radius_card())
+                .rounded(tokens::radius_card)
                 .bg(tokens::panel_subtle)
                 .border_1()
                 .border_color(tokens::border_subtle)
@@ -180,7 +180,7 @@ fn revision_row(
         .gap_1()
         .px_2()
         .py_2()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .hover(|s| s.bg(tokens::control_bg))
         .child(
             view()

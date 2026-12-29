@@ -4,12 +4,9 @@
 //! invalid placeholder — it recovers automatically on restore because
 //! the bindings re-run on every workspace change.
 
-use nsh_base::{
-    rich_editor::{
-        model::Node,
-        view::{NodeView, NodeViewCx},
-    },
-    theme,
+use nsh_base::rich_editor::{
+    model::Node,
+    view::{NodeView, NodeViewCx},
 };
 use nsh_core::prelude::*;
 
@@ -85,7 +82,7 @@ impl NodeView for KanonMentionView {
             .style_when(!border_live(), |s| s.border_dashed())
             .border_color(move || if border_live() { tokens::info() } else { tokens::fg_muted() })
             .bg(move || {
-                if bg_live() { tokens::info_soft() } else { theme().background.opacity(0.0) }
+                if bg_live() { tokens::info_soft() } else { tokens::transparent() }
             })
             .child(
                 text(chip_label)

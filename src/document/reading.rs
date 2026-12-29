@@ -24,7 +24,7 @@ use crate::shell::Store;
 use crate::shell::store::{EditOutcome, PREF_OUTLINE, PREF_WORD_COUNT};
 use crate::ui::chrome::{Icon, chrome_button, icon};
 use crate::ui::controls::{
-    ButtonKind, app_button, app_button_with, empty_state, panel_icon_button,
+    ButtonKind, app_button, app_button_with, empty_state, inline_checkbox, panel_icon_button,
 };
 use crate::ui::editor as editor_ui;
 use crate::ui::theme as tokens;
@@ -621,62 +621,33 @@ impl NodeView for ReadingTaskItem {
             .items_start()
             .gap_2()
             .child(
-                nsh_base::checkbox()
-                    .accessibility_label(Some("清单项".into()))
-                    .checked(checked)
-                    .disabled(locked)
-                    .on_change(move |next: &bool| {
-                        if store.editing_locked(document_id) {
-                            return;
-                        }
-                        let Some(pos) = pos() else { return };
-                        let mut change = session.state().tr();
-                        if change
-                            .set_node_attribute(pos, "checked", Value::Bool(*next))
-                            .is_err()
-                        {
-                            return;
-                        }
-                        if session.dispatch(change).is_err() {
-                            return;
-                        }
-                        // Persist the checklist toggle in place. Record the
-                        // session's body before bumping the store so the
-                        // sync effect sees no drift and keeps the session
-                        // mounted. Selection/focus transactions (including
-                        // the starter kit's trailing-node normalization)
-                        // do not write the Document or rebuild the editor.
-                        let body = doc_markdown(&session);
-                        built_body.replace(body.clone());
-                        shown_body.set(body.clone());
-                        store.toggle_reading_checklist(document_id, &body);
-                    })
-                    .size(px(16.0))
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.0))
-                    .border_2()
-                    .mt_1()
-                    .border_color(move || {
-                        if checked() {
-                            tokens::positive()
-                        } else {
-                            tokens::border_default()
-                        }
-                    })
-                    .bg(move || {
-                        if checked() {
-                            tokens::positive()
-                        } else {
-                            theme().background.opacity(0.0)
-                        }
-                    })
-                    .indicator_style(|s| s.size(px(12.0)).items_center().justify_center())
-                    .indicator(when(checked, || {
-                        icon(Icon::Check, px(10.0)).text_color(tokens::positive_foreground)
-                    }))
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink)),
+                inline_checkbox(checked, locked, "清单项", move |next| {
+                    if store.editing_locked(document_id) {
+                        return;
+                    }
+                    let Some(pos) = pos() else { return };
+                    let mut change = session.state().tr();
+                    if change
+                        .set_node_attribute(pos, "checked", Value::Bool(next))
+                        .is_err()
+                    {
+                        return;
+                    }
+                    if session.dispatch(change).is_err() {
+                        return;
+                    }
+                    // Persist the checklist toggle in place. Record the
+                    // session's body before bumping the store so the
+                    // sync effect sees no drift and keeps the session
+                    // mounted. Selection/focus transactions (including
+                    // the starter kit's trailing-node normalization)
+                    // do not write the Document or rebuild the editor.
+                    let body = doc_markdown(&session);
+                    built_body.replace(body.clone());
+                    shown_body.set(body.clone());
+                    store.toggle_reading_checklist(document_id, &body);
+                })
+                .mt_1(),
             )
             .child(cx.take_content().expect("a task item's content"))
             .into_element()

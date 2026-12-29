@@ -7,15 +7,15 @@
 //! inputs stay mounted (and keep their focus) across commits, and only
 //! list-shaped regions (subtasks, tags) rebuild with the data.
 
-use nsh_base::{button, input, theme};
 use nsh_core::element::linked_signal;
 use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, LocalTime, Priority, TaskAggregate, TaskPatch, TaskStatus};
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, DATE_CORRECTION, SegmentedKind, SegmentedOption, app_button, field_error,
-    input_field, panel_icon_button, section_heading, segmented_control, task_circle,
+    ButtonElement, ButtonKind, DATE_CORRECTION, SegmentedKind, SegmentedOption, app_button,
+    bare_button, bare_input, field_error, input_field, panel_icon_button, section_heading,
+    segmented_control, task_circle,
 };
 use crate::ui::theme as tokens;
 
@@ -83,7 +83,7 @@ fn detail_header(store: Store, id: i64, aggregate: Detail, title: String) -> imp
 }
 
 fn title_field(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
-    input()
+    bare_input()
         .value(move || aggregate.get().map(|a| a.task.title).unwrap_or_default())
         .on_change(move |text: &str| {
             store.update_task(
@@ -95,17 +95,17 @@ fn title_field(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
             );
         })
         .placeholder("任务标题")
-        .placeholder_color(|| color(theme().muted_foreground))
+        .placeholder_color(|| color(tokens::muted_fg()))
         .caret_color(|| color(tokens::accent_ink()))
         .text_size(px(16.0))
         .font_weight(FontWeight::SEMIBOLD)
         .min_h(px(34.0))
         .py_1()
         .px_2()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .bg(tokens::control_bg)
         .border_1()
-        .border_color(move || theme().background.opacity(0.0))
+        .border_color(tokens::transparent)
         .focus(|s| s.border_color(tokens::accent))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .label("任务标题")
@@ -285,6 +285,7 @@ fn date_time_editor(
                             }
                         },
                     )
+                    .auto_correct(false)
                     .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
                     .on_submit(move |text: &str| {
                         if text.trim().is_empty() {
@@ -301,7 +302,8 @@ fn date_time_editor(
                     .tabular_nums(),
                 )
                 .child(
-                    input()
+                    bare_input()
+                        .auto_correct(false)
                         .value(move || time_draft.get())
                         .on_change(move |text: &str| {
                             time_draft.set(text.to_owned());
@@ -312,17 +314,17 @@ fn date_time_editor(
                             }
                         })
                         .placeholder("时分 (HH:MM)")
-                        .placeholder_color(|| color(theme().muted_foreground))
+                        .placeholder_color(|| color(tokens::muted_fg()))
                         .caret_color(|| color(tokens::accent_ink()))
                         .text_size(px(13.0))
                         .min_h(px(30.0))
                         .py_1()
                         .w(px(76.0))
                         .px_2()
-                        .rounded(tokens::radius_row())
+                        .rounded(tokens::radius_row)
                         .bg(tokens::control_bg)
                         .border_1()
-                        .border_color(move || theme().background.opacity(0.0))
+                        .border_color(tokens::transparent)
                         .focus(|s| s.border_color(tokens::accent))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                         .label(time_label)
@@ -450,9 +452,9 @@ fn option_chip(
     name: String,
     selected: impl Fn() -> bool + 'static,
     on_press: impl Fn() + 'static,
-) -> nsh_base::ButtonElement {
+) -> ButtonElement {
     let selected = computed(selected);
-    button()
+    bare_button()
         .on_press(move |_: &()| on_press())
         .accessibility_label(Some(format!("选择 {name}").into()))
         .min_h(px(26.0))
@@ -473,7 +475,7 @@ fn option_chip(
             if selected.get() {
                 tokens::accent_soft()
             } else {
-                theme().background.opacity(0.0)
+                tokens::transparent()
             }
         })
         .text_color(move || {
@@ -509,7 +511,7 @@ fn subtasks_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElemen
                 .items_center()
                 .gap_2()
                 .child(
-                    input()
+                    bare_input()
                         .value(move || new_subtask.get())
                         .on_change(move |text: &str| new_subtask.set(text.to_owned()))
                         .on_submit(move |text: &str| {
@@ -517,16 +519,16 @@ fn subtasks_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElemen
                             new_subtask.set(String::new());
                         })
                         .placeholder("添加子任务，回车保存")
-                        .placeholder_color(|| color(theme().muted_foreground))
+                        .placeholder_color(|| color(tokens::muted_fg()))
                         .caret_color(|| color(tokens::accent_ink()))
                         .text_size(px(13.0))
                         .min_h(px(30.0))
                         .py_1()
                         .px_2()
-                        .rounded(tokens::radius_row())
+                        .rounded(tokens::radius_row)
                         .bg(tokens::control_bg)
                         .border_1()
-                        .border_color(move || theme().background.opacity(0.0))
+                        .border_color(tokens::transparent)
                         .focus(|s| s.border_color(tokens::accent))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                         .label("新子任务"),
@@ -546,7 +548,7 @@ fn subtask_row(store: Store, subtask: crate::domain::Subtask) -> impl IntoElemen
         .items_center()
         .gap_2()
         .child(
-            button()
+            bare_button()
                 .on_press(move || store.set_subtask_done(subtask_id, !subtask.done))
                 .accessibility_label(Some(
                     if subtask.done {
@@ -572,10 +574,10 @@ fn subtask_row(store: Store, subtask: crate::domain::Subtask) -> impl IntoElemen
                     if subtask.done {
                         tokens::positive()
                     } else {
-                        theme().background.opacity(0.0)
+                        tokens::transparent()
                     }
                 })
-                .text_color(move || theme().primary_foreground)
+                .text_color(tokens::primary_fg)
                 .child(when(move || subtask.done, || icon(Icon::Check, px(11.0)))),
         )
         .child(
@@ -617,7 +619,7 @@ fn tags_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
                                     .text_color(tokens::info),
                             )
                             .child(
-                                button()
+                                bare_button()
                                     .on_press(move || store.remove_tag(id, tag.id))
                                     .accessibility_label(Some(
                                         format!("移除标签 {}", tag.name).into(),
@@ -644,7 +646,8 @@ fn tags_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
                 .items_center()
                 .gap_2()
                 .child(
-                    input()
+                    bare_input()
+                        .auto_correct(false)
                         .value(move || new_tag.get())
                         .on_change(move |text: &str| new_tag.set(text.to_owned()))
                         .on_submit(move |text: &str| {
@@ -652,16 +655,16 @@ fn tags_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
                             new_tag.set(String::new());
                         })
                         .placeholder("添加标签，回车保存")
-                        .placeholder_color(|| color(theme().muted_foreground))
+                        .placeholder_color(|| color(tokens::muted_fg()))
                         .caret_color(|| color(tokens::accent_ink()))
                         .text_size(px(13.0))
                         .min_h(px(30.0))
                         .py_1()
                         .px_2()
-                        .rounded(tokens::radius_row())
+                        .rounded(tokens::radius_row)
                         .bg(tokens::control_bg)
                         .border_1()
-                        .border_color(move || theme().background.opacity(0.0))
+                        .border_color(tokens::transparent)
                         .focus(|s| s.border_color(tokens::accent))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                         .label("新标签"),
@@ -674,7 +677,7 @@ fn tags_section(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
 }
 
 fn memo_field(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
-    input()
+    bare_input()
         .value(move || aggregate.get().map(|a| a.task.memo).unwrap_or_default())
         .on_change(move |text: &str| {
             store.update_task(
@@ -686,16 +689,16 @@ fn memo_field(store: Store, id: i64, aggregate: Detail) -> impl IntoElement {
             );
         })
         .placeholder("备注")
-        .placeholder_color(|| color(theme().muted_foreground))
+        .placeholder_color(|| color(tokens::muted_fg()))
         .caret_color(|| color(tokens::accent_ink()))
         .multiline(true)
         .text_size(px(13.0))
         .min_h(px(64.0))
         .p_2()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .bg(tokens::control_bg)
         .border_1()
-        .border_color(move || theme().background.opacity(0.0))
+        .border_color(tokens::transparent)
         .focus(|s| s.border_color(tokens::accent))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .label("备注")
@@ -723,15 +726,15 @@ fn linked_documents_section(store: Store, id: i64) -> impl IntoElement {
                     .into_iter()
                     .map(|(document_id, title)| {
                         let label = title.clone();
-                        button()
+                        bare_button()
                             .on_press(move || store.open_document(document_id))
                             .accessibility_label(Some(format!("打开文档 {label}").into()))
                             .w_full()
                             .items_center()
                             .px_2()
                             .py_1()
-                            .rounded(tokens::radius_row())
-                            .bg(move || theme().background.opacity(0.0))
+                            .rounded(tokens::radius_row)
+                            .bg(tokens::transparent)
                             .hover(|s| s.bg(tokens::control_bg))
                             .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                             .child(
