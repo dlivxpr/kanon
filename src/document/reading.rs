@@ -231,6 +231,8 @@ pub(super) fn reading_view(
                                         .key(format!("reading-{document_id}-{epoch_value}"))
                                         .editor(session)
                                         .editable(false)
+                                        .flex_1()
+                                        .min_h(px(0.0))
                                         .accessibility_label("文档正文")
                                         .placeholder("正文为空")
                                         .show_only_when_editable(false)
@@ -445,15 +447,14 @@ fn request_edit(store: Store, tab_id: u64, document_id: i64) {
 
 /// The floating outline rail of the reading canvas (docs/kanon.html
 /// `.outline-wrap`, docs/ui-design.md §4.4.3): while the right context
-/// panel is closed, a slim handle on the paper's right edge expands the
-/// heading outline; a click jumps to the heading through the same
-/// single-editor outline channel the context panel uses.
+/// panel is closed, a slim handle on the paper's right edge opens the
+/// heading outline in a semantic `Popover`; a click jumps to the heading
+/// through the same single-editor outline channel the context panel uses.
 fn outline_rail(
     store: Store,
     tab_id: u64,
     current: Signal<Option<EditorSession>>,
 ) -> impl IntoElement {
-    let open = signal(false);
     let headings = move || {
         // The session the reading tab last built: tracked, so the list
         // refreshes whenever the committed body rebuilds it.
@@ -484,79 +485,104 @@ fn outline_rail(
     when(
         move || !store.panel_visible() && store.preference_enabled(PREF_OUTLINE),
         move || {
+            let open = signal(false);
             view()
                 .w(px(24.0))
                 .flex_none()
-                .relative()
                 .flex_col()
                 .items_center()
                 .gap_2()
                 .pt_6()
-                .child(panel_icon_button(Icon::Outline, "文档大纲", move || {
-                    open.update(|value| *value = !*value)
-                }))
-                .child(when(
-                    move || open.get(),
-                    move || {
-                        view()
-                            .absolute()
-                            .top(px(34.0))
-                            .right(px(28.0))
-                            .w(px(220.0))
-                            .flex_col()
-                            .gap_1()
-                            .rounded(tokens::radius_card())
-                            .border_1()
-                            .border_color(tokens::border_subtle)
-                            .bg(move || theme().card)
-                            .shadow_md()
-                            .p_2()
-                            .child(each(
-                                headings,
-                                |item: &(usize, u64, String)| item.0,
-                                move |item, _index| {
-                                    let jump = store;
-                                    nsh_base::button()
-                                        .on_press(move || {
-                                            open.set(false);
-                                            jump.request_outline_jump(
-                                                tab_id,
-                                                item.with(|item| item.0),
-                                            );
-                                        })
-                                        .accessibility_label(move || {
-                                            Some(item.with(|item| item.2.clone()).into())
-                                        })
-                                        .w_full()
-                                        .items_center()
-                                        .px_2()
-                                        .py(px(3.0))
-                                        .rounded(tokens::radius_row())
-                                        .hover(|s| s.bg(tokens::control_hover))
-                                        .child(
-                                            text(move || item.with(|item| item.2.clone()))
-                                                .text_size(px(12.0))
-                                                .text_color(tokens::fg_body)
-                                                .number_of_lines(1)
-                                                .pl(move || {
-                                                    px(item.with(|item| item.1) as f32 * 8.0)
-                                                }),
-                                        )
-                                        .into_element()
-                                },
-                            ))
-                            .child(when(
-                                move || headings_empty().is_empty(),
-                                || {
-                                    text("添加标题后会显示大纲。")
-                                        .text_size(px(12.0))
-                                        .text_color(tokens::fg_muted)
-                                        .px_2()
-                                        .py_1()
-                                },
-                            ))
-                    },
-                ))
+                .child(
+                    crate::ui::controls::app_popover()
+                        .open(move || open.get())
+                        .on_open_change(move |event: &nsh_base::PopoverEvent| {
+                            if let nsh_base::PopoverEvent::OpenChange(next, _) = event {
+                                open.set(*next);
+                            }
+                        })
+                        .placement(Placement::Left)
+                        .align(Align::Start)
+                        .offset(px(4.0))
+                        .margin(px(8.0))
+                        .popup_style(|s| {
+                            crate::ui::controls::popup_surface(s)
+                                .w(px(220.0))
+                                .p_2()
+                                .flex_col()
+                                .gap_1()
+                        })
+                        .popup_starting_style(|s| {
+                            s.opacity(crate::ui::controls::popup_fade_opacity())
+                                .translate_x(move || {
+                                    if reduce_motion() {
+                                        px(0.0)
+                                    } else {
+                                        px(8.0)
+                                    }
+                                })
+                                .scale(crate::ui::motion::press_scale(0.97))
+                        })
+                        .popup_ending_style(|s| {
+                            s.opacity(crate::ui::controls::popup_fade_opacity())
+                                .translate_x(move || {
+                                    if reduce_motion() {
+                                        px(0.0)
+                                    } else {
+                                        px(8.0)
+                                    }
+                                })
+                                .scale(crate::ui::motion::press_scale(0.97))
+                        })
+                        .trigger(panel_icon_button(Icon::Outline, "文档大纲", || {}))
+                        .child(each(
+                            headings,
+                            |item: &(usize, u64, String)| item.0,
+                            move |item, _index| {
+                                let jump = store;
+                                crate::ui::controls::bare_button()
+                                    .on_press(move || {
+                                        let ordinal = item.with(|item| item.0);
+                                        open.set(false);
+                                        jump.request_outline_jump(tab_id, ordinal);
+                                    })
+                                    .accessibility_label(move || {
+                                        Some(item.with(|item| item.2.clone()).into())
+                                    })
+                                    .w_full()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_start()
+                                    .px_2()
+                                    .py(px(3.0))
+                                    .rounded(tokens::radius_row)
+                                    .hover(|s| s.bg(tokens::control_hover))
+                                    .focus_visible(|s| {
+                                        s.outline(px(2.0)).outline_color(tokens::accent_ink)
+                                    })
+                                    .child(
+                                        text(move || item.with(|item| item.2.clone()))
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .text_size(px(12.0))
+                                            .text_color(tokens::fg_body)
+                                            .number_of_lines(1)
+                                            .ml(move || px(item.with(|item| item.1) as f32 * 8.0)),
+                                    )
+                                    .into_element()
+                            },
+                        ))
+                        .child(when(
+                            move || headings_empty().is_empty(),
+                            || {
+                                text("添加标题后会显示大纲。")
+                                    .text_size(px(12.0))
+                                    .text_color(tokens::fg_muted)
+                                    .px_2()
+                                    .py_1()
+                            },
+                        )),
+                )
         },
     )
 }
