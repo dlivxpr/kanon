@@ -523,6 +523,144 @@ fn editor_non_prose_inputs_disable_auto_correct_while_title_keeps_default() -> R
 }
 
 #[test]
+fn feature_non_prose_inputs_disable_auto_correct_and_keep_prose_on() -> Result<(), String> {
+    let path = temp_db("feature-autocorrect");
+    seed(&path, NOW, |ws| {
+        let book = ws.create_knowledge_base("研发手册").unwrap();
+        let doc = ws.create_document(book.id, None, "设计稿").unwrap();
+        ws.save_document(doc.id, "设计稿", "正文内容").unwrap();
+        ws.create_project("核心项目", "#547093", "📁", Some(book.id), None)
+            .unwrap();
+        ws.create_task(&NewTask {
+            title: "跟进评审".to_owned(),
+            ..Default::default()
+        })
+        .unwrap();
+    });
+
+    let mut app = start(&path, NOW);
+    let observed = Arc::new(Mutex::new(Vec::<(String, bool)>::new()));
+    let observed_obs = Arc::clone(&observed);
+    app.observe(move |_step, batch| {
+        let mut guard = observed_obs.lock().unwrap();
+        for item in &batch.items {
+            if let MountItem::Input { config, .. } = item {
+                guard.push((config.placeholder.clone(), config.auto_correct));
+            }
+        }
+    });
+
+    // Knowledge base catalog filter (`筛选目录`).
+    app.wait_for("今天")?;
+    app.press("label:研发手册")?;
+    app.wait_for("id:catalog-filter")?;
+
+    // Open document and inline Linked Task Card picker.
+    app.press("label:设计稿 >> nth=0")?;
+    app.wait_for("正文内容")?;
+    app.press("编辑")?;
+    app.wait_for("label:插入卡片")?;
+    app.press("label:插入卡片")?;
+    app.wait_for("label:搜索插入内容")?;
+    app.press("label:关联任务卡片")?;
+    app.wait_for("label:搜索任务")?;
+    app.press_key("escape")?;
+
+    // Project overview milestone title and target date inputs.
+    app.press("label:核心项目")?;
+    app.wait_for("id:project-view")?;
+    app.wait_for("label:里程碑名称，回车添加")?;
+    app.wait_for("label:新里程碑目标日期")?;
+
+    let inputs = observed.lock().unwrap().clone();
+    let find_last = |placeholder: &str| {
+        inputs
+            .iter()
+            .rev()
+            .find(|(ph, _)| ph == placeholder)
+            .map(|(_, auto_correct)| *auto_correct)
+    };
+
+    assert_eq!(
+        find_last("筛选目录"),
+        Some(false),
+        "KB catalog filter is non-prose and must disable auto_correct: {inputs:?}"
+    );
+    assert_eq!(
+        find_last("搜索任务，点选插入关联任务卡片"),
+        Some(false),
+        "task card picker filter is non-prose and must disable auto_correct: {inputs:?}"
+    );
+    assert_eq!(
+        find_last("里程碑名称，回车添加"),
+        Some(true),
+        "milestone title is natural language and must keep auto_correct on: {inputs:?}"
+    );
+    assert_eq!(
+        find_last("目标日期（可选，YYYY-MM-DD）"),
+        Some(false),
+        "milestone target date is non-prose and must disable auto_correct: {inputs:?}"
+    );
+
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn narrow_catalog_drawers_dismiss_on_escape_and_backdrop() -> Result<(), String> {
+    let path = temp_db("narrow-catalog-drawers");
+    seed(&path, NOW, |ws| {
+        let book = ws.create_knowledge_base("手册库").unwrap();
+        let doc = ws.create_document(book.id, None, "指南").unwrap();
+        ws.save_document(doc.id, "指南", "指南正文").unwrap();
+        ws.create_project("文档项目", "#547093", "📁", Some(book.id), None)
+            .unwrap();
+    });
+
+    let mut app = start(&path, NOW);
+    app.wait_for("今天")?;
+
+    // Knowledge base narrow catalog drawer: open book at wide width, then
+    // shrink below 960px and verify Escape + backdrop dismiss.
+    app.press("label:手册库")?;
+    app.wait_for("id:catalog-inline")?;
+    app.set_viewport(Size::new(Points(900.0), Points(800.0)))?;
+    app.wait_for("label:展开目录")?;
+    app.press("label:展开目录")?;
+    app.wait_for("id:catalog-overlay")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:catalog-overlay", Duration::from_secs(2))?;
+    app.press("label:展开目录")?;
+    app.wait_for("id:catalog-overlay")?;
+    app.press("关闭目录")?;
+    app.wait_for_gone("id:catalog-overlay", Duration::from_secs(2))?;
+
+    // Project linked-document narrow catalog drawer: switch to project at
+    // wide width, enter 关联文档, shrink below 960px, verify Escape + backdrop dismiss.
+    app.set_viewport(Size::new(Points(1280.0), Points(800.0)))?;
+    app.wait_for("label:文档项目")?;
+    app.press("label:文档项目")?;
+    app.wait_for("id:project-view")?;
+    app.press("关联文档")?;
+    app.wait_for("id:catalog-inline")?;
+    app.set_viewport(Size::new(Points(900.0), Points(800.0)))?;
+    app.wait_for("label:展开目录")?;
+    app.press("label:展开目录")?;
+    app.wait_for("id:catalog-overlay")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("id:catalog-overlay", Duration::from_secs(2))?;
+    app.press("label:展开目录")?;
+    app.wait_for("id:catalog-overlay")?;
+    app.press("关闭目录")?;
+    app.wait_for_gone("id:catalog-overlay", Duration::from_secs(2))?;
+
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
 fn shell_non_prose_inputs_disable_auto_correct_while_prose_keeps_default() -> Result<(), String> {
     let path = temp_db("shell-autocorrect");
     seed(&path, NOW, |ws| {
