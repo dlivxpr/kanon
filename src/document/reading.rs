@@ -6,12 +6,9 @@
 
 use std::sync::Arc;
 
-use nsh_base::{
-    rich_editor::{
-        model::Node,
-        view::{EditorSession, NodeView, NodeViewCx, NodeViews},
-    },
-    theme,
+use nsh_base::rich_editor::{
+    model::Node,
+    view::{EditorSession, NodeView, NodeViewCx, NodeViews},
 };
 use nsh_core::{
     element::{KeyOptions, LinkedSignal, linked_signal},
