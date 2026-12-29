@@ -68,10 +68,38 @@ struct ScenePanel {
     task: Option<i64>,
 }
 
+/// Backing storage for a `Store`: either directly owned (`LegacyApp` and
+/// headless Rust UI tests) or shared with a live `KanonWorkspace` entry in
+/// `bridge::registry` (TSX hybrid mode via `LegacyRouteView`).
+#[derive(Clone, Copy)]
+enum WorkspaceHandle {
+    Owned(Stored<Workspace>),
+    Shared(u32),
+}
+
+impl WorkspaceHandle {
+    fn with<R>(&self, f: impl FnOnce(&mut Workspace) -> R) -> R {
+        match self {
+            Self::Owned(stored) => stored.with(f),
+            Self::Shared(id) => crate::bridge::registry::with_workspace_mut(*id, |entry| {
+                f(&mut entry.workspace)
+            })
+            .expect("shared KanonWorkspace must remain live while Store is active"),
+        }
+    }
+
+    fn shared_id(&self) -> Option<u32> {
+        match self {
+            Self::Owned(_) => None,
+            Self::Shared(id) => Some(*id),
+        }
+    }
+}
+
 /// The app-level store: one `Workspace` behind signals.
 #[derive(Clone, Copy)]
 pub struct Store {
-    workspace: Stored<Workspace>,
+    workspace: WorkspaceHandle,
     now: Signal<LocalDateTime>,
     today: Memo<LocalDate>,
     appearance: Signal<Appearance>,
@@ -92,7 +120,7 @@ pub struct Store {
     /// The active page within Settings.
     pub(crate) settings_page: Signal<super::appearance::SettingsPage>,
     pub(super) search_open: Signal<bool>,
-    pub(super) create_open: Signal<Option<super::create::Create>>,
+    pub(crate) create_open: Signal<Option<super::create::Create>>,
 }
 
 impl Store {
@@ -145,7 +173,7 @@ impl Store {
             nsh_core::element::set_color_scheme(appearance);
         }
         Self {
-            workspace: stored(workspace),
+            workspace: WorkspaceHandle::Owned(stored(workspace)),
             now,
             today,
             appearance: signal(appearance),
@@ -161,6 +189,107 @@ impl Store {
             settings_page: signal(super::appearance::SettingsPage::General),
             search_open: signal(false),
             create_open: signal(None),
+        }
+    }
+
+    /// Creates a store backed by an existing `KanonWorkspace` entry in
+    /// `bridge::registry`, used by temporary `LegacyRouteView` wrappers in
+    /// hybrid mode so TSX and Rust share one SQLite connection and one revision
+    /// stream without conflicting locks or duplicated databases.
+    pub(crate) fn new_shared(
+        workspace_id: u32,
+        tab_id: u64,
+        route: Route,
+        initial_date: Option<LocalDate>,
+    ) -> Option<Self> {
+        let (initial_now, appearance, sidebar_collapsed, panel_open_flags) =
+            crate::bridge::registry::with_workspace(workspace_id, |entry| {
+                let ws = &entry.workspace;
+                let now = entry.clock.now();
+                let appearance = match ws.preference(PREF_APPEARANCE).ok().flatten().as_deref() {
+                    Some("light") => Appearance::Light,
+                    Some("dark") => Appearance::Dark,
+                    _ => Appearance::System,
+                };
+                let sidebar_collapsed = ws
+                    .preference(PREF_SIDEBAR_COLLAPSED)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|v| v == "true");
+                let flags = [
+                    match ws.preference(PANEL_PREFS[0]).ok().flatten().as_deref() {
+                        Some("true") => true,
+                        Some("false") => false,
+                        _ => true,
+                    },
+                    ws.preference(PANEL_PREFS[1]).ok().flatten().as_deref() == Some("true"),
+                    ws.preference(PANEL_PREFS[2]).ok().flatten().as_deref() == Some("true"),
+                ];
+                (now, appearance, sidebar_collapsed, flags)
+            })
+            .ok()?;
+
+        let now = signal(initial_now);
+        let today = computed(move || now.get().date);
+        let mut strip = TabStrip::new(route, initial_date.unwrap_or(initial_now.date));
+        strip.tabs[0].id = tab_id;
+        let panels = std::array::from_fn(|i| ScenePanel {
+            open: panel_open_flags[i],
+            choice: ContextChoice::Auto,
+            task: None,
+        });
+        Some(Self {
+            workspace: WorkspaceHandle::Shared(workspace_id),
+            now,
+            today,
+            appearance: signal(appearance),
+            preference_revision: signal(0),
+            bump: signal(0),
+            strip: signal(strip),
+            sidebar_collapsed: signal(sidebar_collapsed),
+            sidebar_temp_expand: signal(false),
+            panels: signal(panels),
+            panel_drawer: signal(false),
+            editors: editor::Editors::new(),
+            outline_request: signal(None),
+            settings_page: signal(super::appearance::SettingsPage::General),
+            search_open: signal(false),
+            create_open: signal(None),
+        })
+    }
+
+    /// Synchronizes local `bump` and `preference_revision` when the shared
+    /// `KanonWorkspace` revision signal advances from TSX mutations.
+    pub(crate) fn sync_from_shared_revision(&self) {
+        self.bump.update(|value| *value += 1);
+        self.preference_revision.update(|value| *value += 1);
+    }
+
+    /// Synchronizes local `now` when the shared `KanonWorkspace` clock updates.
+    pub(crate) fn sync_clock_from_shared(&self, now: LocalDateTime) {
+        self.now.set(now);
+    }
+
+    /// Updates the local panel-open flags without persisting or bumping shared revision.
+    pub(crate) fn sync_panel_open_from_host(&self, open: bool) {
+        let scene = self.panel_scene();
+        self.panels.update(|panels| panels[scene].open = open);
+    }
+
+    /// Clears any local selected task after forwarding `OpenTask` to the TSX shell.
+    pub(crate) fn clear_local_task_selection(&self) {
+        self.panels.update(|panels| {
+            for panel in panels.iter_mut() {
+                panel.task = None;
+            }
+        });
+    }
+
+    fn notify_shared_revision(&self) {
+        if let Some(id) = self.workspace.shared_id() {
+            let _ = crate::bridge::registry::with_workspace_mut(id, |entry| {
+                entry.bump_revision();
+            });
         }
     }
 
@@ -1629,6 +1758,7 @@ impl Store {
         match self.workspace.with(|ws| ws.set_preference(key, value)) {
             Ok(()) => {
                 self.preference_revision.update(|revision| *revision += 1);
+                self.notify_shared_revision();
                 true
             }
             Err(err) => {
@@ -1657,6 +1787,8 @@ impl Store {
         }
         self.appearance.set(appearance);
         nsh_core::element::set_color_scheme(appearance);
+        self.preference_revision.update(|revision| *revision += 1);
+        self.notify_shared_revision();
         true
     }
 
@@ -1748,8 +1880,21 @@ impl Store {
         }
     }
 
-    pub(super) fn top_modal_open(&self) -> bool {
+    pub(crate) fn top_modal_open(&self) -> bool {
         self.search_open.get() || self.create_open.with(Option::is_some)
+    }
+
+    pub(crate) fn selected_task_any_scene(&self) -> Option<i64> {
+        self.panels
+            .with(|panels| panels.iter().find_map(|panel| panel.task))
+    }
+
+    pub(crate) fn take_create_request(&self) -> Option<super::create::Create> {
+        let current = self.create_open.get_untracked();
+        if current.is_some() {
+            self.create_open.set(None);
+        }
+        current
     }
 
     pub(super) fn sidebar_drawer_open(&self) -> bool {
@@ -1787,6 +1932,7 @@ impl Store {
 
     fn bump(&self) {
         self.bump.update(|value| *value += 1);
+        self.notify_shared_revision();
     }
 }
 

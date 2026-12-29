@@ -44,6 +44,7 @@ pub struct AppProps {
 fn native(registry: &mut Registry) {
     registry
         .register::<LegacyApp>()
+        .register::<bridge::LegacyRouteView>()
         .module::<bridge::KanonRuntime>()
         .class::<bridge::KanonWorkspace>();
 }

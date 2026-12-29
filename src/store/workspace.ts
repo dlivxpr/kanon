@@ -74,11 +74,13 @@ export async function initWorkspaceStore(
 
   let task: Promise<WorkspaceBinding> | undefined;
   task = (async (): Promise<WorkspaceBinding> => {
-    const workspace =
-      pathKey === null
-        ? KanonWorkspace.openInMemory(options.fixedNow ?? null)
-        : KanonWorkspace.open(pathKey, options.fixedNow ?? null);
+    let workspace: KanonWorkspace | undefined;
     try {
+      const opened =
+        pathKey === null
+          ? KanonWorkspace.openInMemory(options.fixedNow ?? null)
+          : KanonWorkspace.open(pathKey, options.fixedNow ?? null);
+      workspace = await opened;
       const [revision, clockNow, editorRevision] = await Promise.all([
         workspace.revision(),
         workspace.clockNow(),
@@ -95,7 +97,7 @@ export async function initWorkspaceStore(
       initCountSignal.update((n) => n + 1);
       return bound;
     } catch (err) {
-      workspace.dispose();
+      workspace?.dispose();
       errorSignal.set(String(err));
       readySignal.set(false);
       throw err;

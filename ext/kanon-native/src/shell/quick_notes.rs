@@ -25,7 +25,7 @@ use super::store::Store;
 use super::tabs::Route;
 
 /// The Quick Notes tab: composer on the left, the stream on the right.
-pub(super) fn quick_notes_view(store: Store, focused: Option<i64>) -> impl IntoElement {
+pub(crate) fn quick_notes_view(store: Store, focused: Option<i64>) -> impl IntoElement {
     let converting = signal(None::<i64>);
     let archived = signal(false);
     let compact = move || {

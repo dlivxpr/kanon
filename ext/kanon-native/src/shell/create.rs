@@ -12,7 +12,7 @@ use crate::ui::{
 use super::{Store, tabs::Route};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Create {
+pub(crate) enum Create {
     Menu,
     Task,
     Book,

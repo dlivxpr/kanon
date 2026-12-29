@@ -24,6 +24,7 @@ fn generated_declarations_expose_runtime_workspace_and_legacy_app() {
 
     for symbol in [
         "LegacyApp",
+        "LegacyRouteView",
         "KanonRuntime",
         "defaultWorkspacePath",
         "pinLocale",

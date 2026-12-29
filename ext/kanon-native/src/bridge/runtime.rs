@@ -26,25 +26,18 @@ pub struct KanonRuntime;
 impl KanonRuntime {
     /// Resolves the default on-disk SQLite workspace path.
     ///
-    /// Honors `KANON_WORKSPACE_PATH` when set, otherwise falls back to
-    /// `~/.kanon/workspace.sqlite3` (or `%USERPROFILE%\.kanon\workspace.sqlite3`).
-    /// Returns `null` when no home directory environment variable is available.
+    /// Honors `KANON_WORKSPACE_PATH` when set, otherwise falls back to the
+    /// host runner's app data directory (`<data_dir>/workspace.sqlite3`).
+    /// Returns `null` when no data directory is supplied (for example in
+    /// isolated headless test runs), letting callers open an in-memory DB.
     pub fn default_workspace_path() -> Option<String> {
         if let Some(explicit) = std::env::var_os("KANON_WORKSPACE_PATH")
             && !explicit.is_empty()
         {
             return Some(PathBuf::from(explicit).to_string_lossy().into_owned());
         }
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .filter(|v| !v.is_empty())?;
-        Some(
-            PathBuf::from(home)
-                .join(".kanon")
-                .join("workspace.sqlite3")
-                .to_string_lossy()
-                .into_owned(),
-        )
+        nsh_core::data_dir()
+            .map(|dir| dir.join("workspace.sqlite3").to_string_lossy().into_owned())
     }
 
     /// Pins the active engine locale to `zh-CN` so platform text engines

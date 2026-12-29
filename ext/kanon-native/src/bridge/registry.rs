@@ -104,6 +104,7 @@ pub(crate) struct WorkspaceEntry {
     pub(crate) editor_revision: u64,
     pub(crate) next_editor_session: u64,
     pub(crate) drafts: Vec<EditorDraft>,
+    pub(crate) legacy_blockers: HashMap<u32, LeaveTabCheckDto>,
     reactive: Option<ReactiveHandles>,
 }
 
@@ -474,6 +475,11 @@ impl WorkspaceEntry {
     }
 
     pub(crate) fn can_leave_tab(&self, tab_id: u32) -> LeaveTabCheckDto {
+        if let Some(blocker) = self.legacy_blockers.get(&tab_id)
+            && !blocker.can_leave
+        {
+            return blocker.clone();
+        }
         let Some(draft) = self.drafts.iter().find(|d| d.tab_id == tab_id) else {
             return LeaveTabCheckDto {
                 can_leave: true,
@@ -514,6 +520,16 @@ impl WorkspaceEntry {
             .collect();
         let mut blocked = Vec::new();
         let mut first_reason = None;
+        for blocker in self.legacy_blockers.values() {
+            if !blocker.can_leave {
+                if let Some(doc_id) = blocker.document_id {
+                    blocked.push(doc_id);
+                }
+                if first_reason.is_none() {
+                    first_reason = blocker.reason.clone();
+                }
+            }
+        }
         for (tab_id, doc_id) in keys {
             match self.flush_one(tab_id, doc_id) {
                 Ok(true) => {}
@@ -566,6 +582,7 @@ pub(crate) fn register_workspace(
         editor_revision: 0,
         next_editor_session: 0,
         drafts: Vec::new(),
+        legacy_blockers: HashMap::new(),
         reactive: None,
     };
     WORKSPACES.with(|map| {
