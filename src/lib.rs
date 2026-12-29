@@ -126,6 +126,6 @@ fn error_panel(message: &str) -> View {
         .flex_1()
         .items_center()
         .justify_center()
-        .bg(move || nsh_base::theme().background)
-        .child(text(message).text_color(move || nsh_base::theme().destructive))
+        .bg(ui::theme::background)
+        .child(text(message).text_color(ui::theme::destructive))
 }

@@ -521,3 +521,251 @@ fn editor_non_prose_inputs_disable_auto_correct_while_title_keeps_default() -> R
     let _ = std::fs::remove_file(path);
     Ok(())
 }
+
+#[test]
+fn shell_non_prose_inputs_disable_auto_correct_while_prose_keeps_default() -> Result<(), String> {
+    let path = temp_db("shell-autocorrect");
+    seed(&path, NOW, |ws| {
+        ws.create_task(&NewTask {
+            title: "测试任务".to_owned(),
+            scheduled_date: Some(date("2026-11-20")),
+            ..Default::default()
+        })
+        .unwrap();
+        ws.publish_quick_note("随记内容", &["想法".to_owned()])
+            .unwrap();
+    });
+
+    let mut app = start_sized(&path, NOW, 1440.0);
+    let observed = Arc::new(Mutex::new(Vec::<(String, bool)>::new()));
+    let observed_obs = Arc::clone(&observed);
+    app.observe(move |_step, batch| {
+        let mut guard = observed_obs.lock().unwrap();
+        for item in &batch.items {
+            if let MountItem::Input { config, .. } = item {
+                guard.push((config.placeholder.clone(), config.auto_correct));
+            }
+        }
+    });
+
+    app.wait_for("今天")?;
+
+    // Open command palette to verify search input keeps auto_correct disabled.
+    app.press_key("mod+k")?;
+    app.wait_for("label:搜索工作区")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("label:搜索工作区", Duration::from_secs(2))?;
+
+    // Switch context panel to quick note capture so "记下想法或摘录…" mounts.
+    app.press("id:context-pane >> role:tablist >> role:tab[速记小记]")?;
+    app.wait_for("label:速记小记内容")?;
+
+    // Open Task Detail: title/subtask/memo are prose; dates/times/tags are non-prose.
+    app.press("label:打开任务 测试任务 >> nth=0")?;
+    app.wait_for("任务详情")?;
+
+    // Navigate to Quick Notes: body is prose; search and tag inputs are non-prose.
+    app.press("id:nav-小记")?;
+    app.wait_for("id:quick-notes-heading")?;
+
+    // Navigate to Tags and open rename tag dialog: tag name is non-prose.
+    app.press("id:nav-标签")?;
+    app.wait_for("#想法")?;
+    app.press("label:/想法/")?;
+    app.wait_for("重命名标签")?;
+    app.press("重命名标签")?;
+    app.wait_for("role:dialog[重命名标签]")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("role:dialog[重命名标签]", Duration::from_secs(2))?;
+
+    let inputs = observed.lock().unwrap().clone();
+    let find_last = |placeholder: &str| {
+        inputs
+            .iter()
+            .rev()
+            .find(|(ph, _)| ph == placeholder)
+            .map(|(_, auto_correct)| *auto_correct)
+    };
+
+    // Non-prose shell inputs must explicitly disable auto_correct.
+    for placeholder in [
+        "搜索工作区，或输入 > 查找命令",
+        "排期日 (YYYY-MM-DD)",
+        "截止日 (YYYY-MM-DD)",
+        "时分 (HH:MM)",
+        "添加标签，回车保存",
+        "# 添加标签，逗号分隔",
+        "搜索小记或标签…",
+        "新名称",
+    ] {
+        assert_eq!(
+            find_last(placeholder),
+            Some(false),
+            "non-prose shell input {placeholder:?} must disable auto_correct: {inputs:?}"
+        );
+    }
+
+    // Natural-language prose shell inputs must keep auto_correct enabled by default.
+    for placeholder in [
+        "任务标题",
+        "添加子任务，回车保存",
+        "备注",
+        "记下一闪而过的想法…",
+        "记下想法或摘录…",
+    ] {
+        assert_eq!(
+            find_last(placeholder),
+            Some(true),
+            "prose shell input {placeholder:?} must keep auto_correct on: {inputs:?}"
+        );
+    }
+
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn narrow_context_drawer_preserves_draft_and_obeys_escape_priority() -> Result<(), String> {
+    let path = temp_db("context-drawer-priority");
+    let mut app = start_sized(&path, NOW, 800.0);
+    app.wait_for("今天")?;
+
+    // Open right context panel as a narrow-window drawer (< 960pt).
+    assert!(!app.shows("id:context-pane"));
+    app.press("label:切换上下文面板")?;
+    app.wait_for("id:context-pane")?;
+    app.wait_for("label:关闭上下文面板")?;
+
+    // Draft text survives resizing across the 960pt breakpoint (docked <-> drawer).
+    app.type_text("id:context-pane >> label:速记待办，回车保存", "保留草稿")?;
+    app.set_viewport(Size::new(Points(1200.0), Points(800.0)))?;
+    app.wait_for_gone("label:关闭上下文面板", Duration::from_secs(2))?;
+    assert_eq!(
+        app.screen()
+            .input_text("id:context-pane >> label:速记待办，回车保存")?,
+        Some("保留草稿"),
+        "resizing to desktop docked mode must preserve context panel draft"
+    );
+    app.set_viewport(Size::new(Points(600.0), Points(800.0)))?;
+    app.wait_for("label:关闭上下文面板")?;
+    assert_eq!(
+        app.screen()
+            .input_text("id:context-pane >> label:速记待办，回车保存")?,
+        Some("保留草稿"),
+        "resizing back to compact drawer mode must preserve context panel draft"
+    );
+
+    // Stack left sidebar drawer and command palette above the right context drawer.
+    app.press("label:切换侧栏")?;
+    app.wait_for("label:关闭主导航")?;
+    app.press_key("mod+k")?;
+    app.wait_for("label:搜索工作区")?;
+
+    // Escape #1 closes command palette only.
+    app.press_key("escape")?;
+    app.wait_for_gone("label:搜索工作区", Duration::from_secs(2))?;
+    assert!(app.screen().matches("label:关闭主导航")?);
+    assert!(app.screen().matches("label:关闭上下文面板")?);
+
+    // Escape #2 closes left sidebar drawer (above context drawer) only.
+    app.press_key("escape")?;
+    app.wait_for_gone("label:关闭主导航", Duration::from_secs(2))?;
+    assert!(app.screen().matches("label:关闭上下文面板")?);
+
+    // Escape #3 closes right context drawer.
+    app.press_key("escape")?;
+    app.wait_for_gone("label:关闭上下文面板", Duration::from_secs(2))?;
+    app.wait_for_gone("id:context-pane", Duration::from_secs(2))?;
+
+    // Reopen and dismiss via backdrop click.
+    app.press("label:切换上下文面板")?;
+    app.wait_for("label:关闭上下文面板")?;
+    app.press("label:关闭上下文面板")?;
+    app.wait_for_gone("id:context-pane", Duration::from_secs(2))?;
+
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn shell_live_appearance_accent_and_density_updates() -> Result<(), String> {
+    use nsh_core::platform::ColorScheme;
+
+    let path = temp_db("shell-live-theme");
+    let mut app = start_sized(&path, NOW, 1440.0);
+    app.wait_for("今天")?;
+
+    // Open Settings -> Appearance while keeping sidebar and context-pane mounted.
+    app.press("id:nav-设置")?;
+    app.press("role:tab[外观]")?;
+    app.wait_for("label:语雀绿")?;
+    app.press("label:切换上下文面板")?;
+    app.wait_for("id:context-pane >> label:添加任务")?;
+
+    let light_bg = app
+        .screen()
+        .view_style("id:workbench-root")?
+        .and_then(|s| s.background_color);
+    let initial_accent = app
+        .screen()
+        .view_style("id:context-pane >> label:添加任务")?
+        .and_then(|s| s.background_color);
+    let initial_nav_h = app
+        .screen()
+        .layout("id:nav-今天")?
+        .map(|l| l.bounds.size.height.0)
+        .unwrap_or_default();
+    assert!(
+        initial_nav_h >= 31.0,
+        "comfortable density sidebar row should be >= 32pt, got {initial_nav_h}"
+    );
+
+    // 1. Live light -> dark update repaints workbench shell background without remount.
+    app.set_environment("dark mode", |env| env.color_scheme = ColorScheme::Dark)?;
+    app.wait_until(
+        "workbench background changes for dark mode",
+        Duration::from_secs(2),
+        |s| {
+            s.view_style("id:workbench-root")
+                .ok()
+                .flatten()
+                .and_then(|st| st.background_color)
+                != light_bg
+        },
+    )?;
+
+    // 2. Live accent switch repaints mounted context-pane button without remount.
+    app.press("label:语雀绿")?;
+    app.wait_until(
+        "context-pane accent button updates to green",
+        Duration::from_secs(2),
+        |s| {
+            s.view_style("id:context-pane >> label:添加任务")
+                .ok()
+                .flatten()
+                .and_then(|st| st.background_color)
+                != initial_accent
+        },
+    )?;
+
+    // 3. Live density switch shrinks mounted sidebar nav row height immediately.
+    app.press("label:信息密度")?;
+    app.wait_for("紧凑")?;
+    app.press("紧凑")?;
+    app.wait_until(
+        "sidebar row height shrinks for compact density",
+        Duration::from_secs(2),
+        |s| {
+            s.layout("id:nav-今天")
+                .ok()
+                .flatten()
+                .is_some_and(|l| l.bounds.size.height.0 <= 29.0)
+        },
+    )?;
+
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}

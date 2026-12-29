@@ -8,13 +8,12 @@
 //! `board_card` is the raised card the Upcoming 看板 columns compose
 //! (docs/kanon.html `.board-card`); both share the same meta builders.
 
-use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
 use crate::domain::{
     LocalDate, LocalTime, Priority, ProjectRef, Subtask, TaskAggregate, TaskStatus,
 };
-use crate::ui::controls::{chip, list_row, overdue_badge, task_circle};
+use crate::ui::controls::{bare_button, chip, list_row, overdue_badge, task_circle};
 use crate::ui::theme as tokens;
 
 use super::store::Store;
@@ -223,8 +222,8 @@ pub fn board_card(store: Store, aggregate: TaskAggregate) -> impl IntoElement {
         .gap_2()
         .px(px(10.0))
         .py(px(10.0))
-        .rounded(tokens::radius_row())
-        .bg(move || theme().card)
+        .rounded(tokens::radius_row)
+        .bg(tokens::card_bg)
         .border_1()
         .border_color(tokens::border_subtle)
         .child(
@@ -271,7 +270,7 @@ fn title_button(
     title: impl Fn() -> String + Copy + 'static,
     done: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
-    button()
+    bare_button()
         .on_press(move || {
             if let Some(id) = id() {
                 store.open_task(id);

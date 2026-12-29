@@ -5,14 +5,13 @@
 //! the tag cloud with its linked Tasks, Documents and Quick Notes.
 //! Workspace mutations update both surfaces without a reload.
 
-use nsh_base::button;
 use nsh_core::prelude::*;
 
 use crate::domain::{FavoriteEntry, FavoriteKind, TagUsage};
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, SegmentedKind, SegmentedOption, app_button, chip, dialog_card, empty_state,
-    input_field, section_heading, segmented_control,
+    ButtonKind, SegmentedKind, SegmentedOption, app_button, bare_button, chip, dialog_card,
+    empty_state, input_field, section_heading, segmented_control,
 };
 use crate::ui::theme as tokens;
 
@@ -114,7 +113,7 @@ fn favorite_row(store: Store, entry: FavoriteEntry) -> impl IntoElement {
                     }
                 })
                 .child(
-                    button()
+                    bare_button()
                         .on_press(move || match kind {
                             FavoriteKind::Book => store.open_book(id),
                             FavoriteKind::Document => store.open_document(id),
@@ -124,7 +123,7 @@ fn favorite_row(store: Store, entry: FavoriteEntry) -> impl IntoElement {
                     .flex_row()
                     .justify_start()
                     .min_w(px(0.0))
-                    .rounded(tokens::radius_row())
+                    .rounded(tokens::radius_row)
                     .hover(|s| s.bg(tokens::control_hover))
                     .active(|s| s.bg(tokens::control_bg))
                     .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
@@ -152,7 +151,7 @@ fn favorite_row(store: Store, entry: FavoriteEntry) -> impl IntoElement {
                 .text_color(tokens::fg_muted),
         )
         .child(
-            button()
+            bare_button()
                 .on_press(move || match kind {
                     FavoriteKind::Book => store.set_kb_favorite(id, false),
                     FavoriteKind::Document => store.set_document_favorite(id, false),
@@ -162,7 +161,7 @@ fn favorite_row(store: Store, entry: FavoriteEntry) -> impl IntoElement {
                 .size(px(26.0))
                 .items_center()
                 .justify_center()
-                .rounded(tokens::radius_row())
+                .rounded(tokens::radius_row)
                 .text_color(tokens::warning)
                 .hover(|s| s.bg(tokens::control_bg))
                 .active(|s| s.opacity(0.75))
@@ -296,6 +295,7 @@ fn rename_tag_dialog(
                         failed.set(false);
                     },
                 )
+                .auto_correct(false)
                 .label("新名称")
                 .auto_focus(true)
                 .element_ref(&field_ref)
@@ -327,7 +327,7 @@ fn rename_tag_dialog(
 /// the bare `tags` route).
 fn tag_chip(store: Store, usage: TagUsage, selected: Option<i64>) -> impl IntoElement {
     let id = usage.tag.id;
-    button()
+    bare_button()
         .selected(selected == Some(id))
         .on_press(move || {
             store.open_or_focus(if selected == Some(id) {
@@ -414,13 +414,13 @@ fn related_row(
         .border_color(tokens::border_subtle)
         .child(
             view().flex_1().min_w(px(0.0)).child(
-                button()
+                bare_button()
                     .on_press(on_open)
                     .accessibility_label(Some(format!("打开 {label}").into()))
                     .flex_row()
                     .justify_start()
                     .min_w(px(0.0))
-                    .rounded(tokens::radius_row())
+                    .rounded(tokens::radius_row)
                     .hover(|s| s.bg(tokens::control_hover))
                     .active(|s| s.bg(tokens::control_bg))
                     .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))

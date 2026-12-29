@@ -9,14 +9,13 @@
 //! `task_detail` module — and `context_panel()` as the
 //! selection-driven fallback until the shell wires its mode switch.
 
-use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use crate::domain::{Priority, outline};
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, SegmentedKind, SegmentedOption, app_button, app_menu, app_menu_item_row, panel,
-    popup_surface, section_heading, segmented_control, submit_field,
+    ButtonKind, SegmentedKind, SegmentedOption, app_button, app_menu, app_menu_item_row,
+    bare_button, panel, popup_surface, section_heading, segmented_control, submit_field,
 };
 use crate::ui::theme as tokens;
 
@@ -215,7 +214,7 @@ fn filter_menu(filter: Signal<OverviewFilter>) -> impl IntoElement {
     app_menu()
         .popup_style(|s| popup_surface(s).min_w(px(150.0)))
         .trigger(
-            nsh_base::button()
+            bare_button()
                 .accessibility_label("筛选收件箱任务")
                 .min_h(px(26.0))
                 .py_0p5()
@@ -300,14 +299,14 @@ pub(super) fn outline_panel(store: Store, tab_id: u64, document_id: i64) -> impl
                     let level = entry.with(|entry| entry.level);
                     let text_label = entry.with(|entry| entry.text.clone());
                     let jump = store;
-                    nsh_base::button()
+                    bare_button()
                         .on_press(move || jump.request_outline_jump(tab_id, ordinal))
                         .accessibility_label(text_label.clone())
                         .items_start()
                         .px_2()
                         .py_1()
-                        .rounded(tokens::radius_row())
-                        .bg(move || nsh_base::theme().background.opacity(0.0))
+                        .rounded(tokens::radius_row)
+                        .bg(tokens::transparent)
                         .hover(|s| s.bg(tokens::control_bg))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
                         .child(
@@ -401,7 +400,7 @@ fn linked_tasks_section(store: Store, document_id: i64) -> impl IntoElement {
                         .gap_2()
                         .px_2()
                         .py_1()
-                        .rounded(tokens::radius_row())
+                        .rounded(tokens::radius_row)
                         .child(when(
                             move || !trashed(),
                             move || task_circle_row_reactive(store, task_id, done, title),
@@ -457,11 +456,11 @@ fn backlinks_section(store: Store, document_id: i64) -> impl IntoElement {
                         .gap_2()
                         .px_2()
                         .py_1()
-                        .rounded(tokens::radius_row())
+                        .rounded(tokens::radius_row)
                         .child(when(
                             move || !trashed(),
                             move || {
-                                nsh_base::button()
+                                bare_button()
                                     .on_press(move || {
                                         if let Some(id) = source_id() {
                                             store.open_document(id);
@@ -476,8 +475,8 @@ fn backlinks_section(store: Store, document_id: i64) -> impl IntoElement {
                                     .items_center()
                                     .px_1()
                                     .py(px(1.0))
-                                    .rounded(tokens::radius_row())
-                                    .bg(move || nsh_base::theme().background.opacity(0.0))
+                                    .rounded(tokens::radius_row)
+                                    .bg(tokens::transparent)
                                     .hover(|s| s.bg(tokens::control_bg))
                                     .child(
                                         text(title)
@@ -533,7 +532,7 @@ fn task_circle_row_reactive(
             },
         ))
         .child(
-            nsh_base::button()
+            bare_button()
                 .on_press(move || {
                     if let Some(id) = task_id() {
                         store.open_task(id);
@@ -592,7 +591,7 @@ pub(super) fn overview(
                                             .text_color(tokens::fg_body),
                                     )
                                     .child(
-                                        nsh_base::button()
+                                        bare_button()
                                             .on_press(move || {
                                                 store.open_or_focus(Route::QuickNotes);
                                             })
@@ -600,8 +599,8 @@ pub(super) fn overview(
                                             .items_center()
                                             .px_1()
                                             .py(px(1.0))
-                                            .rounded(tokens::radius_row())
-                                            .bg(move || theme().background.opacity(0.0))
+                                            .rounded(tokens::radius_row)
+                                            .bg(tokens::transparent)
                                             .text_color(tokens::fg_muted)
                                             .hover(|s| {
                                                 s.bg(tokens::control_bg)
@@ -748,8 +747,8 @@ fn capture_box(store: Store, capture: Signal<String>) -> impl IntoElement {
         .gap_2()
         .px(px(12.0))
         .py(px(10.0))
-        .rounded(tokens::radius_card())
-        .bg(move || theme().card)
+        .rounded(tokens::radius_card)
+        .bg(tokens::card_bg)
         .border_1()
         .border_color(tokens::border_default)
         .child(submit_field(
