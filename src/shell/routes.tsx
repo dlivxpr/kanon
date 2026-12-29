@@ -1,5 +1,5 @@
 import { LegacyRouteView } from "kanon-native";
-import { computed, type JSX } from "nsh";
+import { computed, View, type JSX } from "nsh";
 
 import {
   activeTab,
@@ -20,6 +20,8 @@ import {
   type ProjectSection,
   type Route,
 } from "../store";
+import { FavoritesView, TagsView, TrashView } from "../collections";
+import { SettingsView } from "../settings";
 import { StartView } from "./start";
 import { openTaskDetail } from "./task-row";
 
@@ -181,23 +183,26 @@ export const ROUTE_RENDERERS: Record<Route["kind"], RouteRenderer> = {
   calendar: renderLegacy,
   quickNotes: renderLegacy,
   quickNote: renderLegacy,
-  favorites: renderLegacy,
-  tags: renderLegacy,
-  tag: renderLegacy,
+  favorites: () => <FavoritesView />,
+  tags: () => <TagsView />,
+  tag: () => <TagsView />,
   knowledgeBases: renderLegacy,
   book: renderLegacy,
   document: renderLegacy,
   project: renderLegacy,
   projectEditor: renderLegacy,
-  trash: renderLegacy,
-  settings: renderLegacy,
+  trash: () => <TrashView />,
+  settings: () => <SettingsView />,
 };
 
 /** Renders the active workbench route from `ROUTE_RENDERERS`, keeping `LegacyRouteHost` mounted across legacy routes. */
 export function RouteOutlet(props: RouteRenderContext): JSX.Element {
   const nonLegacyKind = computed<Route["kind"] | null>(() => {
     const renderer = ROUTE_RENDERERS[props.route.kind];
-    return renderer === renderLegacy ? null : props.route.kind;
+    if (renderer === renderLegacy) return null;
+    // Keep TagsView mounted across `tags` <-> `tag` switches so detail state updates reactively.
+    if (props.route.kind === "tag") return "tags";
+    return props.route.kind;
   });
 
   return (
@@ -205,11 +210,15 @@ export function RouteOutlet(props: RouteRenderContext): JSX.Element {
       when={nonLegacyKind()}
       else={<LegacyRouteHost tabId={props.tabId} route={props.route} />}
     >
-      {() => {
-        const currentKind = nonLegacyKind();
-        if (!currentKind) return null;
-        return ROUTE_RENDERERS[currentKind](props);
-      }}
+      {() => (
+        <View class="min-h-0 flex-1">
+          {(() => {
+            const currentKind = nonLegacyKind();
+            if (!currentKind) return null;
+            return ROUTE_RENDERERS[currentKind](props);
+          })()}
+        </View>
+      )}
     </If>
   );
 }
