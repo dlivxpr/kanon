@@ -18,6 +18,7 @@ mod live_clock;
 mod palette_search;
 mod planning_controls;
 mod reactivity;
+mod reading_outline;
 mod ui_consolidation;
 mod virtualized_lists;
 mod workbench_shortcuts;
