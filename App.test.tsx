@@ -62,7 +62,7 @@ test("appearance, light/dark chrome, and compact drawers follow open options", a
 });
 
 // Exercises the NSH runner (`nsh test`) end-to-end mount and focused-input
-// native Escape path under NSH 0.10.x on desktop macOS, complementing the
+// native Escape path under NSH 0.11.x on desktop macOS, complementing the
 // in-process Rust `Headless` coverage in `tests/ui/dialogs.rs`.
 test("quick create, tag rename, and quick note convert dismiss with Escape", async () => {
   const app = await open(".", { width: 1280, height: 800, platform: "macos" });

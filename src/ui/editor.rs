@@ -1,16 +1,13 @@
 //! Styled pieces of the document formatting bar and writing paper.
-use nsh_base::{
-    rich_editor::view::{
-        PartStyles, RichEditorClasses, RichEditorElement, RichEditorStyles, rich_editor,
-    },
-    theme,
+use nsh_base::rich_editor::view::{
+    PartStyles, RichEditorClasses, RichEditorElement, RichEditorStyles, rich_editor,
 };
 use nsh_core::prelude::*;
 use nsh_core::{Checked, LineHeight, PropertyValue, StyleKey, element::Style};
 
 use super::{
     chrome::{Icon, hint, icon},
-    controls::{app_menu, app_menu_item_row, popup_fade_opacity, popup_surface},
+    controls::{app_menu, app_menu_item_row, app_popover, bare_input, popup_surface},
     motion::press_scale,
     theme as tokens,
 };
@@ -25,7 +22,7 @@ pub(crate) fn tool_face(positive: bool) -> View {
         .gap_1()
         .items_center()
         .justify_center()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .text_color(tokens::fg_body)
         .hover(|s| s.bg(tokens::control_hover).text_color(tokens::fg_primary))
         .active(|s| s.bg(tokens::control_bg))
@@ -61,7 +58,7 @@ pub(crate) fn format_button(
         .selected(selected)
         .items_center()
         .justify_center()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .text_color(tokens::fg_body)
         .selected_style(|s| s.bg(tokens::control_bg).text_color(tokens::fg_primary))
         .hover(|s| s.bg(tokens::control_hover).text_color(tokens::fg_primary))
@@ -113,15 +110,13 @@ pub(crate) fn insert_popover(
     open: Signal<bool>,
     composing: Memo<bool>,
 ) -> nsh_base::PopoverElement {
-    nsh_base::popover()
+    app_popover()
         .open(move || open.get())
         .flex_none()
         .align(Align::Start)
         .offset(px(5.0))
         .on_open(move || field.focus())
         .popup_style(|s| popup_surface(s).w(px(296.0)).p_2())
-        .popup_starting_style(|s| s.opacity(popup_fade_opacity()))
-        .popup_ending_style(|s| s.opacity(popup_fade_opacity()))
         .trigger(
             tool_face(true)
                 .label("插入卡片")
@@ -143,6 +138,7 @@ pub(crate) fn insert_search(
             query.set(value.to_owned());
         },
     )
+    .auto_correct(false)
     .element_ref(&field)
     .label("搜索插入内容")
     .flex_none()
@@ -202,7 +198,7 @@ pub(crate) fn insert_row(
         .flex_row()
         .gap_2()
         .items_center()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .accessibility_state(move || AccessibilityState {
             selected: selected(),
             ..Default::default()
@@ -343,7 +339,7 @@ pub(crate) fn paper_title(
     value: impl Fn() -> String + 'static,
     on_change: impl Fn(&str) + 'static,
 ) -> nsh_base::Input {
-    nsh_base::input()
+    bare_input()
         .value(value)
         .on_change(on_change)
         .placeholder("请输入标题")
@@ -374,7 +370,7 @@ pub(crate) fn template_card(
         .p_3()
         .gap_2()
         .items_start()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .border_1()
         .border_color(tokens::border_default)
         .bg(tokens::panel_raised)
@@ -413,7 +409,7 @@ pub(crate) fn find_surface() -> View {
         .p_2()
         .gap_1p5()
         .flex_col()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .border_1()
         .border_color(tokens::border_default)
         .bg(tokens::panel_raised)
@@ -429,8 +425,9 @@ pub(crate) fn find_input(
     on_submit: impl Fn(&str) + 'static,
 ) -> nsh_base::Input {
     let field_ref = *field_ref;
-    nsh_base::input()
+    bare_input()
         .element_ref(&field_ref)
+        .auto_correct(false)
         .value(value)
         .on_change(on_change)
         .on_submit(move |text: &str| {
@@ -439,17 +436,17 @@ pub(crate) fn find_input(
         })
         .placeholder(placeholder)
         .label(label)
-        .placeholder_color(|| color(theme().muted_foreground))
+        .placeholder_color(|| color(tokens::muted_fg()))
         .caret_color(|| color(tokens::accent_ink()))
         .min_h(px(28.0))
         .py_0p5()
         .px_2()
         .text_size(px(12.5))
         .text_color(tokens::fg_primary)
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .bg(tokens::control_bg)
         .border_1()
-        .border_color(move || theme().background.opacity(0.0))
+        .border_color(tokens::transparent)
         .focus(|s| s.border_color(tokens::accent))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
@@ -484,7 +481,7 @@ pub(crate) fn find_toggle_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .text_color(tokens::fg_muted)
         .selected_style(|s| s.bg(tokens::accent_soft).text_color(tokens::accent_ink))
         .hover(|s| s.bg(tokens::control_hover).text_color(tokens::fg_primary))
@@ -516,7 +513,7 @@ pub(crate) fn find_action_button(
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .bg(tokens::control_bg)
         .text_color(tokens::fg_primary)
         .hover(|s| s.bg(tokens::control_hover))

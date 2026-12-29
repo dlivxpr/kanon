@@ -470,3 +470,64 @@ fn document_reading_mode_syncs_external_commits_and_keeps_in_place_checklist() -
 
     Ok(())
 }
+
+#[test]
+fn task_row_updates_linked_document_and_tag_chips_reactively() -> Result<(), String> {
+    use nsh_app_kanon::domain::task_card_marker;
+    let fx = Fixture::new();
+    let now = "2026-11-20 09:00";
+    fx.seed(now, |ws| {
+        let task = ws
+            .create_task(&NewTask {
+                title: "细粒度行更新".into(),
+                scheduled_date: Some(date("2026-11-20")),
+                ..Default::default()
+            })
+            .unwrap();
+        let tag = ws.ensure_tag("初始标签").unwrap();
+        ws.attach_tag(task.task.id, tag.id).unwrap();
+        let book = ws.create_knowledge_base("资料").unwrap();
+        let doc = ws.create_document(book.id, None, "初始文档").unwrap();
+        let marker = task_card_marker(task.task.id);
+        ws.update_document_body_and_references(doc.id, "初始文档", &marker, None)
+            .unwrap();
+    });
+
+    let mut app = fx.start(now);
+    app.wait_for("id:today-task-list >> label:关联文档 初始文档")?;
+    app.wait_for("id:today-task-list >> text:#初始标签")?;
+
+    // Open Task Detail: add a second tag, remove the first tag, verify live chip updates.
+    app.press("id:today-task-list >> label:打开任务 细粒度行更新")?;
+    app.wait_for("label:新标签")?;
+    app.type_text("label:新标签", "追加标签")?;
+    app.press_key("enter")?;
+    app.wait_for("id:today-task-list >> text:#追加标签")?;
+    app.wait_for("id:today-task-list >> text:#初始标签")?;
+
+    app.press("label:移除标签 初始标签")?;
+    app.wait_for_gone(
+        "id:today-task-list >> text:#初始标签",
+        std::time::Duration::from_secs(2),
+    )?;
+    app.wait_for("id:today-task-list >> text:#追加标签")?;
+
+    // Open the linked document in a new tab, rename it, then return to Today
+    // and verify the row's linked-Document trigger updated and navigates cleanly.
+    app.press("id:today-task-list >> label:关联文档 初始文档")?;
+    app.wait_for("编辑")?;
+    app.press("编辑")?;
+    app.clear("label:文档标题")?;
+    app.type_text("label:文档标题", "已改名文档")?;
+    app.press("完成")?;
+    app.wait_for("编辑")?;
+
+    app.press("id:nav-今天")?;
+    app.wait_for("id:today-task-list >> label:关联文档 已改名文档")?;
+    assert!(!app.shows("id:today-task-list >> label:关联文档 初始文档"));
+    app.press("id:today-task-list >> label:关联文档 已改名文档")?;
+    app.wait_for("编辑")?;
+    app.wait_for("已改名文档")?;
+
+    Ok(())
+}

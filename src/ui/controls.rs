@@ -3,7 +3,12 @@
 //! tokens in `ui/theme.rs`, ships keyboard focus rings, and animates its
 //! hover/press states with the motion tokens (honoring reduced motion).
 
-use nsh_base::{button, theme};
+use nsh_base::button;
+pub use nsh_base::{
+    AlertDialogOptions, ButtonElement, PopoverElement, TabElement, TabsElement, TimeFieldElement,
+    TimeOfDay,
+};
+pub(crate) use nsh_base::{MenuElement, PopoverEvent};
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
@@ -99,7 +104,7 @@ pub fn app_button_with_icon(
 fn fg_of(kind: ButtonKind) -> nsh_core::element::AdaptiveColor {
     match kind {
         ButtonKind::Positive => tokens::positive_foreground(),
-        ButtonKind::Primary | ButtonKind::Danger => theme().primary_foreground,
+        ButtonKind::Primary | ButtonKind::Danger => tokens::primary_fg(),
         ButtonKind::Soft | ButtonKind::Ghost => tokens::fg_primary(),
     }
 }
@@ -109,7 +114,7 @@ fn bg_of(kind: ButtonKind) -> nsh_core::element::AdaptiveColor {
         ButtonKind::Primary => tokens::accent(),
         ButtonKind::Positive => tokens::positive(),
         ButtonKind::Soft => tokens::control_bg(),
-        ButtonKind::Ghost => theme().background.opacity(0.0),
+        ButtonKind::Ghost => tokens::transparent(),
         ButtonKind::Danger => tokens::danger(),
     }
 }
@@ -137,7 +142,7 @@ fn button_base(kind: ButtonKind, on_press: impl Fn() + 'static) -> nsh_base::But
         .rounded_full()
         .bg(move || bg_of(kind))
         .border_1()
-        .border_color(move || theme().background.opacity(0.0))
+        .border_color(tokens::transparent)
         .hover(move |s| s.bg(move || hover_bg_of(kind)))
         // Press feedback per docs/ui-design.md §6.2: scale to 0.97 on
         // the fast token (reduced motion: instant, wash only).
@@ -149,17 +154,30 @@ fn button_base(kind: ButtonKind, on_press: impl Fn() + 'static) -> nsh_base::But
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
 }
 
+/// Unstyled semantic button wrapper for custom rows, cards, cells, and disclosures.
+pub(crate) fn bare_button() -> ButtonElement {
+    button()
+}
+
 /// Shared popup surface chrome for menus, context menus, selects, and popovers.
 pub(crate) fn popup_surface<S: Styled>(s: S) -> S {
     s.p_1()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .border_1()
         .border_color(tokens::border_default)
-        .bg(move || theme().popover)
+        .bg(tokens::popover_bg)
         .shadow_md()
         .transition_all()
         .duration(tokens::ms(tokens::MOTION_FAST_MS))
         .ease_out()
+}
+
+/// Shared popover wrapper with consistent popup surface and fade motion.
+pub(crate) fn app_popover() -> PopoverElement {
+    nsh_base::popover()
+        .popup_style(popup_surface)
+        .popup_starting_style(|s| s.opacity(popup_fade_opacity()))
+        .popup_ending_style(|s| s.opacity(popup_fade_opacity()))
 }
 
 /// Reactive starting/ending opacity for popup fade transitions under `reduce_motion()`.
@@ -190,7 +208,7 @@ pub(crate) fn app_menu_item_row() -> nsh_base::MenuItemElement {
     nsh_base::menu_item()
         .px_3()
         .py_2()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .hover(|s| s.bg(tokens::control_hover))
         .focus(|s| s.bg(tokens::control_hover))
         .active(|s| s.bg(tokens::control_bg))
@@ -241,13 +259,7 @@ fn dialog_shell(
     let mut modal = nsh_base::dialog()
         .role(role)
         .label(title.clone())
-        .animation(move || {
-            if reduce_motion() {
-                ModalAnimation::None
-            } else {
-                ModalAnimation::Fade
-            }
-        })
+        .animation(super::motion::modal_fade())
         .on_cancel(on_cancel)
         .flex_1()
         .p_4()
@@ -263,7 +275,7 @@ fn dialog_shell(
         .max_w(max_w)
         .gap_3()
         .p_5()
-        .rounded(tokens::radius_panel())
+        .rounded(tokens::radius_panel)
         .border_1()
         .border_color(tokens::border_default)
         .bg(tokens::panel_raised)
@@ -365,12 +377,12 @@ pub(crate) fn segmented_control<T: Copy + PartialEq + 'static>(
         SegmentedKind::Track => list
             .gap(px(2.0))
             .p(px(3.0))
-            .rounded(tokens::radius_row())
+            .rounded(tokens::radius_row)
             .bg(tokens::control_bg)
             .indicator_style(|s| {
                 s.top(px(3.0))
                     .bottom(px(3.0))
-                    .rounded(move || theme().radius)
+                    .rounded(tokens::radius_control)
                     .bg(tokens::panel_raised)
                     .shadow_sm()
             }),
@@ -403,11 +415,11 @@ pub(crate) fn segmented_control<T: Copy + PartialEq + 'static>(
                 .min_h(px(28.0))
                 .py_0p5()
                 .px_3()
-                .rounded(move || theme().radius)
+                .rounded(tokens::radius_control)
                 .hover(|s| {
                     s.bg(move || {
                         if selected() {
-                            theme().background.opacity(0.0)
+                            tokens::transparent()
                         } else {
                             tokens::control_hover().opacity(0.45)
                         }
@@ -437,7 +449,7 @@ pub(crate) fn segmented_control<T: Copy + PartialEq + 'static>(
                     if selected() {
                         tokens::accent_soft()
                     } else {
-                        theme().background.opacity(0.0)
+                        tokens::transparent()
                     }
                 })
                 .hover(|s| {
@@ -466,6 +478,215 @@ pub(crate) fn segmented_control<T: Copy + PartialEq + 'static>(
     }))
 }
 
+/// Opens the platform alert dialog builder so feature modules stay decoupled from `nsh_base`.
+pub(crate) fn app_alert_dialog() -> AlertDialogOptions {
+    nsh_base::alert_dialog()
+}
+
+/// Styled segment time field (24-hour `HH:MM` by default).
+pub(crate) fn app_time_field(
+    label: &'static str,
+    value: impl Fn() -> Option<TimeOfDay> + 'static,
+    on_change: impl Fn(&TimeOfDay) + 'static,
+) -> TimeFieldElement {
+    nsh_base::time_field()
+        .accessibility_label(label)
+        .value(value)
+        .on_change(on_change)
+        .disabled_style(|s| s.opacity(0.55))
+        .h_8()
+        .px_2()
+        .items_center()
+        .rounded(tokens::radius_row)
+        .bg(tokens::control_bg)
+        .segment_class("min-w-5 rounded-sm px-1 focus:bg-accent-soft focus:text-accent-ink")
+}
+
+/// Vertical (or wrapping-compact) navigation tab list built on `nsh_base::tabs`.
+pub(crate) fn nav_tabs(
+    group_label: &'static str,
+    compact: impl Fn() -> bool + Copy + 'static,
+) -> TabsElement {
+    nsh_base::tabs()
+        .accessibility_label(group_label)
+        .flex_col()
+        .gap_1()
+        .w(px(176.0))
+        .flex_shrink(0.0)
+        .style_when(compact, |s| s.w_full().flex_row().flex_wrap())
+}
+
+/// One navigation tab inside [`nav_tabs`] with leading icon and label.
+pub(crate) fn nav_tab(
+    glyph: impl IntoReactive<Icon>,
+    label: &'static str,
+    selected: impl Fn() -> bool + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> TabElement {
+    nsh_base::tab()
+        .min_h(px(32.0))
+        .py_1()
+        .px_2()
+        .rounded(tokens::radius_row)
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .accessibility_label(label)
+        .on_press(on_press)
+        .selected(selected)
+        .selected_style(|s| s.bg(tokens::control_bg).text_color(tokens::accent_ink))
+        .text_color(tokens::fg_body)
+        .hover(|s| s.bg(tokens::control_hover))
+        .active(|s| s.opacity(0.75).scale(press_scale(0.97)))
+        .transition_colors()
+        .transition_transform()
+        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+        .child(icon(glyph, px(15.0)))
+        .child(text(label).text_sm())
+}
+
+/// Horizontal underline-indicator section tab list built on `nsh_base::tabs`.
+pub(crate) fn section_tabs(group_label: &'static str) -> TabsElement {
+    nsh_base::tabs()
+        .orientation(Axis::Horizontal)
+        .accessibility_label(group_label)
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .px_5()
+        .py_2()
+        .border_b_1()
+        .border_color(tokens::border_subtle)
+        .indicator_style(|s| s.bottom(px(0.0)).h(px(2.0)).bg(tokens::accent))
+}
+
+/// One tab inside [`section_tabs`].
+pub(crate) fn section_tab(
+    label: impl Into<SharedString> + Clone + 'static,
+    selected: impl Fn() -> bool + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> TabElement {
+    let a11y = label.clone().into();
+    let caption = label.into();
+    nsh_base::tab()
+        .selected(selected)
+        .on_press(on_press)
+        .accessibility_label(a11y)
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+        .min_h(px(32.0))
+        .py_1()
+        .px_3()
+        .items_center()
+        .justify_center()
+        .rounded(tokens::radius_row)
+        .text_color(move || {
+            if selected() {
+                tokens::fg_primary()
+            } else {
+                tokens::fg_muted()
+            }
+        })
+        .hover(|s| s.bg(tokens::control_hover))
+        .active(|s| s.opacity(0.8).scale(press_scale(0.97)))
+        .transition_colors()
+        .transition_transform()
+        .duration(tokens::ms(tokens::MOTION_FAST_MS))
+        .child(dynamic(move || {
+            let caption = caption.clone();
+            if selected() {
+                text(caption)
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .into_element()
+            } else {
+                text(caption).text_size(px(13.0)).into_element()
+            }
+        }))
+}
+
+/// Square inline checkbox for Document Checklist Items and subtasks.
+pub(crate) fn inline_checkbox(
+    checked: impl Fn() -> bool + Copy + 'static,
+    disabled: impl Fn() -> bool + 'static,
+    label: impl Into<SharedString>,
+    on_change: impl Fn(bool) + 'static,
+) -> nsh_base::CheckboxElement {
+    nsh_base::checkbox()
+        .accessibility_label(Some(label.into()))
+        .checked(checked)
+        .disabled(disabled)
+        .on_change(move |next: &bool| on_change(*next))
+        .size(px(16.0))
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.0))
+        .border_2()
+        .border_color(move || {
+            if checked() {
+                tokens::positive()
+            } else {
+                tokens::border_default()
+            }
+        })
+        .bg(move || {
+            if checked() {
+                tokens::positive()
+            } else {
+                tokens::transparent()
+            }
+        })
+        .indicator_style(|s| s.size(px(12.0)).items_center().justify_center())
+        .indicator(when(checked, || {
+            icon(Icon::Check, px(10.0)).text_color(tokens::positive_foreground)
+        }))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+        .transition_colors()
+        .duration(tokens::ms(tokens::MOTION_FAST_MS))
+}
+
+/// Full-area overlay shell for narrow-window drawers that dismisses on Escape
+/// only while `escape_enabled` is true, so higher-priority modals and outer
+/// drawers keep Escape without it being swallowed by lower layers.
+/// Compose with [`drawer_backdrop`] and the drawer panel child.
+pub(crate) fn drawer_shell(
+    escape_enabled: impl Fn() -> bool + Copy + 'static,
+    on_escape: impl Fn() + Copy + 'static,
+) -> View {
+    view().absolute().inset_0().flex_row().child(when(
+        escape_enabled,
+        move || {
+            on_key_with(
+                "escape",
+                nsh_core::element::KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    ..Default::default()
+                },
+                move |_| on_escape(),
+            );
+            view().absolute()
+        },
+    ))
+}
+
+/// Dismissible backdrop covering the area outside a narrow-window drawer.
+pub(crate) fn drawer_backdrop(
+    label: &'static str,
+    scrim: bool,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    let backdrop = button()
+        .flex_1()
+        .accessibility_label(label)
+        .on_press(on_press);
+    if scrim {
+        backdrop.bg(tokens::drawer_scrim)
+    } else {
+        backdrop
+    }
+}
+
 /// A quiet icon button that lives on a panel (not the dark shell).
 pub fn panel_icon_button(
     glyph: impl IntoReactive<Icon>,
@@ -478,8 +699,8 @@ pub fn panel_icon_button(
         .size(px(26.0))
         .items_center()
         .justify_center()
-        .rounded(move || theme().radius)
-        .bg(move || theme().background.opacity(0.0))
+        .rounded(tokens::radius_control)
+        .bg(tokens::transparent)
         .text_color(tokens::fg_muted)
         .hover(|s| {
             s.bg(tokens::control_hover)
@@ -493,32 +714,46 @@ pub fn panel_icon_button(
         .child(icon(glyph, px(14.0)))
 }
 
-/// The app's text field: 32 px pill on a control background.
-pub fn input_field(
-    placeholder: &'static str,
+/// Unstyled semantic text input wrapper so callers stay decoupled from `nsh_base`.
+/// Exposes `.auto_correct(bool)` and all `nsh_base::Input` builders directly.
+pub(crate) fn bare_input() -> nsh_base::Input {
+    nsh_base::input()
+}
+
+/// Shared base styling for [`input_field`] and [`submit_field`].
+fn styled_input_base(
     value: impl Fn() -> String + 'static,
     on_change: impl Fn(&str) + 'static,
 ) -> nsh_base::Input {
     nsh_base::input()
         .value(value)
         .on_change(on_change)
-        .placeholder(placeholder)
-        .placeholder_color(|| color(theme().muted_foreground))
+        .placeholder_color(|| color(tokens::muted_fg()))
         .caret_color(|| color(tokens::accent_ink()))
         .min_h(tokens::control_h())
         .py_1()
         .px_3()
         .text_size(px(13.0))
-        .rounded(move || theme().radius)
+        .rounded(tokens::radius_control)
         .bg(tokens::control_bg)
         .border_1()
-        .border_color(move || theme().background.opacity(0.0))
+        .border_color(tokens::transparent)
         .focus(|s| s.border_color(tokens::accent))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .flex_1()
         .min_w(px(0.0))
+}
+
+/// The app's text field: 32 px pill on a control background.
+/// Call `.auto_correct(false)` for non-prose fields (search, tags, filters, dates/times).
+pub fn input_field(
+    placeholder: &'static str,
+    value: impl Fn() -> String + 'static,
+    on_change: impl Fn(&str) + 'static,
+) -> nsh_base::Input {
+    styled_input_base(value, on_change).placeholder(placeholder)
 }
 
 pub(crate) const DATE_CORRECTION: &str = "日期无效，请输入实际存在的日期（YYYY-MM-DD）。";
@@ -551,43 +786,25 @@ pub fn submit_field(
     value: impl Fn() -> String + 'static,
     on_change: impl Fn(&str) + 'static,
     on_submit: impl Fn(&str) + 'static,
-) -> impl IntoElement {
+) -> nsh_base::Input {
     let label: String = placeholder.into();
     let placeholder_text = label.clone();
     let field_ref = *field_ref;
-    nsh_base::input()
+    styled_input_base(value, on_change)
         .element_ref(&field_ref)
-        .value(value)
-        .on_change(on_change)
         .on_submit(move |text: &str| {
             field_ref.commit_composition();
             on_submit(text);
         })
         .placeholder(move || placeholder_text.clone())
         .label(move || label.clone())
-        .placeholder_color(|| color(theme().muted_foreground))
-        .caret_color(|| color(tokens::accent_ink()))
-        .min_h(tokens::control_h())
-        .py_1()
-        .px_3()
-        .text_size(px(13.0))
-        .rounded(move || theme().radius)
-        .bg(tokens::control_bg)
-        .border_1()
-        .border_color(move || theme().background.opacity(0.0))
-        .focus(|s| s.border_color(tokens::accent))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-        .transition_colors()
-        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .flex_1()
-        .min_w(px(0.0))
 }
 
 /// A rounded workbench panel (main canvas, right context panel).
 pub fn panel() -> View {
     view()
         .flex_1()
-        .rounded(tokens::radius_panel())
+        .rounded(tokens::radius_panel)
         .border_1()
         .border_color(tokens::border_subtle)
         .overflow_hidden()
@@ -633,9 +850,21 @@ pub fn task_circle<M>(
     label: impl nsh_core::element::IntoProp<Option<SharedString>, M>,
     on_toggle: impl Fn() + 'static,
 ) -> nsh_base::CheckboxElement {
+    let pulse = animated_value(1.0);
     nsh_base::checkbox()
         .checked(checked)
-        .on_change(move |_: &bool| on_toggle())
+        .on_change(move |next: &bool| {
+            if *next && !reduce_motion() {
+                pulse.set(0.82);
+                let _ = pulse.spring(
+                    1.0,
+                    nsh_core::element::Spring::new(tokens::MOTION_FAST_MS).damping_ratio(0.6),
+                );
+            } else {
+                pulse.set(1.0);
+            }
+            on_toggle();
+        })
         .accessibility_label(label)
         .size(px(20.0))
         .items_center()
@@ -653,13 +882,17 @@ pub fn task_circle<M>(
             if checked() {
                 tokens::positive()
             } else {
-                theme().background.opacity(0.0)
+                tokens::transparent()
             }
         })
         .indicator_style(|s| s.size(px(16.0)).items_center().justify_center())
         .indicator(when(checked, || {
-            icon(Icon::Check, px(12.0)).text_color(tokens::positive_foreground)
+            let enter = super::motion::check_enter();
+            icon(Icon::Check, px(12.0))
+                .text_color(tokens::positive_foreground)
+                .bind_motion(&enter)
         }))
+        .bind_scale(&pulse)
         .active(|s| s.opacity(0.8).scale(press_scale(0.9)))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
@@ -676,7 +909,7 @@ pub fn list_row() -> View {
         .px_3()
         .py_2()
         .min_h(tokens::row_min_h())
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .hover(|s| s.bg(tokens::control_bg))
         .transition_colors()
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))

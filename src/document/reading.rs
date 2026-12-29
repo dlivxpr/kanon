@@ -6,12 +6,9 @@
 
 use std::sync::Arc;
 
-use nsh_base::{
-    rich_editor::{
-        model::Node,
-        view::{EditorSession, NodeView, NodeViewCx, NodeViews},
-    },
-    theme,
+use nsh_base::rich_editor::{
+    model::Node,
+    view::{EditorSession, NodeView, NodeViewCx, NodeViews},
 };
 use nsh_core::{
     element::{KeyOptions, LinkedSignal, linked_signal},
@@ -24,7 +21,7 @@ use crate::shell::Store;
 use crate::shell::store::{EditOutcome, PREF_OUTLINE, PREF_WORD_COUNT};
 use crate::ui::chrome::{Icon, chrome_button, icon};
 use crate::ui::controls::{
-    ButtonKind, app_button, app_button_with, empty_state, panel_icon_button,
+    ButtonKind, app_button, app_button_with, empty_state, inline_checkbox, panel_icon_button,
 };
 use crate::ui::editor as editor_ui;
 use crate::ui::theme as tokens;
@@ -231,6 +228,8 @@ pub(super) fn reading_view(
                                         .key(format!("reading-{document_id}-{epoch_value}"))
                                         .editor(session)
                                         .editable(false)
+                                        .flex_1()
+                                        .min_h(px(0.0))
                                         .accessibility_label("文档正文")
                                         .placeholder("正文为空")
                                         .show_only_when_editable(false)
@@ -445,15 +444,26 @@ fn request_edit(store: Store, tab_id: u64, document_id: i64) {
 
 /// The floating outline rail of the reading canvas (docs/kanon.html
 /// `.outline-wrap`, docs/ui-design.md §4.4.3): while the right context
-/// panel is closed, a slim handle on the paper's right edge expands the
-/// heading outline; a click jumps to the heading through the same
-/// single-editor outline channel the context panel uses.
+/// panel is closed, a slim handle on the paper's right edge opens the
+/// heading outline in a semantic `Popover`; a click jumps to the heading
+/// through the same single-editor outline channel the context panel uses.
+fn outline_popup_transition_style<S: Styled>(s: S) -> S {
+    s.opacity(crate::ui::controls::popup_fade_opacity())
+        .translate_x(move || {
+            if reduce_motion() {
+                px(0.0)
+            } else {
+                px(8.0)
+            }
+        })
+        .scale(crate::ui::motion::press_scale(0.97))
+}
+
 fn outline_rail(
     store: Store,
     tab_id: u64,
     current: Signal<Option<EditorSession>>,
 ) -> impl IntoElement {
-    let open = signal(false);
     let headings = move || {
         // The session the reading tab last built: tracked, so the list
         // refreshes whenever the committed body rebuilds it.
@@ -484,79 +494,84 @@ fn outline_rail(
     when(
         move || !store.panel_visible() && store.preference_enabled(PREF_OUTLINE),
         move || {
+            let open = signal(false);
             view()
                 .w(px(24.0))
                 .flex_none()
-                .relative()
                 .flex_col()
                 .items_center()
                 .gap_2()
                 .pt_6()
-                .child(panel_icon_button(Icon::Outline, "文档大纲", move || {
-                    open.update(|value| *value = !*value)
-                }))
-                .child(when(
-                    move || open.get(),
-                    move || {
-                        view()
-                            .absolute()
-                            .top(px(34.0))
-                            .right(px(28.0))
-                            .w(px(220.0))
-                            .flex_col()
-                            .gap_1()
-                            .rounded(tokens::radius_card())
-                            .border_1()
-                            .border_color(tokens::border_subtle)
-                            .bg(move || theme().card)
-                            .shadow_md()
-                            .p_2()
-                            .child(each(
-                                headings,
-                                |item: &(usize, u64, String)| item.0,
-                                move |item, _index| {
-                                    let jump = store;
-                                    nsh_base::button()
-                                        .on_press(move || {
-                                            open.set(false);
-                                            jump.request_outline_jump(
-                                                tab_id,
-                                                item.with(|item| item.0),
-                                            );
-                                        })
-                                        .accessibility_label(move || {
-                                            Some(item.with(|item| item.2.clone()).into())
-                                        })
-                                        .w_full()
-                                        .items_center()
-                                        .px_2()
-                                        .py(px(3.0))
-                                        .rounded(tokens::radius_row())
-                                        .hover(|s| s.bg(tokens::control_hover))
-                                        .child(
-                                            text(move || item.with(|item| item.2.clone()))
-                                                .text_size(px(12.0))
-                                                .text_color(tokens::fg_body)
-                                                .number_of_lines(1)
-                                                .pl(move || {
-                                                    px(item.with(|item| item.1) as f32 * 8.0)
-                                                }),
-                                        )
-                                        .into_element()
-                                },
-                            ))
-                            .child(when(
-                                move || headings_empty().is_empty(),
-                                || {
-                                    text("添加标题后会显示大纲。")
-                                        .text_size(px(12.0))
-                                        .text_color(tokens::fg_muted)
-                                        .px_2()
-                                        .py_1()
-                                },
-                            ))
-                    },
-                ))
+                .child(
+                    crate::ui::controls::app_popover()
+                        .open(move || open.get())
+                        .on_open_change(move |event: &crate::ui::controls::PopoverEvent| {
+                            if let crate::ui::controls::PopoverEvent::OpenChange(next, _) = event {
+                                open.set(*next);
+                            }
+                        })
+                        .placement(Placement::Left)
+                        .align(Align::Start)
+                        .offset(px(4.0))
+                        .margin(px(8.0))
+                        .popup_style(|s| {
+                            crate::ui::controls::popup_surface(s)
+                                .w(px(220.0))
+                                .p_2()
+                                .flex_col()
+                                .gap_1()
+                        })
+                        .popup_starting_style(outline_popup_transition_style)
+                        .popup_ending_style(outline_popup_transition_style)
+                        .trigger(panel_icon_button(Icon::Outline, "文档大纲", || {}))
+                        .child(each(
+                            headings,
+                            |item: &(usize, u64, String)| item.0,
+                            move |item, _index| {
+                                let jump = store;
+                                crate::ui::controls::bare_button()
+                                    .on_press(move || {
+                                        let ordinal = item.with_untracked(|item| item.0);
+                                        open.set(false);
+                                        jump.request_outline_jump(tab_id, ordinal);
+                                    })
+                                    .accessibility_label(move || {
+                                        Some(item.with(|item| item.2.clone()).into())
+                                    })
+                                    .w_full()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_start()
+                                    .px_2()
+                                    .py(px(3.0))
+                                    .rounded(tokens::radius_row)
+                                    .hover(|s| s.bg(tokens::control_hover))
+                                    .focus_visible(|s| {
+                                        s.outline(px(2.0)).outline_color(tokens::accent_ink)
+                                    })
+                                    .child(
+                                        text(move || item.with(|item| item.2.clone()))
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .text_size(px(12.0))
+                                            .text_color(tokens::fg_body)
+                                            .number_of_lines(1)
+                                            .ml(move || px(item.with(|item| item.1) as f32 * 8.0)),
+                                    )
+                                    .into_element()
+                            },
+                        ))
+                        .child(when(
+                            move || headings_empty().is_empty(),
+                            || {
+                                text("添加标题后会显示大纲。")
+                                    .text_size(px(12.0))
+                                    .text_color(tokens::fg_muted)
+                                    .px_2()
+                                    .py_1()
+                            },
+                        )),
+                )
         },
     )
 }
@@ -595,62 +610,33 @@ impl NodeView for ReadingTaskItem {
             .items_start()
             .gap_2()
             .child(
-                nsh_base::checkbox()
-                    .accessibility_label(Some("清单项".into()))
-                    .checked(checked)
-                    .disabled(locked)
-                    .on_change(move |next: &bool| {
-                        if store.editing_locked(document_id) {
-                            return;
-                        }
-                        let Some(pos) = pos() else { return };
-                        let mut change = session.state().tr();
-                        if change
-                            .set_node_attribute(pos, "checked", Value::Bool(*next))
-                            .is_err()
-                        {
-                            return;
-                        }
-                        if session.dispatch(change).is_err() {
-                            return;
-                        }
-                        // Persist the checklist toggle in place. Record the
-                        // session's body before bumping the store so the
-                        // sync effect sees no drift and keeps the session
-                        // mounted. Selection/focus transactions (including
-                        // the starter kit's trailing-node normalization)
-                        // do not write the Document or rebuild the editor.
-                        let body = doc_markdown(&session);
-                        built_body.replace(body.clone());
-                        shown_body.set(body.clone());
-                        store.toggle_reading_checklist(document_id, &body);
-                    })
-                    .size(px(16.0))
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.0))
-                    .border_2()
-                    .mt_1()
-                    .border_color(move || {
-                        if checked() {
-                            tokens::positive()
-                        } else {
-                            tokens::border_default()
-                        }
-                    })
-                    .bg(move || {
-                        if checked() {
-                            tokens::positive()
-                        } else {
-                            theme().background.opacity(0.0)
-                        }
-                    })
-                    .indicator_style(|s| s.size(px(12.0)).items_center().justify_center())
-                    .indicator(when(checked, || {
-                        icon(Icon::Check, px(10.0)).text_color(tokens::positive_foreground)
-                    }))
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink)),
+                inline_checkbox(checked, locked, "清单项", move |next| {
+                    if store.editing_locked(document_id) {
+                        return;
+                    }
+                    let Some(pos) = pos() else { return };
+                    let mut change = session.state().tr();
+                    if change
+                        .set_node_attribute(pos, "checked", Value::Bool(next))
+                        .is_err()
+                    {
+                        return;
+                    }
+                    if session.dispatch(change).is_err() {
+                        return;
+                    }
+                    // Persist the checklist toggle in place. Record the
+                    // session's body before bumping the store so the
+                    // sync effect sees no drift and keeps the session
+                    // mounted. Selection/focus transactions (including
+                    // the starter kit's trailing-node normalization)
+                    // do not write the Document or rebuild the editor.
+                    let body = doc_markdown(&session);
+                    built_body.replace(body.clone());
+                    shown_body.set(body.clone());
+                    store.toggle_reading_checklist(document_id, &body);
+                })
+                .mt_1(),
             )
             .child(cx.take_content().expect("a task item's content"))
             .into_element()

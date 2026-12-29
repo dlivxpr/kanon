@@ -3,7 +3,6 @@
 use std::path::Path;
 use std::process::Command;
 
-use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 
 use crate::domain::{Workspace, WorkspaceError};
@@ -21,15 +20,14 @@ pub(super) fn restore(busy: Signal<bool>, notice: Signal<Option<DataNotice>>) {
 }
 
 async fn restore_copy() -> Option<DataNotice> {
-    let source = match pick_paths(
-        OpenDialog::files()
-            .title("选择 Kanon 工作区备份")
-            .button_label("选择备份")
-            .filter(backup_filter()),
-    )
-    .await
+    let source = match file_dialog()
+        .title("选择 Kanon 工作区备份")
+        .button_label("选择备份")
+        .filter(backup_filter())
+        .open_file()
+        .await
     {
-        Ok(choice) => choice?.into_iter().next()?,
+        Ok(choice) => choice?,
         Err(error) => {
             log::warn!("backup selection failed: {error}");
             return Some(DataNotice::error("无法打开文件对话框。请重试。"));
@@ -39,14 +37,13 @@ async fn restore_copy() -> Option<DataNotice> {
         .file_stem()
         .and_then(|name| name.to_str())
         .unwrap_or("kanon");
-    let destination = match pick_save_path(
-        SaveDialog::new()
-            .title("恢复到新的工作区文件")
-            .button_label("恢复副本")
-            .file_name(format!("{name}-恢复.sqlite3"))
-            .filter(backup_filter()),
-    )
-    .await
+    let destination = match file_dialog()
+        .title("恢复到新的工作区文件")
+        .button_label("恢复副本")
+        .file_name(format!("{name}-恢复.sqlite3"))
+        .filter(backup_filter())
+        .save_file()
+        .await
     {
         Ok(choice) => choice?,
         Err(error) => {

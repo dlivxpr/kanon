@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use crate::document::templates::{TEMPLATES, Template};
 use crate::ui::{
     chrome::{Icon, icon},
-    controls::{ButtonKind, app_button, app_dialog, input_field},
+    controls::{ButtonKind, app_button, app_dialog, bare_button, input_field},
     theme as tokens,
 };
 
@@ -89,7 +89,7 @@ fn choice(
     choose: impl Fn() + 'static,
 ) -> impl IntoElement {
     let label = label.into();
-    nsh_base::button()
+    bare_button()
         .on_press(choose)
         .accessibility_label(label.clone())
         .flex_row()
@@ -99,7 +99,7 @@ fn choice(
         .min_h(px(36.0))
         .py_1p5()
         .px_2()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .text_color(tokens::fg_primary)
         .hover(|s| s.bg(tokens::control_hover))
         .active(|s| s.bg(tokens::control_bg))

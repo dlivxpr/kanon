@@ -46,7 +46,7 @@ pub(crate) fn setting_select(
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .rounded(tokens::radius_row())
+                .rounded(tokens::radius_row)
                 .border_1()
                 .border_color(tokens::border_default)
                 .bg(tokens::panel_raised)

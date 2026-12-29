@@ -223,7 +223,7 @@ fn filter_bar(
     view()
         .flex_col()
         .gap_2()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .bg(tokens::panel_subtle)
         .p_3()
         .child(chip_row_owned(

@@ -9,9 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use nsh_base::theme;
 use nsh_core::PointerEvents;
-use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
 
 use crate::domain::{
@@ -25,10 +23,10 @@ use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
     ButtonKind, DATE_CORRECTION, SegmentedKind, SegmentedOption, app_button, app_button_with_icon,
     app_menu, app_menu_danger_item, app_menu_item, app_menu_item_row, app_menu_separator,
-    drag_preview_capsule, empty_state, field_error, input_field, panel_icon_button, popup_surface,
-    section_heading, segmented_control, submit_field,
+    bare_button, drag_preview_capsule, drawer_backdrop, drawer_shell, empty_state, field_error,
+    input_field, panel_icon_button, popup_surface, section_heading, section_tab, section_tabs,
+    segmented_control, submit_field,
 };
-use crate::ui::motion::press_scale;
 use crate::ui::theme as tokens;
 
 /// The inner catalog sidebar's narrow breakpoint (docs/ui-design.md §3.4),
@@ -305,64 +303,23 @@ fn sub_view_switch(
     store: Store,
     section: impl Fn() -> ProjectSection + Copy + 'static,
 ) -> impl IntoElement {
-    nsh_base::tabs()
-        .orientation(Axis::Horizontal)
-        .accessibility_label("项目视图")
-        .flex_row()
-        .items_center()
-        .gap_1()
-        .px_5()
-        .py_2()
-        .border_b_1()
-        .border_color(tokens::border_subtle)
-        .indicator_style(|s| s.bottom(px(0.0)).h(px(2.0)).bg(tokens::accent))
-        .children(
-            [
-                ProjectSection::Overview,
-                ProjectSection::Tasks,
-                ProjectSection::Board,
-                ProjectSection::Documents,
-            ]
-            .into_iter()
-            .map(|candidate| {
-                let active = move || section() == candidate;
-                nsh_base::tab()
-                    .selected(active)
-                    .on_press(move || store.set_project_section(candidate))
-                    .accessibility_label(candidate.label())
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-                    .min_h(px(32.0))
-                    .py_1()
-                    .px_3()
-                    .items_center()
-                    .justify_center()
-                    .rounded(tokens::radius_row())
-                    .text_color(move || {
-                        if active() {
-                            tokens::fg_primary()
-                        } else {
-                            tokens::fg_muted()
-                        }
-                    })
-                    .hover(|s| s.bg(tokens::control_hover))
-                    .active(|s| s.opacity(0.8).scale(press_scale(0.97)))
-                    .transition_colors()
-                    .transition_transform()
-                    .duration(tokens::ms(tokens::MOTION_FAST_MS))
-                    .child(dynamic(move || {
-                        if active() {
-                            text(candidate.label())
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .into_element()
-                        } else {
-                            text(candidate.label()).text_size(px(13.0)).into_element()
-                        }
-                    }))
-                    .into_element()
+    section_tabs("项目视图").children(
+        [
+            ProjectSection::Overview,
+            ProjectSection::Tasks,
+            ProjectSection::Board,
+            ProjectSection::Documents,
+        ]
+        .into_iter()
+        .map(|candidate| {
+            let active = move || section() == candidate;
+            section_tab(candidate.label(), active, move || {
+                store.set_project_section(candidate)
             })
-            .collect::<Vec<_>>(),
-        )
+            .into_element()
+        })
+        .collect::<Vec<_>>(),
+    )
 }
 
 // ---------------------------------------------------------------------
@@ -570,13 +527,13 @@ fn milestone_row_reactive(
                 .items_center()
                 .gap_2()
                 .child(
-                    nsh_base::button()
+                    bare_button()
                         .on_press(toggle_open)
                         .accessibility_label("切换里程碑任务清单")
                         .size(px(22.0))
                         .items_center()
                         .justify_center()
-                        .rounded(tokens::radius_row())
+                        .rounded(tokens::radius_row)
                         .text_color(tokens::fg_muted)
                         .hover(|s| s.bg(tokens::control_hover))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
@@ -586,7 +543,7 @@ fn milestone_row_reactive(
                         )),
                 )
                 .child(
-                    nsh_base::button()
+                    bare_button()
                         .on_press(toggle_open)
                         .accessibility_label("里程碑任务")
                         .items_center()
@@ -675,7 +632,7 @@ fn milestone_row_reactive(
                     }),
                 )
                 .child(
-                    nsh_base::button()
+                    bare_button()
                         .on_press(move || {
                             if let Some(id) = milestone_id() {
                                 expanded.update(|set| {
@@ -819,6 +776,7 @@ fn milestone_edit_form(
                             }
                         },
                     )
+                    .auto_correct(false)
                     .label("目标日期")
                     .auto_focus(true)
                     .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
@@ -899,6 +857,7 @@ fn milestone_add_form(store: Store, project_id: i64) -> impl IntoElement {
                             error.set(None);
                         },
                     )
+                    .auto_correct(false)
                     .label("新里程碑目标日期")
                     .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
                     .on_submit(move |_: &str| submit()),
@@ -1311,7 +1270,7 @@ fn lane_column(
                 .min_h(px(240.0))
                 .flex_col()
                 .p_2()
-                .rounded(tokens::radius_card())
+                .rounded(tokens::radius_card)
                 .bg(move || {
                     let over = drag.over.get();
                     if over == Some(status) {
@@ -1431,10 +1390,10 @@ fn board_card(
         .flex_col()
         .gap_1()
         .p_2()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .border_1()
         .border_color(tokens::border_subtle)
-        .bg(move || theme().card)
+        .bg(tokens::card_bg)
         .drag_value(move || {
             task_id().map_or_else(DragValue::default, |id| {
                 DragValue::new(BoardCardDrag {
@@ -1460,7 +1419,7 @@ fn board_card(
                 .items_start()
                 .gap_1()
                 .child(
-                    nsh_base::button()
+                    bare_button()
                         .on_press(move || {
                             if let Some(id) = task_id() {
                                 store.open_task(id);
@@ -1666,10 +1625,10 @@ fn trashed_link_notice(store: Store, project_id: i64) -> impl IntoElement {
             .max_w(px(460.0))
             .px_5()
             .py_4()
-            .rounded(tokens::radius_card())
+            .rounded(tokens::radius_card)
             .border_1()
             .border_color(tokens::warning)
-            .bg(move || theme().card)
+            .bg(tokens::card_bg)
             .child(icon(Icon::Warning, px(28.0)).text_color(tokens::warning))
             .child(
                 text(move || {
@@ -1818,25 +1777,11 @@ fn linked_documents(store: Store, tab_id: u64, project_id: i64) -> impl IntoElem
                 .child(when(
                     move || narrow() && drawer.get(),
                     move || {
-                        on_key_with(
-                            "escape",
-                            nsh_core::element::KeyOptions {
-                                when: nsh_core::keymap::When::Always,
-                                ..Default::default()
-                            },
-                            move |_| drawer.set(false),
-                        );
-                        view()
-                            .absolute()
-                            .inset_0()
-                            .flex_row()
-                            .child(
-                                nsh_base::button()
-                                    .on_press(on_close)
-                                    .flex_1()
-                                    .bg(move || theme().background.opacity(0.35))
-                                    .accessibility_label("关闭目录"),
-                            )
+                        drawer_shell(
+                            move || !store.outer_overlay_open(),
+                            move || drawer.set(false),
+                        )
+                            .child(drawer_backdrop("关闭目录", true, on_close))
                             .child(each(
                                 move || vec![linked_catalog_key(store, tab_id, project_id)],
                                 |key: &(i64, Option<i64>, Option<i64>)| *key,
@@ -2089,14 +2034,14 @@ fn picker(
         .child(view().flex_row().gap_2().children(choices.into_iter().map(
             |(value, name, content)| {
                 let is_selected = move || selected.with(|current| current == value);
-                nsh_base::button()
+                bare_button()
                     .on_press(move || selected.set(value.to_owned()))
                     .accessibility_label(name)
                     .selected(is_selected)
                     .size(px(26.0))
                     .items_center()
                     .justify_center()
-                    .rounded(tokens::radius_row())
+                    .rounded(tokens::radius_row)
                     .border_1()
                     .border_color(move || {
                         if is_selected() {
@@ -2109,7 +2054,7 @@ fn picker(
                         if is_selected() {
                             tokens::accent_soft()
                         } else {
-                            theme().background.opacity(0.0)
+                            tokens::transparent()
                         }
                     })
                     .hover(|s| s.bg(tokens::control_hover))
@@ -2144,7 +2089,7 @@ fn binding_section(
                 .map(|(candidate, label)| {
                     let candidate = *candidate;
                     let active = move || mode.get() == candidate;
-                    nsh_base::button()
+                    bare_button()
                         .on_press(move || mode.set(candidate))
                         .accessibility_label(Some((*label).into()))
                         .min_h(px(28.0))
@@ -2165,7 +2110,7 @@ fn binding_section(
                             if active() {
                                 tokens::accent_soft()
                             } else {
-                                theme().background.opacity(0.0)
+                                tokens::transparent()
                             }
                         })
                         .text_color(move || {
@@ -2216,7 +2161,7 @@ fn book_picker(
         app_menu()
             .popup_style(|s| popup_surface(s).w(px(240.0)))
             .trigger(
-                nsh_base::button()
+                bare_button()
                     .accessibility_label("选择知识库")
                     .test_id("project-book-picker")
                     .min_h(px(30.0))
@@ -2224,10 +2169,10 @@ fn book_picker(
                     .items_center()
                     .gap_2()
                     .px_3()
-                    .rounded(tokens::radius_row())
+                    .rounded(tokens::radius_row)
                     .border_1()
                     .border_color(tokens::border_subtle)
-                    .bg(move || theme().background.opacity(0.0))
+                    .bg(tokens::transparent)
                     .text_color(tokens::fg_primary)
                     .hover(|s| s.bg(tokens::control_hover))
                     .child(text(label).text_size(px(13.0)).flex_1())
@@ -2287,7 +2232,7 @@ fn node_picker(
         app_menu()
             .popup_style(|s| popup_surface(s).w(px(240.0)))
             .trigger(
-                nsh_base::button()
+                bare_button()
                     .accessibility_label("选择目录分组")
                     .test_id("project-node-picker")
                     .min_h(px(30.0))
@@ -2295,10 +2240,10 @@ fn node_picker(
                     .items_center()
                     .gap_2()
                     .px_3()
-                    .rounded(tokens::radius_row())
+                    .rounded(tokens::radius_row)
                     .border_1()
                     .border_color(tokens::border_subtle)
-                    .bg(move || theme().background.opacity(0.0))
+                    .bg(tokens::transparent)
                     .text_color(tokens::fg_primary)
                     .hover(|s| s.bg(tokens::control_hover))
                     .child(text(label).text_size(px(13.0)).flex_1())

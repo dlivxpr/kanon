@@ -244,7 +244,7 @@ fn board_column(store: Store, date: LocalDate, items: Vec<TaskAggregate>) -> imp
         .min_h(px(245.0))
         .flex_col()
         .gap_1()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .bg(tokens::panel_subtle)
         .px(px(10.0))
         .py(px(10.0))

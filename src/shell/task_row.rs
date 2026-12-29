@@ -8,13 +8,12 @@
 //! `board_card` is the raised card the Upcoming 看板 columns compose
 //! (docs/kanon.html `.board-card`); both share the same meta builders.
 
-use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
 use crate::domain::{
     LocalDate, LocalTime, Priority, ProjectRef, Subtask, TaskAggregate, TaskStatus,
 };
-use crate::ui::controls::{chip, list_row, overdue_badge, task_circle};
+use crate::ui::controls::{bare_button, chip, list_row, overdue_badge, task_circle};
 use crate::ui::theme as tokens;
 
 use super::store::Store;
@@ -131,20 +130,37 @@ pub fn task_row_reactive(
                             move || project().is_some(),
                             move || project_meta(project),
                         ))
-                        .child(dynamic(move || {
-                            document.get().map(|(doc_id, title)| {
-                                let label = format!("关联文档 {title}");
-                                crate::ui::controls::app_button(
+                        .child(when(
+                            move || document.with(Option::is_some),
+                            move || {
+                                let doc_title = move || {
+                                    document.with(|doc| {
+                                        doc.as_ref()
+                                            .map(|(_, title)| SharedString::from(title.clone()))
+                                            .unwrap_or_default()
+                                    })
+                                };
+                                crate::ui::controls::app_button_with(
                                     crate::ui::controls::ButtonKind::Ghost,
-                                    title,
-                                    move || store.open_document(doc_id),
+                                    doc_title,
+                                    move || {
+                                        if let Some((doc_id, _)) = document.get_untracked() {
+                                            store.open_document(doc_id);
+                                        }
+                                    },
                                 )
-                                .accessibility_label(label)
+                                .accessibility_label(move || {
+                                    document.with(|doc| {
+                                        doc.as_ref().map(|(_, title)| {
+                                            SharedString::from(format!("关联文档 {title}"))
+                                        })
+                                    })
+                                })
                                 .min_h(px(22.0))
                                 .py_0p5()
                                 .px_2()
-                            })
-                        }))
+                            },
+                        ))
                         .child(when(
                             move || !subtasks().is_empty(),
                             move || subtask_progress(subtasks),
@@ -154,14 +170,25 @@ pub fn task_row_reactive(
                                 .text_size(px(11.0))
                                 .text_color(tokens::warning)
                         }))
-                        .child(dynamic(move || {
-                            view().flex_row().items_center().gap_1().children(
-                                tags()
-                                    .into_iter()
-                                    .map(|tag| chip(format!("#{}", tag.name)).into_element())
-                                    .collect::<Vec<_>>(),
-                            )
-                        })),
+                        .child(when(
+                            move || {
+                                live.with(|task| task.as_ref().is_some_and(|a| !a.tags.is_empty()))
+                            },
+                            move || {
+                                view().flex_row().items_center().gap_1().child(each(
+                                    tags,
+                                    |tag| tag.id,
+                                    |tag, _index| {
+                                        chip(move || {
+                                            SharedString::from(format!(
+                                                "#{}",
+                                                tag.with(|t| t.name.clone())
+                                            ))
+                                        })
+                                    },
+                                ))
+                            },
+                        )),
                 ),
         )
         .child(when(
@@ -223,8 +250,8 @@ pub fn board_card(store: Store, aggregate: TaskAggregate) -> impl IntoElement {
         .gap_2()
         .px(px(10.0))
         .py(px(10.0))
-        .rounded(tokens::radius_row())
-        .bg(move || theme().card)
+        .rounded(tokens::radius_row)
+        .bg(tokens::card_bg)
         .border_1()
         .border_color(tokens::border_subtle)
         .child(
@@ -271,7 +298,7 @@ fn title_button(
     title: impl Fn() -> String + Copy + 'static,
     done: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
-    button()
+    bare_button()
         .on_press(move || {
             if let Some(id) = id() {
                 store.open_task(id);

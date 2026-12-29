@@ -1,9 +1,8 @@
 //! Local navigation and commands in the workbench's single search surface.
 
-use nsh_base::CommandItem;
 use nsh_core::prelude::*;
 
-use crate::ui::chrome::search_dialog;
+use crate::ui::chrome::{CommandItem, search_dialog};
 
 use super::{Store, create::Create, tabs::Route};
 

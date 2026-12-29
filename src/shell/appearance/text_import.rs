@@ -5,7 +5,6 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use nsh_core::file_dialog::{FileFilter, OpenDialog};
 use nsh_core::prelude::*;
 
 use crate::domain::KnowledgeBase;
@@ -66,17 +65,15 @@ fn pick_document(
     busy.set(true);
     notice.set(None);
     spawn(async move {
-        let result = pick_paths(
-            OpenDialog::files()
-                .title("导入文本文档")
-                .button_label("选择文件")
-                .filter(FileFilter::new("Markdown 或文本", EXTENSIONS)),
-        )
-        .await;
+        let result = file_dialog()
+            .title("导入文本文档")
+            .button_label("选择文件")
+            .filter(FileFilter::new("Markdown 或文本", EXTENSIONS))
+            .open_file()
+            .await;
         busy.set(false);
         let path = match result {
-            Ok(Some(paths)) => paths.into_iter().next(),
-            Ok(None) => None,
+            Ok(path) => path,
             Err(error) => {
                 log::warn!("document import picker failed: {error}");
                 notice.set(Some(DataNotice::error("无法打开文件对话框。请重试。")));

@@ -757,3 +757,247 @@ fn context_links_and_backlinks_virtualize_and_persist_toggle() -> Result<(), Str
     let _ = std::fs::remove_file(path);
     Ok(())
 }
+
+#[test]
+fn favorites_list_virtualizes_filters_and_unfavorites_without_stale_cells() -> Result<(), String> {
+    let path = temp_db("favorites");
+    let now = "2026-11-20 09:00";
+    let (target_doc_id, kept_book_id, project_id) = seed(&path, now, |ws| {
+        let mut kept_book = 0;
+        for i in 1..=30 {
+            let book = ws
+                .create_knowledge_base(&format!("收藏书目 {i:03}"))
+                .expect("seed book");
+            ws.set_knowledge_base_favorite(book.id, true)
+                .expect("fav book");
+            if i == 1 {
+                kept_book = book.id;
+            }
+        }
+        let doc_book = ws.create_knowledge_base("文档所属库").expect("doc book");
+        let mut target_doc = 0;
+        for i in 1..=50 {
+            let doc = ws
+                .create_document(doc_book.id, None, &format!("收藏文档 {i:03}"))
+                .expect("seed doc");
+            ws.set_document_favorite(doc.id, true).expect("fav doc");
+            if i == 45 {
+                target_doc = doc.id;
+            }
+        }
+        let project = ws
+            .create_project("收藏项目样本", "#547093", "", None, None)
+            .expect("seed project");
+        (target_doc, kept_book, project.id)
+    });
+
+    let mut app = start(&path, now);
+    // Favorite the project through the public UI control.
+    app.wait_for("id:sidebar-project")?;
+    app.press("id:sidebar-project")?;
+    app.press("label:收藏项目")?;
+    assert!(app.screen().selected("label:收藏项目")?);
+
+    app.wait_for("id:nav-收藏")?;
+    app.press("id:nav-收藏")?;
+    app.wait_for("id:favorites-list >> label:收藏 收藏书目 001")?;
+
+    let mounted_initial = app
+        .screen()
+        .count("id:favorites-list >> label:/^取消收藏 /")?;
+    assert!(
+        mounted_initial < 81,
+        "virtualized favorites list must mount only near-viewport cells, got {mounted_initial}"
+    );
+    assert!(
+        !app.screen()
+            .matches("id:favorites-list >> label:收藏 收藏文档 045（文档所属库）")?,
+        "off-screen favorite document 045 must not be mounted before scrolling"
+    );
+
+    // Scroll far down the list so cells recycle to favorited documents.
+    fast_scroll(&mut app, "id:favorites-list", 3200.0)?;
+    app.wait_for("id:favorites-list >> label:收藏 收藏文档 045（文档所属库）")?;
+    let mounted_after = app
+        .screen()
+        .count("id:favorites-list >> label:/^取消收藏 /")?;
+    assert!(
+        mounted_after < 81,
+        "recycled favorites cell pool must remain bounded, got {mounted_after}"
+    );
+    assert!(
+        !app.screen()
+            .matches("id:favorites-list >> label:收藏 收藏书目 010")?,
+        "scrolled-past favorite book 010 must recycle away"
+    );
+
+    // Unstar the scrolled-in document; it disappears immediately.
+    app.press("id:favorites-list >> label:取消收藏 收藏文档 045")?;
+    app.wait_for_gone(
+        "id:favorites-list >> label:收藏 收藏文档 045（文档所属库）",
+        Duration::from_secs(2),
+    )?;
+
+    // Live type filtering narrows the list to projects, documents, then back to all.
+    app.press("label:筛选收藏：项目")?;
+    app.wait_for("id:favorites-list >> label:收藏 收藏项目样本")?;
+    assert!(
+        !app.screen()
+            .matches("id:favorites-list >> label:/^收藏 收藏文档 /")?,
+        "document favorites must be filtered out under 项目"
+    );
+    app.press("label:筛选收藏：文档")?;
+    app.wait_for("id:favorites-list >> label:收藏 收藏文档 001（文档所属库）")?;
+    assert!(
+        !app.screen()
+            .matches("id:favorites-list >> label:收藏 收藏项目样本")?,
+        "project favorites must be filtered out under 文档"
+    );
+    app.press("label:筛选收藏：知识库")?;
+    app.wait_for("id:favorites-list >> label:收藏 收藏书目 001")?;
+    assert!(
+        !app.screen()
+            .matches("id:favorites-list >> label:/^收藏 收藏文档 /")?,
+        "document favorites must be filtered out under 知识库"
+    );
+    app.press("label:筛选收藏：全部")?;
+    app.wait_for("id:favorites-list >> label:收藏 收藏书目 001")?;
+    drop(app);
+
+    // Verify persistence across workspace reopen.
+    seed(&path, now, |ws| {
+        let favs = ws.favorites().expect("favorites");
+        assert!(
+            !favs.iter().any(|entry| entry.id == target_doc_id
+                && entry.kind == nsh_app_kanon::domain::FavoriteKind::Document),
+            "unstarred document must stay removed after reopen"
+        );
+        assert!(
+            favs.iter().any(|entry| entry.id == kept_book_id
+                && entry.kind == nsh_app_kanon::domain::FavoriteKind::Book),
+            "untouched favorite book must remain persisted"
+        );
+        assert!(
+            favs.iter().any(|entry| entry.id == project_id
+                && entry.kind == nsh_app_kanon::domain::FavoriteKind::Project),
+            "favorited project must remain persisted"
+        );
+    });
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn tags_related_list_virtualizes_filters_and_updates_on_mutation() -> Result<(), String> {
+    let path = temp_db("tags");
+    let now = "2026-11-20 09:00";
+    let (target_task_id, tag_id) = seed(&path, now, |ws| {
+        let batch_tag = ws.ensure_tag("批量").expect("seed tag");
+        let other_tag = ws.ensure_tag("其他").expect("seed other tag");
+        let mut target_task = 0;
+        for i in 1..=40 {
+            let task = ws
+                .create_task(&NewTask {
+                    title: format!("批量任务 {i:03}"),
+                    ..Default::default()
+                })
+                .expect("seed task");
+            ws.attach_tag(task.task.id, batch_tag.id)
+                .expect("attach tag");
+            if i == 1 {
+                target_task = task.task.id;
+            }
+        }
+        let other_task = ws
+            .create_task(&NewTask {
+                title: "其他专属任务".to_owned(),
+                ..Default::default()
+            })
+            .expect("seed other task");
+        ws.attach_tag(other_task.task.id, other_tag.id)
+            .expect("attach other tag");
+
+        let book = ws.create_knowledge_base("标签书目").expect("book");
+        for i in 1..=15 {
+            let source = ws
+                .publish_quick_note(&format!("批量文档 {i:03}"), &["批量".to_owned()])
+                .expect("seed doc source");
+            ws.convert_quick_note_to_document(source.id, book.id)
+                .expect("convert doc");
+        }
+        for i in 1..=25 {
+            ws.publish_quick_note(&format!("批量小记 {i:03}"), &["批量".to_owned()])
+                .expect("seed note");
+        }
+        (target_task, batch_tag.id)
+    });
+
+    let mut app = start(&path, now);
+    app.wait_for("id:nav-标签")?;
+    app.press("id:nav-标签")?;
+    app.wait_for("label:查看标签 批量")?;
+    app.press("label:查看标签 批量")?;
+    app.wait_for("id:tag-related-list >> label:打开 批量任务 001")?;
+
+    let mounted_initial = app
+        .screen()
+        .count("id:tag-related-list >> label:/^打开 批量/")?;
+    assert!(
+        mounted_initial < 95,
+        "virtualized tags list must mount only near-viewport cells, got {mounted_initial}"
+    );
+    assert!(
+        !app.screen()
+            .matches("id:tag-related-list >> label:打开 批量小记 001")?,
+        "off-screen tagged quick note 001 must not be mounted before scrolling"
+    );
+
+    // Scroll down to the tagged quick notes at the bottom of the list.
+    fast_scroll(&mut app, "id:tag-related-list", 3600.0)?;
+    app.wait_for("id:tag-related-list >> label:打开 批量小记 001")?;
+    let mounted_after = app
+        .screen()
+        .count("id:tag-related-list >> label:/^打开 批量/")?;
+    assert!(
+        mounted_after < 95,
+        "recycled tags cell pool must remain bounded, got {mounted_after}"
+    );
+    assert!(
+        !app.screen()
+            .matches("id:tag-related-list >> label:打开 批量任务 015")?,
+        "scrolled-past tagged task 015 must recycle away"
+    );
+
+    // Live filtering between tags switches the virtualized list cleanly.
+    app.press("label:查看标签 其他")?;
+    app.wait_for("id:tag-related-list >> label:打开 其他专属任务")?;
+    assert!(
+        !app.screen()
+            .matches("id:tag-related-list >> label:/^打开 批量/")?,
+        "批量 items must be filtered out when 其他 is selected"
+    );
+    app.press("label:查看标签 批量")?;
+    app.wait_for("id:tag-related-list >> label:打开 批量任务 001")?;
+
+    // Open a tagged task, rename it in Task Detail, and verify live list update.
+    app.press("id:tag-related-list >> label:打开 批量任务 001")?;
+    app.wait_for("任务详情")?;
+    app.clear("label:任务标题")?;
+    app.type_text("label:任务标题", "批量任务已改名")?;
+    app.wait_for("id:tag-related-list >> label:打开 批量任务已改名")?;
+    app.wait_for_gone(
+        "id:tag-related-list >> label:打开 批量任务 001",
+        Duration::from_secs(2),
+    )?;
+    drop(app);
+
+    // Verify mutation persisted across workspace reopen.
+    seed(&path, now, |ws| {
+        let updated = ws.task(target_task_id).unwrap().unwrap();
+        assert_eq!(updated.task.title, "批量任务已改名");
+        let tasks = ws.tasks_for_tag(tag_id).unwrap();
+        assert!(tasks.iter().any(|a| a.task.id == target_task_id));
+    });
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}

@@ -1,11 +1,11 @@
 //! The themed outer sidebar (docs/ui-design.md §3.3):
 //! main navigation, collapsible to a 64 px icon rail.
 
-use nsh_base::theme;
 use nsh_core::FadingEdge;
 use nsh_core::prelude::*;
 
 use crate::ui::chrome::{Icon, chrome_button, hint, icon};
+use crate::ui::controls::{ButtonElement, bare_button};
 use crate::ui::theme as tokens;
 
 use super::store::{Store, use_store};
@@ -121,7 +121,7 @@ fn brand(store: Store) -> impl IntoElement {
                 .flex_shrink(0.0)
                 .items_center()
                 .justify_center()
-                .rounded(tokens::radius_row())
+                .rounded(tokens::radius_row)
                 .bg(tokens::brand_bg)
                 .text_color(tokens::brand_fg)
                 .child(icon(|| Icon::Brand, px(21.0))),
@@ -208,7 +208,7 @@ fn books_section(store: Store, open_book_form: impl Fn() + Copy + 'static) -> im
                                 }
                             })
                             .child(
-                                nsh_base::button()
+                                bare_button()
                                     .min_h(px(32.0))
                                     .py_1()
                                     .flex_row()
@@ -216,7 +216,7 @@ fn books_section(store: Store, open_book_form: impl Fn() + Copy + 'static) -> im
                                     .justify_start()
                                     .px_2()
                                     .gap_3()
-                                    .rounded(tokens::radius_row())
+                                    .rounded(tokens::radius_row)
                                     .hover(|s| s.bg(tokens::shell_surface))
                                     .focus_visible(|s| {
                                         s.outline(px(2.0)).outline_color(tokens::accent_ink)
@@ -247,15 +247,15 @@ fn books_section(store: Store, open_book_form: impl Fn() + Copy + 'static) -> im
         ))
 }
 
-fn section_toggle(label: &'static str, expanded: Signal<bool>) -> nsh_base::ButtonElement {
-    nsh_base::button()
+fn section_toggle(label: &'static str, expanded: Signal<bool>) -> ButtonElement {
+    bare_button()
         .min_h(px(26.0))
         .py_0p5()
         .flex_row()
         .items_center()
         .gap_1()
         .justify_start()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .text_color(tokens::shell_muted)
         .hover(|s| s.bg(tokens::shell_surface))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
@@ -348,7 +348,7 @@ fn project_row(
             }
         })
         .child(
-            nsh_base::button()
+            bare_button()
                 .on_press(move || {
                     store.open_sidebar_route(Route::Project(project.with(|p| p.id)))
                 })
@@ -360,13 +360,13 @@ fn project_row(
                 .items_center()
                 .gap_2()
                 .px_2()
-                .rounded(tokens::radius_row())
+                .rounded(tokens::radius_row)
                 .justify_start()
                 .bg(move || {
                     if is_active() {
                         tokens::shell_surface_active()
                     } else {
-                        theme().background.opacity(0.0)
+                        tokens::transparent()
                     }
                 })
                 .hover(|s| s.bg(tokens::shell_surface_active))
@@ -451,7 +451,7 @@ fn nav_row(store: Store, route: &'static Route) -> impl IntoElement {
             }
         })
         .child(
-            nsh_base::button()
+            bare_button()
                 .on_press(move || store.open_or_focus(route.clone()))
                 .accessibility_label(Some(label.clone().into()))
                 .test_id(&format!("nav-{}", route.title()))
@@ -461,14 +461,14 @@ fn nav_row(store: Store, route: &'static Route) -> impl IntoElement {
                 .items_center()
                 .gap_2()
                 .px_2()
-                .rounded(tokens::radius_row())
+                .rounded(tokens::radius_row)
                 .justify_start()
                 .style_when(collapsed, |s| s.justify_center())
                 .bg(move || {
                     if is_active() {
                         tokens::shell_surface_active()
                     } else {
-                        theme().background.opacity(0.0)
+                        tokens::transparent()
                     }
                 })
                 .hover(|s| s.bg(tokens::shell_surface_active))

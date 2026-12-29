@@ -4,8 +4,8 @@ use nsh_core::prelude::*;
 
 use crate::domain::RecentScope;
 use crate::ui::controls::{
-    ButtonKind, SegmentedKind, SegmentedOption, app_button_with, app_menu, app_menu_item,
-    segmented_control,
+    ButtonElement, ButtonKind, SegmentedKind, SegmentedOption, app_button_with, app_menu,
+    app_menu_item, bare_button, segmented_control,
 };
 
 use super::{Store, create::Create, tabs::Route};
@@ -64,7 +64,7 @@ pub(super) fn start_view(store: Store, create: Signal<Option<Create>>) -> impl I
                     ]),
             )
             .child(
-                nsh_base::button()
+                bare_button()
                     .on_press(move || store.open_or_focus(Route::Today))
                     .flex_row()
                     .flex_wrap()
@@ -73,7 +73,7 @@ pub(super) fn start_view(store: Store, create: Signal<Option<Create>>) -> impl I
                     .gap_2()
                     .min_h(px(50.0))
                     .p_3()
-                    .rounded(tokens::radius_card())
+                    .rounded(tokens::radius_card)
                     .bg(tokens::accent_soft)
                     .text_color(tokens::accent_ink)
                     .hover(|s| s.bg(tokens::control_hover))
@@ -99,8 +99,8 @@ fn launcher(
     glyph: Icon,
     label: &'static str,
     on_press: impl Fn() + 'static,
-) -> nsh_base::ButtonElement {
-    nsh_base::button()
+) -> ButtonElement {
+    bare_button()
         .on_press(on_press)
         .accessibility_label(label)
         .min_w(px(112.0))
@@ -110,7 +110,7 @@ fn launcher(
         .gap_3()
         .items_start()
         .justify_center()
-        .rounded(tokens::radius_card())
+        .rounded(tokens::radius_card)
         .border_1()
         .border_color(tokens::border_subtle)
         .bg(tokens::panel_subtle)
@@ -211,7 +211,7 @@ fn recent_section(store: Store) -> impl IntoElement {
                         }
                     })
                     .child(
-                        nsh_base::button()
+                        bare_button()
                             .on_press(move || store.open_document(id()))
                             .flex_1()
                             .min_w(px(0.0))
@@ -221,7 +221,7 @@ fn recent_section(store: Store) -> impl IntoElement {
                             .justify_start()
                             .gap_2()
                             .px_2()
-                            .rounded(tokens::radius_row())
+                            .rounded(tokens::radius_row)
                             .text_color(tokens::fg_primary)
                             .hover(|s| s.bg(tokens::control_hover))
                             .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))

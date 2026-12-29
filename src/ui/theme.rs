@@ -598,6 +598,56 @@ pub fn overlay() -> AdaptiveColor {
     shell_bg().opacity(0.48)
 }
 
+/// Base window/surface background (`theme().background`).
+pub fn background() -> AdaptiveColor {
+    theme().background
+}
+
+/// Fully transparent color derived from the active background token.
+pub fn transparent() -> AdaptiveColor {
+    theme().background.opacity(0.0)
+}
+
+/// Translucent backdrop scrim behind narrow-window overlay drawers.
+pub fn drawer_scrim() -> AdaptiveColor {
+    theme().background.opacity(0.35)
+}
+
+/// Elevated card surface (`theme().card`).
+pub fn card_bg() -> AdaptiveColor {
+    theme().card
+}
+
+/// Floating popover, menu, and tooltip surface (`theme().popover`).
+pub fn popover_bg() -> AdaptiveColor {
+    theme().popover
+}
+
+/// Foreground drawn on [`popover_bg`] (`theme().popover_foreground`).
+pub fn popover_fg() -> AdaptiveColor {
+    theme().popover_foreground
+}
+
+/// Muted base foreground (`theme().muted_foreground`), used for placeholders.
+pub fn muted_fg() -> AdaptiveColor {
+    theme().muted_foreground
+}
+
+/// Foreground drawn on primary/danger solid fills (`theme().primary_foreground`).
+pub fn primary_fg() -> AdaptiveColor {
+    theme().primary_foreground
+}
+
+/// Base destructive color (`theme().destructive`).
+pub fn destructive() -> AdaptiveColor {
+    theme().destructive
+}
+
+/// Base control corner radius (`theme().radius`).
+pub fn radius_control() -> Points {
+    theme().radius
+}
+
 /// A radius token in points (e.g. `radius-card` = 12).
 pub fn radius(token: &str, fallback: f32) -> Points {
     px(theme().number(token).unwrap_or(fallback))

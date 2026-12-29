@@ -13,14 +13,13 @@
 
 use std::collections::BTreeMap;
 
-use nsh_base::{button, theme};
 use nsh_core::prelude::*;
 
 use crate::domain::{LocalDate, Milestone, Project, TaskAggregate, TaskStatus};
 use crate::ui::chrome::{Icon, icon};
 use crate::ui::controls::{
-    ButtonKind, SegmentedKind, SegmentedOption, app_button, panel_icon_button, segmented_control,
-    submit_field,
+    ButtonKind, SegmentedKind, SegmentedOption, app_button, bare_button, panel_icon_button,
+    segmented_control, submit_field,
 };
 use crate::ui::motion::press_scale;
 use crate::ui::theme as tokens;
@@ -224,20 +223,30 @@ fn step(range: Range, anchor: LocalDate, direction: i64) -> LocalDate {
 
 /// The centered column headers follow the range, including its column count.
 fn weekday_row(window: Memo<Window>) -> impl IntoElement {
-    view().test_id("calendar-weekdays").child(dynamic(move || {
-        let (start, _, columns) = window.get();
-        view()
-            .grid()
-            .grid_cols(columns)
-            .gap(px(3.0))
-            .pb_1()
-            .children((0..i64::from(columns)).map(|offset| {
-                text(start.add_days(offset).weekday_label())
+    let columns = move || window.with(|&(_, _, columns)| columns);
+    let headers = computed(move || {
+        window.with(|&(start, _, columns)| {
+            (0..i64::from(columns))
+                .map(|offset| (offset, start.add_days(offset).weekday_label()))
+                .collect::<Vec<_>>()
+        })
+    });
+    view()
+        .test_id("calendar-weekdays")
+        .grid()
+        .grid_cols(columns)
+        .gap(px(3.0))
+        .pb_1()
+        .child(each(
+            move || headers.get(),
+            |&(offset, _)| offset,
+            |item, _index| {
+                text(move || item.with(|&(_, label)| label))
                     .text_xs()
                     .text_center()
                     .text_color(tokens::fg_muted)
-            }))
-    }))
+            },
+        ))
 }
 
 /// The day grid: `days` cells from the window's first day laid into its
@@ -291,14 +300,14 @@ fn day_cell(
         .gap_1()
         .p_1p5()
         .min_h(px(76.0))
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .border_1()
         .border_color(tokens::border_subtle)
         .bg(move || {
             if is_selected() {
                 tokens::accent_soft()
             } else {
-                theme().card
+                tokens::card_bg()
             }
         })
         .transition_colors()
@@ -332,7 +341,7 @@ fn date_number(
     is_today: impl Fn() -> bool + Copy + 'static,
     quick_add_day: Signal<Option<LocalDate>>,
 ) -> impl IntoElement {
-    button()
+    bare_button()
         .on_press(move || {
             quick_add_day.update(|current| {
                 *current = if *current == Some(date) {
@@ -351,12 +360,12 @@ fn date_number(
             if is_today() {
                 tokens::accent()
             } else {
-                theme().background.opacity(0.0)
+                tokens::transparent()
             }
         })
         .text_color(move || {
             if is_today() {
-                theme().primary_foreground
+                tokens::primary_fg()
             } else if in_month {
                 tokens::fg_primary()
             } else {
@@ -392,7 +401,7 @@ fn task_event(store: Store, aggregate: TaskAggregate, due_flag: bool) -> impl In
     } else {
         aggregate.task.scheduled_time
     };
-    button()
+    bare_button()
         .on_press(move || store.open_task(id))
         .accessibility_label(Some(format!("打开任务 {title}").into()))
         .flex_row()
@@ -463,7 +472,7 @@ fn task_event(store: Store, aggregate: TaskAggregate, due_flag: bool) -> impl In
 fn milestone_event(store: Store, project: Project, milestone: Milestone) -> impl IntoElement {
     let project_id = project.id;
     let title = milestone.title.clone();
-    button()
+    bare_button()
         .on_press(move || store.open_project(project_id))
         .accessibility_label(Some(format!("里程碑 {} · {}", title, project.name).into()))
         .flex_row()
@@ -606,7 +615,7 @@ fn mini_day(store: Store, plan: &Plan, date: LocalDate, month_of: (i32, u8)) -> 
     let count = plan.scheduled.get(&date).map_or(0, Vec::len)
         + plan.due_only.get(&date).map_or(0, Vec::len);
     let has_marks = count > 0 || plan.milestones.contains_key(&date);
-    button()
+    bare_button()
         .on_press(move || {
             store.open_or_focus(Route::Today);
             store.set_selected_date(date);
@@ -623,7 +632,7 @@ fn mini_day(store: Store, plan: &Plan, date: LocalDate, month_of: (i32, u8)) -> 
             if is_today() {
                 tokens::accent_soft()
             } else {
-                theme().background.opacity(0.0)
+                tokens::transparent()
             }
         })
         .hover(|s| s.bg(tokens::control_bg))
@@ -651,7 +660,7 @@ fn mini_day(store: Store, plan: &Plan, date: LocalDate, month_of: (i32, u8)) -> 
             if has_marks {
                 tokens::accent()
             } else {
-                theme().background.opacity(0.0)
+                tokens::transparent()
             }
         }))
 }
