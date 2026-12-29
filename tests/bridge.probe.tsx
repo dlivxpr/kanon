@@ -60,8 +60,9 @@ async function runCoreSmoke() {
     const ws1 = KanonWorkspace.open(resolved, null);
     const ws2 = KanonWorkspace.openInMemory("2026-11-20 09:30");
     assert(ws1.id > 0 && ws2.id > 0 && ws1.id !== ws2.id, "workspace IDs must be unique");
+    const norm = (p: string) => p.replace(/\\/g, "/");
     assert(
-      ws1.dbPath !== null && ws1.dbPath.endsWith(resolved.replace(/^\/tmp\//, "/")),
+      ws1.dbPath !== null && norm(ws1.dbPath).endsWith(norm(resolved).replace(/^\/tmp\//, "/")),
       `dbPath should match opened path: got ${ws1.dbPath}, expected ${resolved}`,
     );
     assert(ws2.dbPath === null, "in-memory dbPath should be null");
@@ -260,11 +261,15 @@ async function runAsyncOps() {
     const ws = liveWs;
     assert(ws !== null, "liveWs not initialized");
     const dbPath = ws.dbPath!;
-    const dir = dbPath.slice(0, dbPath.lastIndexOf("/"));
-    const backupPath = `${dir}/backup.sqlite3`;
-    const restorePath = `${dir}/restored.sqlite3`;
-    const mdOut = `${dir}/exported.md`;
-    const htmlOut = `${dir}/exported.html`;
+    const slashIdx = dbPath.lastIndexOf("/");
+    const backslashIdx = dbPath.lastIndexOf("\\");
+    const sep = Math.max(slashIdx, backslashIdx);
+    const joiner = backslashIdx > slashIdx ? "\\" : "/";
+    const dir = sep >= 0 ? dbPath.slice(0, sep) : dbPath;
+    const backupPath = `${dir}${joiner}backup.sqlite3`;
+    const restorePath = `${dir}${joiner}restored.sqlite3`;
+    const mdOut = `${dir}${joiner}exported.md`;
+    const htmlOut = `${dir}${joiner}exported.html`;
 
     await ws.exportBackup(backupPath);
     const inspection = await KanonWorkspace.inspectBackup(backupPath);
@@ -307,7 +312,7 @@ async function runAsyncOps() {
     assert(extErr.includes("[InvalidOperation]"), `expected [InvalidOperation] for .html import, got ${extErr}`);
 
     // Inspecting a missing backup returns valid=false without throwing.
-    const missingInspection = await KanonWorkspace.inspectBackup(`${dir}/does-not-exist.sqlite3`);
+    const missingInspection = await KanonWorkspace.inspectBackup(`${dir}${joiner}does-not-exist.sqlite3`);
     assert(missingInspection.valid === false, "missing backup should be invalid");
 
     record("async_ops", { importedId: imported.id, mdOut, htmlOut, backupValid: inspection.valid });

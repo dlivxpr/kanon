@@ -213,10 +213,10 @@ test("settings data page drives async backup export, inspect/restore copy, and t
   await app.press("label:数据与备份");
   await app.waitFor("role:header[本地工作区状态]");
 
-  // Reveal workspace path button works (macOS canonicalizes /tmp to /private/tmp).
+  // Reveal workspace path button works (macOS canonicalizes /tmp to /private/tmp; Windows uses `\`).
   await app.press("id:reveal-workspace-path");
   await app.waitUntil(
-    () => revealedPaths.some((p) => p.endsWith("/workspace.sqlite3")),
+    () => revealedPaths.some((p) => p.replace(/\\/g, "/").endsWith("/workspace.sqlite3")),
     { timeout: 2000 },
   );
 

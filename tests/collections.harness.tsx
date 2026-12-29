@@ -109,8 +109,12 @@ async function createImportFixture() {
     seedStatus.set("import-fixture-error:no-db");
     return;
   }
-  const dir = dbPath.slice(0, dbPath.lastIndexOf("/"));
-  const mdPath = `${dir}/import-sample.md`;
+  const slashIdx = dbPath.lastIndexOf("/");
+  const backslashIdx = dbPath.lastIndexOf("\\");
+  const sep = Math.max(slashIdx, backslashIdx);
+  const joiner = backslashIdx > slashIdx ? "\\" : "/";
+  const dir = sep >= 0 ? dbPath.slice(0, sep) : dbPath;
+  const mdPath = `${dir}${joiner}import-sample.md`;
   const book = ws.knowledgeBases()[0] ?? ws.createKnowledgeBase("导入测试库");
   const sourceDoc = ws.createDocumentWithBody(
     book.id,
