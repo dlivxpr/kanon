@@ -20,6 +20,9 @@ import {
   type ProjectSection,
   type Route,
 } from "../store";
+import { TasksView } from "../tasks";
+import { TodayView } from "../today";
+import { UpcomingView } from "../upcoming";
 import { StartView } from "./start";
 import { openTaskDetail } from "./task-row";
 
@@ -175,9 +178,9 @@ const renderLegacy: RouteRenderer = (ctx) => (
  */
 export const ROUTE_RENDERERS: Record<Route["kind"], RouteRenderer> = {
   start: () => <StartView />,
-  today: renderLegacy,
-  upcoming: renderLegacy,
-  tasks: renderLegacy,
+  today: () => <TodayView />,
+  upcoming: () => <UpcomingView />,
+  tasks: () => <TasksView />,
   calendar: renderLegacy,
   quickNotes: renderLegacy,
   quickNote: renderLegacy,
@@ -205,11 +208,9 @@ export function RouteOutlet(props: RouteRenderContext): JSX.Element {
       when={nonLegacyKind()}
       else={<LegacyRouteHost tabId={props.tabId} route={props.route} />}
     >
-      {() => {
-        const currentKind = nonLegacyKind();
-        if (!currentKind) return null;
-        return ROUTE_RENDERERS[currentKind](props);
-      }}
+      <Each of={nonLegacyKind() ? [nonLegacyKind()!] : []} key={(k) => k}>
+        {(k) => ROUTE_RENDERERS[k()](props)}
+      </Each>
     </If>
   );
 }
