@@ -153,8 +153,8 @@ pub(super) fn toolbar_panel(
         }
     });
     ui::insert_popover(focus, open, composing)
-        .on_open_change(move |event: &nsh_base::PopoverEvent| {
-            let nsh_base::PopoverEvent::OpenChange(next, _) = event else {
+        .on_open_change(move |event: &crate::ui::controls::PopoverEvent| {
+            let crate::ui::controls::PopoverEvent::OpenChange(next, _) = event else {
                 return;
             };
             if *next {
