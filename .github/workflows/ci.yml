@@ -23,7 +23,7 @@ permissions:
 
 env:
   # Pinned to the `nsh-*` crate versions in Cargo.toml; keep in sync on upgrades.
-  NSH_VERSION: v0.10.1
+  NSH_VERSION: v0.11.1
 
 jobs:
   scope:
