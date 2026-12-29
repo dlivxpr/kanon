@@ -17,6 +17,7 @@ tempfile = "3"
 
 [dev-dependencies]
 rusqlite = { version = "0.43", features = ["trace"] }
+nsh-core = { version = "=0.11.1", features = ["svg", "declarations"] }
 nsh-engine = { version = "=0.11.1", default-features = false }
 nsh-testing = { version = "=0.11.1", default-features = false }
 

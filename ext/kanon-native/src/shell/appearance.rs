@@ -1,5 +1,5 @@
 mod backup;
-mod text_import;
+pub(crate) mod text_import;
 
 use nsh_core::platform::{Appearance, Os};
 use nsh_core::prelude::*;

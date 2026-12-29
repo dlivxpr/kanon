@@ -6,6 +6,7 @@
 //! `domain/`, the styled control layer in `ui/`, and the workbench shell in
 //! `shell/`.
 
+pub mod bridge;
 mod desktop;
 mod document;
 pub mod domain;
@@ -38,10 +39,13 @@ pub struct AppProps {
     pub fixed_now: Prop<Option<String>>,
 }
 
-/// The NSH native module that exports Kanon's Rust components to TSX.
+/// The NSH native module that exports Kanon's Rust components, modules, and classes to TSX.
 #[native_module("kanon-native")]
 fn native(registry: &mut Registry) {
-    registry.register::<LegacyApp>();
+    registry
+        .register::<LegacyApp>()
+        .module::<bridge::KanonRuntime>()
+        .class::<bridge::KanonWorkspace>();
 }
 
 /// The temporary legacy workbench root mounted by `App.tsx` during the hybrid migration.
