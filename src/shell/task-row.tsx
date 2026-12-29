@@ -171,7 +171,7 @@ export function TaskRow(props: TaskRowProps) {
           <If when={dueText()}>
             {(label) => (
               <Text
-                class={`text-[11px] tabular-nums ${overdue() ? "text-accent" : "text-fg-muted"}`}
+                class={`text-[11px] tabular-nums ${overdue() ? "text-danger" : "text-fg-muted"}`}
               >
                 {label()}
               </Text>

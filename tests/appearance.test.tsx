@@ -260,3 +260,50 @@ test("settings data page drives async backup export, inspect/restore copy, and t
   await app.waitFor("text:导入小节");
   await app.waitFor("text:＠task(99)\n＠m{task:7}");
 });
+
+test("live DocumentCanvas reacts to appearance, accent, and paper width changes", async () => {
+  const ctx = createIsolatedWorkspace("settings-canvas-live");
+  const app = await ctx.openApp("./collections.harness.tsx", {
+    width: 1440,
+    height: 800,
+    colorScheme: "light",
+    reducedMotion: true,
+    platform: "macos",
+  });
+  await app.waitFor("id:seed-favorites");
+  await app.press("id:seed-favorites");
+  await app.waitFor("text:favorites-seeded");
+
+  // Create a Document via Quick Create and open it in a dedicated tab.
+  await app.press("label:快速新建");
+  await app.press("label:新建文档");
+  await app.type("label:名称", "外观联动文档");
+  await app.press("role:dialog[新建文档] >> role:button[创建]");
+  await app.waitFor("id:document-paper");
+  const standardWidth = app.layout("id:document-paper")?.width ?? 0;
+  expect(standardWidth).toBeGreaterThan(0);
+
+  // Switch to Settings in a new tab, toggle wide paper width, dark scheme, and cobalt accent.
+  await app.press("新建标签页");
+  await app.press("id:nav-设置");
+  await app.press("label:外观");
+  await app.waitFor("id:accent-system");
+  await app.press("label:深色");
+  await app.press("label:钴蓝");
+  await app.waitUntil(
+    () => app.viewStyle("id:accent-system >> id:accent-dot")?.backgroundColor === "#3b82f6ff",
+    { timeout: 2000 },
+  );
+  await app.press("label:编辑与文档");
+  await app.press("label:文档页面宽度");
+  await app.press("role:listbox >> text:宽屏画布");
+
+  // Switch back to Document tab and verify DocumentCanvas reflects dark chrome and wider paper.
+  await app.press("label:标签页 外观联动文档");
+  await app.waitFor("id:document-paper");
+  expect(app.viewStyle("id:window-topbar")?.backgroundColor).toBe("#11120fff");
+  await app.waitUntil(
+    () => (app.layout("id:document-paper")?.width ?? 0) > standardWidth,
+    { timeout: 2000 },
+  );
+});

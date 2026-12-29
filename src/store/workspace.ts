@@ -122,8 +122,10 @@ export async function initWorkspaceStore(
       return bound;
     } catch (err) {
       workspace?.dispose();
-      errorSignal.set(String(err));
-      readySignal.set(false);
+      if (inflightInit === task) {
+        errorSignal.set(String(err));
+        readySignal.set(false);
+      }
       throw err;
     } finally {
       if (inflightInit === task) {

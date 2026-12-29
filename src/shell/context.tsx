@@ -1,19 +1,32 @@
 import type { TaskAggregateDto } from "kanon-native";
 import { computed, List, Scroll, signal, Text, View, type InputRef } from "nsh";
 
+import {
+  addDays,
+  addMonths,
+  formatIsoDate,
+  monthWindow,
+  parseIsoDate,
+  weekdayLabel,
+  type LocalDate,
+} from "../calendar/dates";
 import { extractMarkdownOutline } from "../document/outline-popover";
 import {
   activeRoute,
   activeTab,
   openOrFocus,
   panelChoice,
+  PREF_WEEK_START,
+  preference,
   requestOutlineJump,
   requireWorkspace,
   selectedTaskId,
+  setTabSelectedDate,
   tabDocumentHeadings,
   taskGroups,
   workspaceInstance,
   workspaceRevision,
+  workspaceToday,
 } from "../store";
 import {
   BareButton,
@@ -22,6 +35,7 @@ import {
   Menu,
   MenuItem,
   Panel,
+  PanelIconButton,
   SectionHeading,
   SegmentedControl,
   SubmitField,
@@ -118,13 +132,13 @@ function OverviewHeading(props: {
                 <View class="flex-1 flex-row items-center gap-2">
                   <Text
                     class={`flex-1 text-[13px] ${
-                      props.filter === opt().value ? "text-accent" : "text-fg-primary"
+                      props.filter === opt().value ? "text-accent-ink" : "text-fg-primary"
                     }`}
                   >
                     {opt().label}
                   </Text>
                   <If when={props.filter === opt().value}>
-                    <Icon name="check" size={12} color="accent" />
+                    <Icon name="check" size={12} color="accent-ink" />
                   </If>
                 </View>
               </MenuItem>
@@ -270,6 +284,7 @@ function OverviewBody(props: {
               >
                 <List
                   testID="context-overview-list"
+                  viewport="parent"
                   each={rows()}
                   keyExtractor={(row) => row.key}
                   estimatedItemSize={36}
@@ -330,7 +345,7 @@ function OverviewBody(props: {
   );
 }
 
-function OutlineBody(props: { tabId: number; documentId: number }) {
+function OutlineBody(props: { tabId: number; documentId: number; scrollable?: boolean }) {
   const entries = computed(() => {
     const live = tabDocumentHeadings(props.tabId);
     if (live !== null) return live;
@@ -339,32 +354,36 @@ function OutlineBody(props: { tabId: number; documentId: number }) {
     return doc ? extractMarkdownOutline(doc.body, 3) : [];
   });
 
-  return (
-    <Scroll class="flex-1">
-      <View class="gap-1 p-2">
-        <If
-          when={entries().length > 0}
-          else={<Text class="text-[11px] text-fg-muted">添加标题后会显示大纲。</Text>}
-        >
-          <Each of={entries()} key={(entry) => entry.ordinal}>
-            {(entry) => (
-              <BareButton
-                accessibilityLabel={entry().text}
-                onPress={() => requestOutlineJump(props.tabId, entry().ordinal)}
-                class="w-full items-start rounded-(--radius-row) px-2 py-1 hover:bg-control-bg focus-visible:outline-2 focus-visible:outline-accent-ink"
+  const content = (
+    <View class="gap-1 p-2">
+      <If
+        when={entries().length > 0}
+        else={<Text class="text-[11px] text-fg-muted">添加标题后会显示大纲。</Text>}
+      >
+        <Each of={entries()} key={(entry) => entry.ordinal}>
+          {(entry) => (
+            <BareButton
+              accessibilityLabel={entry().text}
+              onPress={() => requestOutlineJump(props.tabId, entry().ordinal)}
+              class="w-full items-start rounded-(--radius-row) px-2 py-1 hover:bg-control-bg focus-visible:outline-2 focus-visible:outline-accent-ink"
+            >
+              <Text
+                style={{ paddingLeft: Math.max(0, entry().level - 1) * 12 }}
+                class="text-xs text-fg-body"
               >
-                <Text
-                  style={{ paddingLeft: Math.max(0, entry().level - 1) * 12 }}
-                  class="text-xs text-fg-body"
-                >
-                  {entry().text}
-                </Text>
-              </BareButton>
-            )}
-          </Each>
-        </If>
-      </View>
-    </Scroll>
+                {entry().text}
+              </Text>
+            </BareButton>
+          )}
+        </Each>
+      </If>
+    </View>
+  );
+
+  return (
+    <If when={props.scrollable !== false} else={content}>
+      <Scroll class="flex-1">{content}</Scroll>
+    </If>
   );
 }
 
@@ -512,7 +531,197 @@ function OverviewPanel() {
   );
 }
 
-/** Right context panel hosting Task Overview, Task Detail, Outline, and Links & Backlinks. */
+function MiniCalendarBody() {
+  const viewedMonth = signal<LocalDate | null>(null);
+
+  const todayIso = computed(() => workspaceToday() ?? activeTab().selectedDate);
+  const selectedIso = computed(() => activeTab().selectedDate);
+  const firstWeekday = computed(() => (preference(PREF_WEEK_START) === "sunday" ? 6 : 0));
+
+  const anchor = computed<LocalDate>(() => {
+    const manual = viewedMonth();
+    if (manual) return manual;
+    return (
+      parseIsoDate(selectedIso()) ??
+      parseIsoDate(todayIso()) ?? { year: 2026, month: 1, day: 1 }
+    );
+  });
+
+  const win = computed(() => monthWindow(anchor(), firstWeekday()));
+
+  const weekdayHeaders = computed<string[]>(() =>
+    Array.from({ length: 7 }, (_, i) => weekdayLabel(addDays(win().start, i))),
+  );
+
+  const weeks = computed<LocalDate[][]>(() => {
+    const currentWin = win();
+    const rows: LocalDate[][] = [];
+    for (let offset = 0; offset < currentWin.days; offset += 7) {
+      rows.push(
+        Array.from({ length: 7 }, (_, col) => addDays(currentWin.start, offset + col)),
+      );
+    }
+    return rows;
+  });
+
+  const markedDates = computed<Set<string>>(() => {
+    const marks = new Set<string>();
+    const groups = taskGroups(null);
+    if (!groups) return marks;
+    const buckets = [
+      groups.overdue,
+      groups.today,
+      groups.upcoming,
+      groups.inbox,
+      groups.unscheduled,
+      groups.done,
+    ];
+    for (const bucket of buckets) {
+      for (const agg of bucket) {
+        if (agg.task.status === "cancelled") continue;
+        if (agg.task.scheduledDate) marks.add(agg.task.scheduledDate);
+        if (agg.task.dueDate) marks.add(agg.task.dueDate);
+      }
+    }
+    return marks;
+  });
+
+  const selectDate = (date: LocalDate) => {
+    const iso = formatIsoDate(date);
+    setTabSelectedDate(iso);
+    if (date.year !== anchor().year || date.month !== anchor().month) {
+      viewedMonth.set({ year: date.year, month: date.month, day: 1 });
+    }
+    const route = activeRoute();
+    if (route.kind !== "today" && route.kind !== "calendar") {
+      openOrFocus({ kind: "today" });
+    }
+  };
+
+  const shiftMonth = (delta: number) => {
+    const current = anchor();
+    viewedMonth.set(addMonths({ year: current.year, month: current.month, day: 1 }, delta));
+  };
+
+  const jumpToday = () => {
+    viewedMonth.set(null);
+    setTabSelectedDate(todayIso());
+    const route = activeRoute();
+    if (route.kind !== "today" && route.kind !== "calendar") {
+      openOrFocus({ kind: "today" });
+    }
+  };
+
+  return (
+    <Scroll class="flex-1">
+      <View class="gap-3 p-3">
+        <View class="flex-row items-center justify-between gap-1">
+          <Text
+            testID="mini-calendar-month"
+            role="header"
+            class="text-sm font-semibold text-fg-primary tabular-nums"
+          >
+            {`${anchor().year}年${anchor().month}月`}
+          </Text>
+          <View class="flex-row items-center gap-1">
+            <PanelIconButton
+              icon="left"
+              label="上个月"
+              onPress={() => shiftMonth(-1)}
+            />
+            <Button
+              variant="soft"
+              size="sm"
+              label="今天"
+              onPress={jumpToday}
+            />
+            <PanelIconButton
+              icon="right"
+              label="下个月"
+              onPress={() => shiftMonth(1)}
+            />
+          </View>
+        </View>
+
+        <View class="flex-row items-center">
+          <Each of={weekdayHeaders()} key={(label) => label}>
+            {(label) => (
+              <View class="flex-1 items-center py-1">
+                <Text class="text-[11px] text-fg-muted">{label()}</Text>
+              </View>
+            )}
+          </Each>
+        </View>
+
+        <View class="gap-1">
+          <Each of={weeks()} key={(week) => formatIsoDate(week[0])}>
+            {(week) => (
+              <View class="flex-row items-center gap-0.5">
+                <Each of={week()} key={(day) => formatIsoDate(day)}>
+                  {(day) => {
+                    const iso = () => formatIsoDate(day());
+                    const isSelected = () => iso() === selectedIso();
+                    const isToday = () => iso() === todayIso();
+                    const inMonth = () =>
+                      day().year === anchor().year && day().month === anchor().month;
+                    const hasTask = () => markedDates().has(iso());
+                    return (
+                      <BareButton
+                        accessibilityLabel={`${day().year}年${day().month}月${day().day}日`}
+                        selected={isSelected()}
+                        onPress={() => selectDate(day())}
+                        class={`h-8 flex-1 flex-col items-center justify-center gap-0.5 rounded-(--radius-row) border hover:bg-control-bg focus-visible:outline-2 focus-visible:outline-accent-ink ${
+                          isSelected()
+                            ? "border-accent bg-accent hover:bg-accent"
+                            : isToday()
+                              ? "border-accent-ink bg-transparent"
+                              : "border-transparent bg-transparent"
+                        }`}
+                      >
+                        <Text
+                          class={`text-xs tabular-nums ${
+                            isSelected()
+                              ? "font-semibold text-primary-foreground"
+                              : isToday()
+                                ? "font-semibold text-accent-ink"
+                                : inMonth()
+                                  ? "text-fg-primary"
+                                  : "text-fg-muted"
+                          }`}
+                        >
+                          {String(day().day)}
+                        </Text>
+                        <View
+                          class={`size-1 rounded-full ${
+                            hasTask()
+                              ? isSelected()
+                                ? "bg-primary-foreground"
+                                : "bg-accent-ink"
+                              : "bg-transparent"
+                          }`}
+                        />
+                      </BareButton>
+                    );
+                  }}
+                </Each>
+              </View>
+            )}
+          </Each>
+        </View>
+      </View>
+    </Scroll>
+  );
+}
+
+type ContextMode =
+  | { kind: "detail"; taskId: number }
+  | { kind: "outline"; tabId: number; documentId: number }
+  | { kind: "links"; documentId: number }
+  | { kind: "docCombined"; tabId: number; documentId: number }
+  | { kind: "calendar" }
+  | { kind: "overview" };
+
+/** Right context panel hosting Task Overview, Mini Calendar, Task Detail, Outline, and Links & Backlinks. */
 export function ContextPanel() {
   const activeDoc = computed<{ tabId: number; documentId: number } | null>(() => {
     const route = activeRoute();
@@ -522,13 +731,7 @@ export function ContextPanel() {
     return null;
   });
 
-  const mode = computed<
-    | { kind: "detail"; taskId: number }
-    | { kind: "outline"; tabId: number; documentId: number }
-    | { kind: "links"; documentId: number }
-    | { kind: "docCombined"; tabId: number; documentId: number }
-    | { kind: "overview" }
-  >(() => {
+  const mode = computed<ContextMode>(() => {
     const taskId = selectedTaskId();
     if (taskId !== null) return { kind: "detail", taskId };
     const doc = activeDoc();
@@ -539,75 +742,68 @@ export function ContextPanel() {
     if (choice === "links" && doc) {
       return { kind: "links", documentId: doc.documentId };
     }
+    if (choice === "calendar") {
+      return { kind: "calendar" };
+    }
     if (choice === "auto" && doc) {
       return { kind: "docCombined", tabId: doc.tabId, documentId: doc.documentId };
     }
     return { kind: "overview" };
   });
 
-  const modeKey = computed<string>(() => {
-    const current = mode();
-    switch (current.kind) {
-      case "detail":
-        return `detail:${current.taskId}`;
-      case "outline":
-        return `outline:${current.tabId}:${current.documentId}`;
-      case "links":
-        return `links:${current.documentId}`;
-      case "docCombined":
-        return `docCombined:${current.tabId}:${current.documentId}`;
-      default:
-        return "overview";
-    }
-  });
-
   return (
     <Panel class="flex-col">
       {(() => {
-        const key = modeKey();
-        if (key.startsWith("detail:")) {
-          const taskId = Number(key.slice("detail:".length));
-          return (
-            <View class="flex-1 flex-col">
-              <ModeHeading title="任务详情" />
-              <TaskDetail taskId={taskId} />
-            </View>
-          );
+        const current = mode();
+        switch (current.kind) {
+          case "detail":
+            return (
+              <View class="flex-1 flex-col">
+                <ModeHeading title="任务详情" />
+                <TaskDetail taskId={current.taskId} />
+              </View>
+            );
+          case "outline":
+            return (
+              <View class="flex-1 flex-col">
+                <ModeHeading title="大纲" />
+                <OutlineBody tabId={current.tabId} documentId={current.documentId} />
+              </View>
+            );
+          case "links":
+            return (
+              <View class="flex-1 flex-col">
+                <ModeHeading title="关联与反链" />
+                <LinksBody documentId={current.documentId} />
+              </View>
+            );
+          case "docCombined":
+            return (
+              <View class="flex-1 flex-col">
+                <ModeHeading title="文档大纲与关联" />
+                <Scroll testID="context-links-scroll" class="flex-1">
+                  <View class="gap-3 p-2">
+                    <OutlineBody
+                      tabId={current.tabId}
+                      documentId={current.documentId}
+                      scrollable={false}
+                    />
+                    <LinkedTasksSection documentId={current.documentId} />
+                    <BacklinksSection documentId={current.documentId} />
+                  </View>
+                </Scroll>
+              </View>
+            );
+          case "calendar":
+            return (
+              <View class="flex-1 flex-col">
+                <ModeHeading title="迷你日历" />
+                <MiniCalendarBody />
+              </View>
+            );
+          case "overview":
+            return <OverviewPanel />;
         }
-        if (key.startsWith("outline:")) {
-          const [, tabIdStr, docIdStr] = key.split(":");
-          return (
-            <View class="flex-1 flex-col">
-              <ModeHeading title="大纲" />
-              <OutlineBody tabId={Number(tabIdStr)} documentId={Number(docIdStr)} />
-            </View>
-          );
-        }
-        if (key.startsWith("links:")) {
-          const docId = Number(key.slice("links:".length));
-          return (
-            <View class="flex-1 flex-col">
-              <ModeHeading title="关联与反链" />
-              <LinksBody documentId={docId} />
-            </View>
-          );
-        }
-        if (key.startsWith("docCombined:")) {
-          const [, tabIdStr, docIdStr] = key.split(":");
-          return (
-            <View class="flex-1 flex-col">
-              <ModeHeading title="文档大纲与关联" />
-              <Scroll testID="context-links-scroll" class="flex-1">
-                <View class="gap-3 p-2">
-                  <OutlineBody tabId={Number(tabIdStr)} documentId={Number(docIdStr)} />
-                  <LinkedTasksSection documentId={Number(docIdStr)} />
-                  <BacklinksSection documentId={Number(docIdStr)} />
-                </View>
-              </Scroll>
-            </View>
-          );
-        }
-        return <OverviewPanel />;
       })()}
     </Panel>
   );

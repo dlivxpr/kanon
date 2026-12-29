@@ -89,4 +89,4 @@ Shared `src/ui/` controls, overlays, and workbench chrome:
 - `nsh test` passes all suites including `tests/ui-controls.test.tsx`, `App.test.tsx`, and `tests/bridge.test.tsx`.
 - No raw `#hex` / `rgb()` / `hsl()` literals or palette classes exist in `src/ui/`.
 - No `nsh/base` imports exist outside `src/ui/`.
-- Live macOS/Windows screenshot inspection is deferred to #63+ when `App.tsx` switches from `LegacyApp` to the TSX shell (recorded explicitly as unavailable on the headless foundation slice).
+- macOS light/dark visual screenshot verification was completed in #70.

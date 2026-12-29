@@ -88,7 +88,7 @@ function OptionChip(props: { label: string; selected: boolean; onPress: () => vo
           : "border-border-default bg-transparent"
       }`}
     >
-      <Text class={`text-xs ${props.selected ? "text-accent" : "text-fg-body"}`}>
+      <Text class={`text-xs ${props.selected ? "text-accent-ink" : "text-fg-body"}`}>
         {props.label}
       </Text>
     </BareButton>

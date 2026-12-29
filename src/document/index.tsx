@@ -5,10 +5,17 @@ import {
 } from "kanon-native";
 import { cleanup, computed, linkedSignal, signal, Text, View } from "nsh";
 
+import {
+  DOCUMENT_FIND,
+  DOCUMENT_REPLACE,
+  onViewAction,
+  TOGGLE_READ_EDIT,
+} from "../shell/keymap";
 import { DOCUMENT_TEMPLATES, templateMarkdown } from "../shell/templates";
 import { openTaskDetail } from "../shell/task-row";
 import {
   activateTabById,
+  activeTab,
   openOrFocus,
   openTab,
   outlineRequest,
@@ -313,6 +320,27 @@ export function DocumentPage(props: {
     findTrigger.set(`${replace ? "replace" : "find"}:${findNonce}`);
   };
 
+  onViewAction((action) => {
+    if (activeTab().id !== props.tabId) return;
+    switch (action) {
+      case DOCUMENT_FIND:
+        triggerFind(false);
+        break;
+      case DOCUMENT_REPLACE:
+        triggerFind(true);
+        break;
+      case TOGGLE_READ_EDIT:
+        if (isEditing()) {
+          finishEditing();
+        } else {
+          requestEdit();
+        }
+        break;
+      default:
+        break;
+    }
+  });
+
   const handleSaveStateChange = (next: DocumentCanvasStateDto) => {
     canvasState.set(next);
     if (next.mode === "edit" && next.lockedByTabId === props.tabId) {
@@ -400,7 +428,7 @@ export function DocumentPage(props: {
                 label={isFavorite() ? "取消收藏文档" : "收藏文档"}
                 compact={true}
                 selected={isFavorite()}
-                class={isFavorite() ? "text-warning" : ""}
+                tone={isFavorite() ? "warning" : "default"}
                 onPress={() =>
                   requireWorkspace().setDocumentFavorite(props.documentId, !isFavorite())
                 }

@@ -35,7 +35,7 @@ import {
 } from "./tabs";
 import { preference, setPreference, workspaceInstance, workspaceToday } from "./workspace";
 
-// Workspace preference keys shared with `ext/kanon-native/src/shell/`.
+// Workspace preference keys persisted in SQLite via `KanonWorkspace`.
 export const PREF_SIDEBAR_COLLAPSED = "sidebar_collapsed";
 export const PANEL_PREFS: readonly [string, string, string] = [
   "context_panel_open",

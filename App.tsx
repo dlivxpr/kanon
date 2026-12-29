@@ -11,6 +11,15 @@ import {
   workspaceError,
   workspaceReady,
 } from "./src/store";
+import { showAlertDialog } from "./src/ui";
+
+function notifyQuitBlocked(reason: string): void {
+  void showAlertDialog({
+    title: "暂时无法退出",
+    description: reason,
+    actions: [{ id: "ok", label: "知道了", role: "default" }],
+  });
+}
 
 /** Translates typed `KanonWorkspace.open` error prefixes into localized copy. */
 function formatWorkspaceOpenError(raw: string): string {
@@ -71,7 +80,9 @@ export function App() {
       ref={(ref) => {
         mainWindow = ref;
       }}
-      onClosePress={(e) => handleMainWindowClosePress(e.reason, mainWindow)}
+      onClosePress={(e) =>
+        handleMainWindowClosePress(e.reason, mainWindow, undefined, notifyQuitBlocked)
+      }
     >
       <If
         when={workspaceError()}

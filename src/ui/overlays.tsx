@@ -511,7 +511,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
                     color={
                       isSelected()
                         ? kind() === "pills"
-                          ? "accent"
+                          ? "accent-ink"
                           : "fg-primary"
                         : "fg-muted"
                     }
@@ -522,7 +522,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
                 class={`text-xs ${
                   isSelected()
                     ? kind() === "pills"
-                      ? "text-accent"
+                      ? "text-accent-ink"
                       : "font-medium text-fg-primary"
                     : kind() === "pills"
                       ? "text-fg-body"

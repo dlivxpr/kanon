@@ -114,11 +114,6 @@ function CreationForm(props: { mode: "task" | "book" | "document" }) {
                     variant="soft"
                     label={book().name}
                     selected={selectedBookId() === book().id}
-                    class={
-                      selectedBookId() === book().id
-                        ? "border-accent-ink bg-accent-soft"
-                        : ""
-                    }
                     onPress={() => selectedBookId.set(book().id)}
                   />
                 )}

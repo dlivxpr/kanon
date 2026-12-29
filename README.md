@@ -36,7 +36,7 @@ nsh package --target windows # 在 macOS 上改用 --target macos --arch univers
 
 在 Windows 上本地生成安装器需要 Inno Setup 6。在 macOS 上构建通用 `.app`，先运行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`，再运行 `nsh package --target macos --arch universal --sign -`。
 
-使用 **设置 → 数据与备份 → 导出备份** 将完整的 SQLite 快照保存到新文件。**恢复到新副本** 会打开一个使用新文件的 Kanon 窗口，保留当前工作区和快照原样。也可以复制快照，将 `KANON_WORKSPACE_PATH` 指向该副本再启动应用。请单独保留原始备份。
+使用 **设置 → 数据与备份 → 导出备份** 将完整的 SQLite 快照保存到新文件。**恢复到新副本** 会将备份恢复到一个新文件并显示完成提示，不会打开第二个窗口，当前工作区和原始备份均保持不变。也可以复制快照，将 `KANON_WORKSPACE_PATH` 指向该副本再启动应用。请单独保留原始备份。
 
 NSH 生成的文件位于 `.nsh/`（包括 `.nsh/types/kanon-native.d.ts`、runner 源码和 `.nsh/out/` 打包产物）。Cargo 默认使用 `target/`，也支持已有的 `CARGO_TARGET_DIR` 设置。不要手动编辑或提交 `.nsh/` 或 `target/`。
 

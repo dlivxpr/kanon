@@ -1,5 +1,5 @@
 import type { TaskAggregateDto, TaskStatusDto } from "kanon-native";
-import { computed, List, signal, Text, untracked, View } from "nsh";
+import { computed, List, Scroll, signal, Text, untracked, View } from "nsh";
 
 import { isTaskOverdueAt, openTaskDetail } from "../shell/task-row";
 import {
@@ -300,24 +300,26 @@ export function ProjectBoard(props: { projectId: number }) {
   };
 
   return (
-    <View
-      canDrop={isBoardCardDrag}
-      onDragEnter={(e) => {
-        if (isBoardCardDrag(e.value)) {
-          enterDrag(e.value.taskId);
-        }
-        overStatus.set(null);
-      }}
-      onDragLeave={scheduleLeaveClear}
-      onDrop={clearDrag}
-      class="min-h-0 min-w-0 flex-1 flex-row items-stretch gap-3 p-5"
-    >
-      <LaneColumn status="todo" items={todoItems} {...laneHandlers} />
-      <LaneColumn status="doing" items={doingItems} {...laneHandlers} />
-      <LaneColumn status="done" items={doneItems} {...laneHandlers} />
-      <If when={cancelledItems().length > 0}>
-        <LaneColumn status="cancelled" items={cancelledItems} {...laneHandlers} />
-      </If>
-    </View>
+    <Scroll testID="kanban-board-scroll" horizontal={true} class="min-h-0 min-w-0 flex-1">
+      <View
+        canDrop={isBoardCardDrag}
+        onDragEnter={(e) => {
+          if (isBoardCardDrag(e.value)) {
+            enterDrag(e.value.taskId);
+          }
+          overStatus.set(null);
+        }}
+        onDragLeave={scheduleLeaveClear}
+        onDrop={clearDrag}
+        class="min-h-full min-w-full flex-row items-stretch gap-3 p-5"
+      >
+        <LaneColumn status="todo" items={todoItems} {...laneHandlers} />
+        <LaneColumn status="doing" items={doingItems} {...laneHandlers} />
+        <LaneColumn status="done" items={doneItems} {...laneHandlers} />
+        <If when={cancelledItems().length > 0}>
+          <LaneColumn status="cancelled" items={cancelledItems} {...laneHandlers} />
+        </If>
+      </View>
+    </Scroll>
   );
 }

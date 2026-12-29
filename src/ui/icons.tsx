@@ -197,6 +197,8 @@ export interface IconProps {
   size?: number;
   /** Semantic color token used to tint the vector icon (default `"fg-primary"`). */
   color?: IconColorToken;
+  /** Optional dynamic runtime contrast color (e.g. `AccentPresetDto.onMarker`), overriding `color`. */
+  tint?: string;
   /** Optional accessibility label when the icon is meaningful on its own. */
   accessibilityLabel?: string;
   /** Optional test ID for automated checks. */
@@ -205,7 +207,7 @@ export interface IconProps {
   class?: string;
 }
 
-/** Unified SVG icon component tinted strictly from semantic theme tokens. */
+/** Unified SVG icon component tinted from semantic theme tokens or dynamic runtime contrast ink. */
 export function Icon(props: IconProps) {
   const size = () => props.size ?? 16;
   const colorRole = (): IconColorToken => props.color ?? "fg-primary";
@@ -218,7 +220,7 @@ export function Icon(props: IconProps) {
       style={{
         width: size(),
         height: size(),
-        tintColor: token(colorRole()),
+        tintColor: props.tint ?? token(colorRole()),
       }}
     />
   );

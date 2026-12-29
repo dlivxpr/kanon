@@ -125,7 +125,7 @@ function AccentChoices(props: { onSaveError: (failed: boolean) => void }) {
               }`}
             >
               <If when={isSelected()}>
-                <Icon name="check" size={13} color="primary-foreground" />
+                <Icon name="check" size={13} tint={preset().onMarker} />
               </If>
             </BareButton>
           );
