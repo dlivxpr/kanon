@@ -141,8 +141,8 @@ function HomeRow(props: {
           active() ? "bg-accent-soft" : "bg-transparent"
         }`}
       >
-        <Icon name="home" size={14} color={active() ? "accent" : "fg-muted"} />
-        <Text class={`text-[13px] ${active() ? "text-accent" : "text-fg-muted"}`}>首页</Text>
+        <Icon name="home" size={14} color={active() ? "accent-ink" : "fg-muted"} />
+        <Text class={`text-[13px] ${active() ? "text-accent-ink" : "text-fg-muted"}`}>首页</Text>
       </BareButton>
     </View>
   );

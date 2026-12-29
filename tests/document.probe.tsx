@@ -3,6 +3,13 @@ import { computed, mount, signal, Text, View } from "nsh";
 import { DocumentPage } from "../src/document";
 import { ContextPanel } from "../src/shell/context";
 import {
+  dispatchViewAction,
+  DOCUMENT_FIND,
+  DOCUMENT_REPLACE,
+  TOGGLE_READ_EDIT,
+} from "../src/shell/keymap";
+import { TodayView } from "../src/today";
+import {
   activeTab,
   disposeWorkspaceStore,
   initWorkspaceStore,
@@ -12,6 +19,7 @@ import {
   selectTab,
   setPanelChoice,
   setPanelOpen,
+  setTabSelectedDate,
   tabs,
   workspaceInstance,
   workspaceReady,
@@ -75,6 +83,7 @@ async function bootstrapProbe(): Promise<void> {
 
   // Open Tab 1 and Tab 2 pointing at the same Document to verify single-editor locking.
   selectTab(0);
+  setTabSelectedDate(ws.clockSnapshot().today);
   const tab1Id = activeTab().id;
   setPanelOpen(false, false);
   openTab({ kind: "document", id: docId });
@@ -255,6 +264,30 @@ function DocumentProbeApp() {
         >
           恢复任务
         </Text>
+        <Text
+          testID="dispatch-find"
+          role="button"
+          onPress={() => dispatchViewAction(DOCUMENT_FIND)}
+          class="px-2 py-1 text-xs"
+        >
+          菜单查找
+        </Text>
+        <Text
+          testID="dispatch-replace"
+          role="button"
+          onPress={() => dispatchViewAction(DOCUMENT_REPLACE)}
+          class="px-2 py-1 text-xs"
+        >
+          菜单替换
+        </Text>
+        <Text
+          testID="dispatch-toggle-edit"
+          role="button"
+          onPress={() => dispatchViewAction(TOGGLE_READ_EDIT)}
+          class="px-2 py-1 text-xs"
+        >
+          菜单切换编辑
+        </Text>
       </View>
 
       <If when={workspaceReady() && seedSignal() !== null}>
@@ -264,6 +297,9 @@ function DocumentProbeApp() {
             documentId={activeDocId()}
             class="min-w-0 flex-1"
           />
+          <View testID="mounted-today-sync" class="w-[340px] shrink-0 border-l border-border-subtle">
+            <TodayView />
+          </View>
           <If when={panelOpen()}>
             <View class="w-[292px] shrink-0 border-l border-border-subtle">
               <ContextPanel />

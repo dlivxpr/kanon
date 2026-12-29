@@ -355,8 +355,8 @@ function NoteCard(props: {
       <View class="flex-row items-center gap-2">
         <If when={pinned()}>
           <View class="flex-row items-center gap-1">
-            <Icon name="pin" size={12} color="accent" />
-            <Text class="text-[11px] text-accent">已置顶</Text>
+            <Icon name="pin" size={12} color="accent-ink" />
+            <Text class="text-[11px] text-accent-ink">已置顶</Text>
           </View>
         </If>
         <Text class="text-[11px] text-fg-muted tabular-nums">{shortDate()}</Text>

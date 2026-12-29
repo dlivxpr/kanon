@@ -34,7 +34,7 @@ import {
 
 export type { SelectEntry, SelectItem };
 
-/** Visual variants of Kanon's shared button (`ext/kanon-native/src/ui/controls.rs`). */
+/** Visual variants of Kanon's shared button. */
 export type ButtonVariant = "primary" | "positive" | "soft" | "ghost" | "danger";
 
 export type ButtonSize = "sm" | "md";
@@ -105,7 +105,9 @@ export function Button(props: ButtonProps) {
       activeStyle={{ opacity: 0.85, scale: pressScale(PRESS_SCALE_BUTTON) }}
       class={`flex-row items-center justify-center gap-1.5 rounded-full border ${controlMinHClass()} ${
         size() === "sm" ? "px-3 py-0.5" : "px-4 py-1"
-      } ${BUTTON_BG_CLASS[variant()]} transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-50 ${
+      } ${BUTTON_BG_CLASS[variant()]} ${
+        variant() === "soft" ? "selected:border-accent-ink selected:bg-accent-soft" : ""
+      } transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-50 ${
         props.class ?? ""
       }`}
     >
@@ -160,6 +162,7 @@ export interface ChromeButtonProps {
   compact?: boolean;
   disabled?: boolean;
   selected?: boolean;
+  tone?: "default" | "warning";
   expanded?: boolean | null;
   hasPopup?: boolean;
   testID?: string;
@@ -167,9 +170,11 @@ export interface ChromeButtonProps {
   onPress?: () => void;
 }
 
-/** Window topbar/chrome icon button matching `ext/kanon-native/src/ui/chrome.rs`. */
+/** Window topbar/chrome icon button matching Kanon's chrome token contract. */
 export function ChromeButton(props: ChromeButtonProps) {
   const isCompact = () => props.compact ?? false;
+  const iconColor = (): IconColorToken =>
+    props.tone === "warning" ? "warning" : props.selected ? "shell-fg" : "shell-muted";
   return (
     <BaseButton
       testID={props.testID}
@@ -190,7 +195,7 @@ export function ChromeButton(props: ChromeButtonProps) {
       <Icon
         name={props.icon}
         size={isCompact() ? 13 : 16}
-        color={props.selected ? "shell-fg" : "shell-muted"}
+        color={iconColor()}
       />
     </BaseButton>
   );
@@ -201,6 +206,7 @@ export interface PanelIconButtonProps {
   label: string;
   disabled?: boolean;
   selected?: boolean;
+  tone?: "default" | "warning";
   expanded?: boolean | null;
   hasPopup?: boolean;
   testID?: string;
@@ -210,6 +216,8 @@ export interface PanelIconButtonProps {
 
 /** Quiet icon button for interior panels (hover wash + press scale). */
 export function PanelIconButton(props: PanelIconButtonProps) {
+  const iconColor = (): IconColorToken =>
+    props.tone === "warning" ? "warning" : props.selected ? "fg-primary" : "fg-muted";
   return (
     <BaseButton
       testID={props.testID}
@@ -225,7 +233,7 @@ export function PanelIconButton(props: PanelIconButtonProps) {
         props.class ?? ""
       }`}
     >
-      <Icon name={props.icon} size={14} color={props.selected ? "fg-primary" : "fg-muted"} />
+      <Icon name={props.icon} size={14} color={iconColor()} />
     </BaseButton>
   );
 }
@@ -414,7 +422,7 @@ export interface SwitchProps {
   onChange: (checked: boolean) => void;
 }
 
-/** Styled preference switch matching `ext/kanon-native/src/ui/settings.rs`. */
+/** Styled preference switch matching Kanon's Settings control contract. */
 export function Switch(props: SwitchProps) {
   return (
     <BaseSwitch

@@ -1,4 +1,6 @@
 import {
+  cleanup,
+  effect,
   Notifications,
   Scroll,
   signal,
@@ -152,13 +154,20 @@ function LaunchAtLoginControl() {
   const busy = signal(false);
   const notice = signal("");
 
-  void (async () => {
-    try {
-      enabled.set(await Application.launchAtLogin());
-    } catch {
-      enabled.set(false);
-    }
-  })();
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+  });
+  effect(() => {
+    void (async () => {
+      try {
+        const value = await Application.launchAtLogin();
+        if (!disposed) enabled.set(value);
+      } catch {
+        if (!disposed) enabled.set(false);
+      }
+    })();
+  });
 
   return (
     <View class="items-end gap-1">
@@ -352,13 +361,20 @@ function EditorPage(props: { onSaveError: (failed: boolean) => void }) {
 function NotificationsPage(props: { onSaveError: (failed: boolean) => void }) {
   const permission = signal<NotificationPermission | null>(null);
 
-  void (async () => {
-    try {
-      permission.set(await Notifications.permission());
-    } catch {
-      permission.set("unavailable");
-    }
-  })();
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+  });
+  effect(() => {
+    void (async () => {
+      try {
+        const value = await Notifications.permission();
+        if (!disposed) permission.set(value);
+      } catch {
+        if (!disposed) permission.set("unavailable");
+      }
+    })();
+  });
 
   const permissionLabel = () => {
     switch (permission()) {

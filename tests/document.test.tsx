@@ -157,11 +157,15 @@ test("linked task card stays live in reading tab while another tab edits and sur
   await app.press("id:switch-tab-2");
   await app.waitFor("text:此文档正在其他标签页编辑 · 清单项已锁定");
 
-  // Linked Task Card remains interactive on reading tab even while another tab edits.
+  // Linked Task Card remains interactive on reading tab even while another tab edits,
+  // and updates the concurrently mounted Today view live.
   await app.waitFor("text:验证跨视图同步");
-  await app.press("label:完成 验证跨视图同步");
+  await app.waitFor("id:mounted-today-sync >> text:验证跨视图同步");
+  await app.waitFor("id:mounted-today-sync >> text:还有 1 项任务待处理。");
+  await app.press("label:完成 验证跨视图同步 >> nth=0");
   const completed = await waitSnapshot(app, (s) => s.taskStatus === "done");
   expect(completed.taskStatus).toBe("done");
+  await app.waitFor("id:mounted-today-sync >> text:还有 0 项任务待处理。");
 
   // Trash degrades card; restore recovers live card.
   await app.press("id:simulate-trash-task");
@@ -207,4 +211,33 @@ test("document markdown and html export invoke native save dialog and stay silen
   await app.press("text:导出 HTML");
   await app.waitUntil(() => calls.length === 2, { timeout: 5000 });
   expect(calls[1].fileName).toBe("测试文档.html");
+});
+
+test("macOS menu view actions trigger Document find, replace, and read/edit toggle", async () => {
+  const ws = createIsolatedWorkspace("kanon-doc-view-actions");
+  const clockTime = floatingLocalTimeMs("2026-11-20 13:00");
+
+  const app = await ws.openApp("./document.probe.tsx", { clockTime });
+  await app.waitFor("label:文档正文");
+  await app.waitFor("label:编辑");
+
+  // Dispatching DOCUMENT_FIND opens the find bar inside DocumentCanvas.
+  await app.press("id:dispatch-find");
+  await app.waitFor("id:document-find-input");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:document-find-input", { state: "gone" });
+
+  // Dispatching TOGGLE_READ_EDIT enters edit mode.
+  await app.press("id:dispatch-toggle-edit");
+  await app.waitFor("label:完成");
+
+  // Dispatching DOCUMENT_REPLACE opens replace bar in edit mode.
+  await app.press("id:dispatch-replace");
+  await app.waitFor("id:document-replace-input");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:document-replace-input", { state: "gone" });
+
+  // Dispatching TOGGLE_READ_EDIT returns to read mode.
+  await app.press("id:dispatch-toggle-edit");
+  await app.waitFor("label:编辑");
 });

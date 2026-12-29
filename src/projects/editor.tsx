@@ -357,7 +357,7 @@ export function ProjectEditorView(props: { editingId: number | null }) {
                       }`}
                     >
                       <Text
-                        class={`text-xs ${active() ? "text-accent" : "text-fg-body"}`}
+                        class={`text-xs ${active() ? "text-accent-ink" : "text-fg-body"}`}
                       >
                         {opt().label}
                       </Text>

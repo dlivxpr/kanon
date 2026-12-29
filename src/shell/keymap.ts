@@ -1,6 +1,6 @@
 import { cleanup, keymap, platform, signal } from "nsh";
 
-/** Canonical action identifiers matching `ext/kanon-native/src/shell/keymap.rs`. */
+/** Canonical action identifiers for Kanon workbench and document shortcuts. */
 export const OPEN_SEARCH = "workspace::OpenSearch";
 export const OPEN_SETTINGS = "workspace::OpenSettings";
 export const NEW_TAB = "workspace::NewTab";
@@ -173,14 +173,28 @@ export function registerWorkbenchShortcuts(dispatch: ShortcutDispatch): () => vo
   return dispose;
 }
 
-// Lightweight reactive bus letting macOS menus trigger view-scoped actions.
+// Lightweight event bus letting macOS menus trigger view-scoped actions.
 const viewActionSignal = signal<{ seq: number; action: ShortcutActionId } | null>(null);
+const viewActionListeners = new Set<(action: ShortcutActionId) => void>();
 let viewActionSeq = 0;
+
+/** Subscribes to view-scoped shortcut actions (auto-unsubscribes on owner cleanup). */
+export function onViewAction(listener: (action: ShortcutActionId) => void): () => void {
+  viewActionListeners.add(listener);
+  const dispose = () => {
+    viewActionListeners.delete(listener);
+  };
+  cleanup(dispose);
+  return dispose;
+}
 
 /** Dispatches a view-scoped shortcut action (e.g. from macOS application menu). */
 export function dispatchViewAction(action: ShortcutActionId): void {
   viewActionSeq += 1;
   viewActionSignal.set({ seq: viewActionSeq, action });
+  for (const listener of [...viewActionListeners]) {
+    listener(action);
+  }
 }
 
 /** Latest dispatched view-scoped action (tracked). */

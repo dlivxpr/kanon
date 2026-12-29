@@ -35,6 +35,7 @@ import {
   type Tab,
 } from "../store";
 import {
+  BareButton,
   ChromeButton,
   DragPreviewCapsule,
   DURATION_INSTANT_CLASS,
@@ -363,12 +364,13 @@ function PanelModes() {
       <If when={isNarrow()}>
         <Menu
           trigger={
-            <View
+            <BareButton
               accessibilityLabel="选择面板模式"
-              class="size-8 items-center justify-center rounded-(--radius-row) hover:bg-shell-surface"
+              hasPopup={true}
+              class="size-8 items-center justify-center rounded-(--radius-row) hover:bg-shell-surface focus-visible:outline-2 focus-visible:outline-accent-ink"
             >
               <Icon name="outline" size={16} color="shell-muted" />
-            </View>
+            </BareButton>
           }
         >
           <If when={isDocument()}>

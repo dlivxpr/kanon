@@ -1,9 +1,8 @@
 //! Standalone `DocumentCanvas` native component bound directly to a live
 //! `KanonWorkspace` by numeric `workspaceId`.
 //!
-//! Zero dependency on `crate::shell::Store`: all SQLite reads/writes,
-//! single-editor locks, drafts, IME composition flags, and revision
-//! checkpoints flow through `crate::bridge::registry`.
+//! All SQLite reads/writes, single-editor locks, drafts, IME composition flags,
+//! and revision checkpoints flow through `crate::bridge::registry`.
 
 use std::sync::Arc;
 use std::time::Duration;

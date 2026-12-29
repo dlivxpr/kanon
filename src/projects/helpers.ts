@@ -10,7 +10,7 @@ import type {
 import { parseIsoDate } from "../today/date";
 import { DATE_CORRECTION } from "../ui";
 
-/** Preset Project data colors matching `ext/kanon-native/src/projects/mod.rs`. */
+/** Preset Project data colors. */
 export const PROJECT_COLORS: readonly { value: string; name: string }[] = [
   { value: "#547093", name: "岩蓝" },
   { value: "#80ad8d", name: "苔绿" },

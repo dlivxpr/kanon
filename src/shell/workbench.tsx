@@ -38,7 +38,7 @@ import {
   workspaceInstance,
   workspaceRevision,
 } from "../store";
-import { DrawerBackdrop, DrawerShell, Panel, parseDensityMode } from "../ui";
+import { DrawerBackdrop, DrawerShell, Panel, parseDensityMode, showAlertDialog } from "../ui";
 import { ContextPanel } from "./context";
 import { CreateDialogHost } from "./create";
 import {
@@ -130,7 +130,18 @@ function useDesktopIntegrations(getWindow: () => WindowRef | null): void {
     }
   });
 
-  installDesktopLifecycle({ getWindow });
+  let exportBusy = false;
+
+  installDesktopLifecycle({
+    getWindow,
+    onQuitBlocked: (reason) => {
+      void showAlertDialog({
+        title: "暂时无法退出",
+        description: reason,
+        actions: [{ id: "ok", label: "知道了", role: "default" }],
+      });
+    },
+  });
 
   registerDesktopMenus({
     getWindow,
@@ -145,17 +156,39 @@ function useDesktopIntegrations(getWindow: () => WindowRef | null): void {
     openCreate: (mode) => openCreate(mode),
     openQuickNotes: () => openOrFocus({ kind: "quickNotes" }),
     exportBackup: () => {
+      if (exportBusy) return;
+      exportBusy = true;
       void (async () => {
-        const ws = workspaceInstance();
-        if (!ws) return;
-        const today = ws.clockSnapshot().today;
-        const dest = await FileDialog.saveFile({
-          title: "导出工作区备份",
-          fileName: `kanon-${today}.sqlite3`,
-          filters: [{ name: "SQLite Backup", extensions: ["sqlite3", "db"] }],
-        });
-        if (!dest) return;
-        await requireWorkspace().exportBackup(dest);
+        try {
+          const ws = workspaceInstance();
+          if (!ws) return;
+          const today = ws.clockSnapshot().today;
+          const dest = await FileDialog.saveFile({
+            title: "导出工作区备份",
+            fileName: `kanon-${today}.sqlite3`,
+            filters: [{ name: "SQLite 备份", extensions: ["sqlite3", "db"] }],
+          });
+          if (!dest) return;
+          await requireWorkspace().exportBackup(dest);
+          void showAlertDialog({
+            title: "备份已导出",
+            description: `已保存到 ${dest}`,
+            actions: [{ id: "ok", label: "知道了", role: "default" }],
+          });
+        } catch (err) {
+          const raw = String(err);
+          const message =
+            raw.includes("AlreadyExists") || raw.includes("File exists") || raw.includes("EEXIST")
+              ? "文件已存在。请选择一个新文件名。"
+              : "无法保存备份。请检查目标文件夹是否可写，然后重试。";
+          void showAlertDialog({
+            title: "导出备份失败",
+            description: message,
+            actions: [{ id: "ok", label: "知道了", role: "default" }],
+          });
+        } finally {
+          exportBusy = false;
+        }
       })();
     },
     openSearch: () => setSearchOpen(true),

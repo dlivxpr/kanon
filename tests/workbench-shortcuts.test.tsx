@@ -31,9 +31,60 @@ test("workbench global shortcuts control palette, tabs, sidebar, panel, and sett
   await app.keyboard.press("cmd+.");
   await app.waitFor("id:context-pane");
 
+  // Mod+\ toggles sidebar collapse/expand.
+  const expandedSidebar = app.layout("id:nav-今天")!;
+  await app.keyboard.press("cmd+\\");
+  await app.waitUntil(
+    () => (app.layout("id:nav-今天")?.width ?? expandedSidebar.width) < expandedSidebar.width,
+    { timeout: 2000 },
+  );
+  await app.keyboard.press("cmd+\\");
+  await app.waitUntil(
+    () => (app.layout("id:nav-今天")?.width ?? 0) >= expandedSidebar.width,
+    { timeout: 2000 },
+  );
+
   // Mod+, opens Settings.
   await app.keyboard.press("cmd+,");
   await app.waitFor("label:标签页 设置");
+});
+
+test("document-scoped shortcuts mod+e, mod+f, and cmd+alt+f control read/edit and find/replace", async () => {
+  const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos" });
+  await app.waitFor("id:window-topbar");
+
+  // Create a Knowledge Base and Document so DocumentCanvas mounts.
+  await app.press("label:快速新建");
+  await app.waitFor("role:dialog[快速新建]");
+  await app.press("role:dialog[快速新建] >> label:新建知识库");
+  await app.type("label:名称", "快捷键手册");
+  await app.press("role:dialog[新建知识库] >> role:button[创建]");
+  await app.waitFor("label:标签页 快捷键手册");
+
+  await app.press("label:快速新建");
+  await app.waitFor("role:dialog[快速新建]");
+  await app.press("role:dialog[快速新建] >> label:新建文档");
+  await app.type("label:名称", "测试快捷键文档");
+  await app.press("role:dialog[新建文档] >> role:button[创建]");
+  await app.waitFor("label:完成");
+
+  // Mod+E toggles edit -> read -> edit.
+  await app.keyboard.press("cmd+e");
+  await app.waitFor("label:编辑");
+  await app.keyboard.press("cmd+e");
+  await app.waitFor("label:完成");
+
+  // Mod+F opens find bar inside DocumentCanvas.
+  await app.keyboard.press("cmd+f");
+  await app.waitFor("id:document-find-input");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:document-find-input", { state: "gone" });
+
+  // Cmd+Alt+F opens replace bar in edit mode.
+  await app.keyboard.press("cmd+alt+f");
+  await app.waitFor("id:document-replace-input");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:document-replace-input", { state: "gone" });
 });
 
 test("native TSX drag-and-drop reorders tabs while preserving active tab identity", async () => {

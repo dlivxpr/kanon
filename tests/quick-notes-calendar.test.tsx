@@ -145,9 +145,9 @@ test("Quick Notes: Escape cancels convert dialog, convert archives note, extract
   // Verify the original note moved to 已归档 and its checklist is read-only.
   await app.press("id:nav-小记");
   await app.waitFor("id:quick-notes-heading");
-  expect(app.shows("待转文档小记")).toBe(false);
+  expect(app.shows("id:quick-notes-list >> text:待转文档小记")).toBe(false);
   await app.press("label:已归档");
-  await app.waitFor("text:待转文档小记");
+  await app.waitFor("id:quick-notes-list >> text:待转文档小记");
   await app.waitFor("text:已完成条目");
 
   // Open a focused single Quick Note route via the right panel recent notes list.
@@ -220,7 +220,7 @@ test("Calendar: range switching, period navigation, scheduled/due tasks, quick-a
   await app.waitFor("id:calendar-day-2026-11-22 >> text:提交季度报告");
 
   // Clicking a task chip opens Task Detail cleanly.
-  await app.press("label:打开任务 日历评审会议");
+  await app.press("id:calendar-day-2026-11-20 >> label:打开任务 日历评审会议");
   await app.waitFor("任务详情");
   await app.press("关闭任务详情");
 

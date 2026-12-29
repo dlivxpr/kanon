@@ -60,3 +60,46 @@ test("middle-click closes unpinned tab, opens nav in new tab, and mouse back/for
   await app.press("id:tab-chip-2", { button: "middle" });
   await app.waitFor("id:tab-chip-2", { state: "gone" });
 });
+
+test("topbar mini calendar button opens calendar mode, switches months, and selects a day", async () => {
+  const app = await open("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+  });
+  await app.waitFor("id:window-topbar");
+  await app.waitFor("id:context-pane >> text:任务速览");
+
+  // Clicking topbar 迷你日历 switches right context panel to Mini Calendar (not Overview).
+  await app.press("label:迷你日历");
+  await app.waitFor("id:context-pane >> text:迷你日历");
+  expect(app.shows("id:context-pane >> text:任务速览")).toBe(false);
+  await app.waitFor("id:context-pane >> id:mini-calendar-month");
+  const initialMonth = app.texts("id:context-pane >> id:mini-calendar-month")[0] ?? "";
+  expect(initialMonth).toMatch(/^\d{4}年\d{1,2}月$/);
+  expect(app.shows("id:context-pane >> text:周一")).toBe(true);
+  expect(app.shows("id:context-pane >> text:周日")).toBe(true);
+
+  // Switch to next month and verify heading changes.
+  await app.press("id:context-pane >> label:下个月");
+  await app.waitUntil(
+    () => (app.texts("id:context-pane >> id:mini-calendar-month")[0] ?? "") !== initialMonth,
+    { timeout: 2000 },
+  );
+  const nextMonth = app.texts("id:context-pane >> id:mini-calendar-month")[0] ?? "";
+
+  // Click day 15 of that month and verify it updates the active tab's selected date on Today.
+  const match = /^(\d{4})年(\d{1,2})月$/.exec(nextMonth);
+  expect(match).not.toBeNull();
+  const targetYear = Number(match![1]);
+  const targetMonth = Number(match![2]);
+  await app.press(`id:context-pane >> label:${targetYear}年${targetMonth}月15日`);
+  await app.waitFor(`text:${targetMonth}月15日`);
+
+  // Returning to previous month restores the initial month heading.
+  await app.press("id:context-pane >> label:上个月");
+  await app.waitUntil(
+    () => (app.texts("id:context-pane >> id:mini-calendar-month")[0] ?? "") === initialMonth,
+    { timeout: 2000 },
+  );
+});

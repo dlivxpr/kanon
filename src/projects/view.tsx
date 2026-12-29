@@ -145,7 +145,7 @@ function ProjectHeader(props: { projectId: number; isTrashed: () => boolean }) {
             icon={favorite() ? "starFilled" : "star"}
             label="收藏项目"
             selected={favorite()}
-            class={favorite() ? "text-warning" : ""}
+            tone={favorite() ? "warning" : "default"}
             onPress={() =>
               requireWorkspace().setProjectFavorite(props.projectId, !favorite())
             }

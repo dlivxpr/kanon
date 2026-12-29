@@ -1,6 +1,6 @@
 import type { IconName } from "../ui/icons";
 
-/** Every destination a workbench tab can show (mirrors `ext/kanon-native/src/shell/tabs.rs`). */
+/** Every destination a workbench tab can show. */
 export type Route =
   | { kind: "start" }
   | { kind: "today" }
