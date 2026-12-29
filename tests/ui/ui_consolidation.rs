@@ -453,3 +453,71 @@ fn reduce_motion_updates_reactively_across_controls_popups_dialogs_and_kanban() 
     let _ = std::fs::remove_file(path);
     Ok(())
 }
+
+#[test]
+fn editor_non_prose_inputs_disable_auto_correct_while_title_keeps_default() -> Result<(), String> {
+    let path = temp_db("editor-autocorrect");
+    seed(&path, NOW, |ws| {
+        let book = ws.create_knowledge_base("研发手册").unwrap();
+        let doc = ws.create_document(book.id, None, "设计稿").unwrap();
+        ws.save_document(doc.id, "设计稿", "正文内容").unwrap();
+    });
+
+    let mut app = start(&path, NOW);
+    let observed = Arc::new(Mutex::new(Vec::<(String, bool)>::new()));
+    let observed_obs = Arc::clone(&observed);
+    app.observe(move |_step, batch| {
+        let mut guard = observed_obs.lock().unwrap();
+        for item in &batch.items {
+            if let MountItem::Input { config, .. } = item {
+                guard.push((config.placeholder.clone(), config.auto_correct));
+            }
+        }
+    });
+
+    app.wait_for("今天")?;
+    app.press("label:研发手册")?;
+    app.wait_for("设计稿")?;
+    app.press("label:设计稿 >> nth=0")?;
+    app.wait_for("正文内容")?;
+
+    // Enter edit mode so the document title input and insert popover mount.
+    app.press("编辑")?;
+    app.wait_for("label:插入卡片")?;
+    app.press("label:插入卡片")?;
+    app.wait_for("label:搜索插入内容")?;
+    app.press_key("escape")?;
+
+    // Open document find bar (`mod+f`).
+    app.press_key("mod+f")?;
+    app.wait_for("id:document-find-input")?;
+
+    let inputs = observed.lock().unwrap().clone();
+    let find_last = |placeholder: &str| {
+        inputs
+            .iter()
+            .rev()
+            .find(|(ph, _)| ph == placeholder)
+            .map(|(_, auto_correct)| *auto_correct)
+    };
+
+    assert_eq!(
+        find_last("请输入标题"),
+        Some(true),
+        "document title is natural language and must keep auto_correct on: {inputs:?}"
+    );
+    assert_eq!(
+        find_last("搜索插入内容"),
+        Some(false),
+        "insert popover search is non-prose and must disable auto_correct: {inputs:?}"
+    );
+    assert_eq!(
+        find_last("查找…"),
+        Some(false),
+        "document find input is non-prose and must disable auto_correct: {inputs:?}"
+    );
+
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}

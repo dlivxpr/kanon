@@ -1,6 +1,8 @@
 //! The window and workspace navigation icon family.
 
-use nsh_base::{ButtonElement, button, theme, tooltip};
+use nsh_base::{ButtonElement, button, tooltip};
+#[allow(unused_imports)] // Re-exported for shell command palette migration (#53).
+pub(crate) use nsh_base::CommandItem;
 use nsh_core::{
     PointerEvents,
     element::{ImageSrc, Svg},
@@ -217,15 +219,15 @@ pub fn hint(label: impl IntoReactive<SharedString>) -> nsh_base::TooltipElement 
         .placement(Placement::Bottom)
         .px_2()
         .py_1()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .border_1()
         .border_color(tokens::border_default)
-        .bg(move || theme().popover)
+        .bg(tokens::popover_bg)
         .child(
             text(label)
                 .allow_font_scaling(false)
                 .text_size(px(12.0))
-                .text_color(move || theme().popover_foreground),
+                .text_color(tokens::popover_fg),
         )
 }
 
@@ -240,7 +242,7 @@ pub fn chrome_button(
         .flex_shrink(0.0)
         .items_center()
         .justify_center()
-        .rounded(tokens::radius_row())
+        .rounded(tokens::radius_row)
         .text_color(tokens::shell_muted)
         .hover(|s| s.bg(tokens::shell_surface).text_color(tokens::shell_fg))
         .active(|s| s.bg(tokens::shell_surface_active).scale(press_scale(0.95)))
@@ -285,8 +287,8 @@ pub fn search_dialog(
                 .max_w(px(520.0))
                 .p_3()
                 .gap_2()
-                .bg(move || theme().popover)
-                .rounded(tokens::radius_card())
+                .bg(tokens::popover_bg)
+                .rounded(tokens::radius_card)
                 .border_1()
                 .border_color(tokens::border_default)
                 .shadow_lg()
