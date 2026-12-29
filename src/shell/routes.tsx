@@ -21,7 +21,9 @@ import {
   type Route,
 } from "../store";
 import { CalendarView } from "../calendar";
+import { FavoritesView, TagsView, TrashView } from "../collections";
 import { QuickNotesView } from "../quick-notes";
+import { SettingsView } from "../settings";
 import { TasksView } from "../tasks";
 import { TodayView } from "../today";
 import { UpcomingView } from "../upcoming";
@@ -188,23 +190,26 @@ export const ROUTE_RENDERERS: Record<Route["kind"], RouteRenderer> = {
   quickNote: (ctx) => (
     <QuickNotesView focusedId={ctx.route.kind === "quickNote" ? ctx.route.id : null} />
   ),
-  favorites: renderLegacy,
-  tags: renderLegacy,
-  tag: renderLegacy,
+  favorites: () => <FavoritesView />,
+  tags: () => <TagsView />,
+  tag: () => <TagsView />,
   knowledgeBases: renderLegacy,
   book: renderLegacy,
   document: renderLegacy,
   project: renderLegacy,
   projectEditor: renderLegacy,
-  trash: renderLegacy,
-  settings: renderLegacy,
+  trash: () => <TrashView />,
+  settings: () => <SettingsView />,
 };
 
 /** Renders the active workbench route from `ROUTE_RENDERERS`, keeping `LegacyRouteHost` mounted across legacy routes. */
 export function RouteOutlet(props: RouteRenderContext): JSX.Element {
   const nonLegacyKind = computed<Route["kind"] | null>(() => {
     const renderer = ROUTE_RENDERERS[props.route.kind];
-    return renderer === renderLegacy ? null : props.route.kind;
+    if (renderer === renderLegacy) return null;
+    // Keep TagsView mounted across `tags` <-> `tag` switches so detail state updates reactively.
+    if (props.route.kind === "tag") return "tags";
+    return props.route.kind;
   });
 
   return (
