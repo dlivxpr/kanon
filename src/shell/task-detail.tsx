@@ -151,7 +151,7 @@ function DateTimeEditor(props: {
         <Input
           autoCorrect={false}
           value={timeDraft()}
-          placeholder="时分 (HH:MM)"
+          placeholder="HH:MM"
           accessibilityLabel={`${props.label}时间`}
           class="w-20 min-h-7.5 px-2 text-[13px] tabular-nums"
           onChange={(e) => {

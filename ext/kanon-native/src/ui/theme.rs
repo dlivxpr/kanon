@@ -19,20 +19,9 @@ macro_rules! token {
     };
 }
 
-token!(shell_bg, "shell-bg", background);
-token!(shell_surface, "shell-surface", muted);
-token!(shell_surface_active, "shell-surface-active", secondary);
-token!(shell_fg, "shell-fg", foreground);
-token!(shell_muted, "shell-muted", muted_foreground);
-token!(shell_border, "shell-border", border);
-token!(brand_bg, "brand-bg", secondary);
-token!(brand_fg, "brand-fg", secondary_foreground);
 token!(panel_bg, "panel-bg", background);
 token!(panel_subtle, "panel-subtle", muted);
 token!(panel_raised, "panel-raised", card);
-token!(daybreak_bg, "daybreak-bg", card);
-token!(daybreak_art, "daybreak-art", muted_foreground);
-token!(daybreak_fg, "daybreak-fg", foreground);
 token!(control_bg, "control-bg", secondary);
 token!(control_hover, "control-hover", accent);
 token!(fg_primary, "fg-primary", foreground);
@@ -49,19 +38,12 @@ token!(
     "positive-foreground",
     primary_foreground
 );
-token!(warning, "warning", primary);
-token!(warning_soft, "warning-soft", secondary);
 token!(info, "info", primary);
 token!(info_soft, "info-soft", secondary);
-token!(danger, "danger", destructive);
 
 // ---------------------------------------------------------------------
 // Main accent presets (docs/ui-design.md §5)
 // ---------------------------------------------------------------------
-
-/// The persistence key of the default accent preset: `theme.json`'s
-/// shipped coral, what every surface draws until a choice is persisted.
-pub const DEFAULT_ACCENT_KEY: &str = "coral";
 
 /// The persistence key that subscribes the main accent to the OS accent color.
 pub const SYSTEM_ACCENT_KEY: &str = "system";
@@ -166,12 +148,6 @@ impl AccentPreset {
     /// `accent-soft`: the highlighted wash of each scheme.
     pub fn soft_color(&self) -> AdaptiveColor {
         AdaptiveColor::new(preset_hex(self.soft_light), preset_hex(self.soft_dark))
-    }
-
-    /// The picker's check glyph: readable on the marker disc.
-    pub fn on_marker_color(&self) -> AdaptiveColor {
-        let on_marker = preset_hex(self.on_marker);
-        AdaptiveColor::new(on_marker, on_marker)
     }
 }
 
@@ -441,27 +417,6 @@ pub enum UiFont {
 }
 
 impl UiFont {
-    /// The three choices in settings order (docs/kanon.html).
-    pub const ALL: [UiFont; 3] = [UiFont::System, UiFont::Rounded, UiFont::Serif];
-
-    /// The workspace-preference value (`PREF_UI_FONT`).
-    pub const fn key(self) -> &'static str {
-        match self {
-            UiFont::System => "system",
-            UiFont::Rounded => "rounded",
-            UiFont::Serif => "serif",
-        }
-    }
-
-    /// The settings label.
-    pub const fn label(self) -> &'static str {
-        match self {
-            UiFont::System => "系统默认",
-            UiFont::Rounded => "圆润无衬线",
-            UiFont::Serif => "衬线阅读",
-        }
-    }
-
     /// The choice the key names; `None` and unknown keys are the system
     /// font (the shipped `theme.json` stack).
     pub fn from_key(key: Option<&str>) -> UiFont {
@@ -511,25 +466,6 @@ pub enum Density {
 }
 
 impl Density {
-    /// The two choices in settings order (docs/kanon.html).
-    pub const ALL: [Density; 2] = [Density::Comfortable, Density::Compact];
-
-    /// The workspace-preference value (`PREF_DENSITY`).
-    pub const fn key(self) -> &'static str {
-        match self {
-            Density::Comfortable => "comfortable",
-            Density::Compact => "compact",
-        }
-    }
-
-    /// The settings label.
-    pub const fn label(self) -> &'static str {
-        match self {
-            Density::Comfortable => "舒适",
-            Density::Compact => "紧凑",
-        }
-    }
-
     /// The choice the key names; `None` and unknown keys are comfortable.
     pub fn from_key(key: Option<&str>) -> Density {
         match key {
@@ -553,11 +489,6 @@ pub fn density() -> Density {
     }
 }
 
-/// Whether the density setting is compact; for `style_when`/`when`.
-pub fn is_compact() -> impl Fn() -> bool + Copy + 'static {
-    move || density() == Density::Compact
-}
-
 /// Buttons and input fields (docs/ui-design.md §5.2): 32 pt standard,
 /// 28 pt compact.
 pub fn control_h() -> impl Fn() -> Points + Copy + 'static {
@@ -570,52 +501,9 @@ pub fn control_h() -> impl Fn() -> Points + Copy + 'static {
     }
 }
 
-/// Task and list rows (docs/ui-design.md §5.2): 50 pt standard,
-/// 42 pt compact.
-pub fn row_min_h() -> impl Fn() -> Points + Copy + 'static {
-    move || {
-        px(if density() == Density::Compact {
-            42.0
-        } else {
-            50.0
-        })
-    }
-}
-
-/// Sidebar nav and catalog rows (docs/ui-design.md §5.2: 32–34 pt
-/// standard; docs/kanon.html compact side items 28 pt).
-pub fn side_row_h() -> impl Fn() -> Points + Copy + 'static {
-    move || {
-        px(if density() == Density::Compact {
-            28.0
-        } else {
-            32.0
-        })
-    }
-}
-
-pub fn overlay() -> AdaptiveColor {
-    shell_bg().opacity(0.48)
-}
-
-/// Base window/surface background (`theme().background`).
-pub fn background() -> AdaptiveColor {
-    theme().background
-}
-
 /// Fully transparent color derived from the active background token.
 pub fn transparent() -> AdaptiveColor {
     theme().background.opacity(0.0)
-}
-
-/// Translucent backdrop scrim behind narrow-window overlay drawers.
-pub fn drawer_scrim() -> AdaptiveColor {
-    theme().background.opacity(0.35)
-}
-
-/// Elevated card surface (`theme().card`).
-pub fn card_bg() -> AdaptiveColor {
-    theme().card
 }
 
 /// Floating popover, menu, and tooltip surface (`theme().popover`).
@@ -633,16 +521,6 @@ pub fn muted_fg() -> AdaptiveColor {
     theme().muted_foreground
 }
 
-/// Foreground drawn on primary/danger solid fills (`theme().primary_foreground`).
-pub fn primary_fg() -> AdaptiveColor {
-    theme().primary_foreground
-}
-
-/// Base destructive color (`theme().destructive`).
-pub fn destructive() -> AdaptiveColor {
-    theme().destructive
-}
-
 /// Base control corner radius (`theme().radius`).
 pub fn radius_control() -> Points {
     theme().radius
@@ -651,11 +529,6 @@ pub fn radius_control() -> Points {
 /// A radius token in points (e.g. `radius-card` = 12).
 pub fn radius(token: &str, fallback: f32) -> Points {
     px(theme().number(token).unwrap_or(fallback))
-}
-
-/// The main panel corner (`radius-panel` = 14).
-pub fn radius_panel() -> Points {
-    radius("radius-panel", 14.0)
 }
 
 /// Cards, popups and date cells (`radius-card` = 12).

@@ -7,7 +7,7 @@ use nsh_core::element::AdaptiveColor;
 use nsh_core::platform::{Appearance, Locale};
 use nsh_core::prelude::*;
 
-use crate::shell::store::preferences::completion_tone_wav;
+use crate::sound::completion_tone_wav;
 use crate::ui::theme::{
     ACCENT_PRESETS, TEXT_SIZE_PRESETS, apply_text_size, apply_theme_preferences,
     derive_system_accent as theme_derive_system_accent,

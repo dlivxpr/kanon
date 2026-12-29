@@ -8,11 +8,11 @@ use std::sync::Arc;
 use nsh_core::element::{Instance, Signal, blocking};
 use nsh_core::prelude::*;
 
-use crate::desktop::workspace_clock;
+use crate::clock::workspace_clock;
 use crate::domain::{
     Clock, FixedClock, KnowledgeBasePatch, LocalDateTime, Workspace, WorkspaceError,
 };
-use crate::shell::appearance::text_import::{portable_markdown, read_text};
+use crate::text_import::{portable_markdown, read_text};
 
 use super::dto::{
     BackupInspectionDto, BookStatsDto, CatalogEntryDto, CatalogNodeDto, ClockSnapshotDto,

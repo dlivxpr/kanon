@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 env:
-  # Pinned to the `nsh-*` crate versions in Cargo.toml; keep in sync on upgrades.
+  # Pinned to the `nsh-*` crate versions in ext/kanon-native/Cargo.toml and nsh.json; keep in sync on upgrades.
   NSH_VERSION: v0.11.1
 
 jobs:
@@ -44,14 +44,14 @@ jobs:
             exit 0
           fi
           changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-          if echo "$changed" | grep -qE '^(src/document/|src/ui/editor\.rs|App\.test\.tsx|EditorComposition\.test\.tsx|Cargo\.(toml|lock)|nsh\.json|\.github/workflows/ci\.yml)'; then
+          if echo "$changed" | grep -qE '^(App\.tsx|src/|ext/kanon-native/|tests/|App\.test\.tsx|EditorComposition\.test\.tsx|nsh\.(json|lock)|theme\.json|\.github/workflows/ci\.yml)'; then
             echo "run_e2e=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_e2e=false" >> "$GITHUB_OUTPUT"
           fi
 
   macos:
-    name: macOS - clippy, nsh check, cargo test
+    name: macOS - clippy, cargo test, nsh check, nsh build
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
@@ -66,6 +66,7 @@ jobs:
         uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: ci-rust-${{ env.NSH_VERSION }}-v1
+          workspaces: ext/kanon-native
           cache-directories: .nsh/rust/target
 
       - name: Install NSH CLI (${{ env.NSH_VERSION }})
@@ -86,17 +87,29 @@ jobs:
             *) echo "Expected NSH $NSH_VERSION" >&2; exit 1 ;;
           esac
 
-      - name: cargo clippy (zero warnings)
+      - name: cargo clippy (kanon-native, zero warnings)
+        working-directory: ext/kanon-native
         run: cargo clippy --all-targets -- -D warnings
+
+      - name: cargo test (kanon-native)
+        working-directory: ext/kanon-native
+        run: cargo test
 
       - name: nsh check
         run: nsh check
 
-      - name: cargo test
-        run: cargo test
+      - name: nsh build (zero warnings)
+        shell: bash
+        run: |
+          output=$(nsh build 2>&1)
+          echo "$output"
+          if echo "$output" | grep -qiE '(^|[[:space:]])(warn|warning):|undocumented'; then
+            echo "nsh build emitted warnings" >&2
+            exit 1
+          fi
 
   windows:
-    name: Windows - clippy, nsh check, cargo test
+    name: Windows - clippy, cargo test, nsh check, nsh build
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -111,6 +124,7 @@ jobs:
         uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: ci-rust-${{ env.NSH_VERSION }}-v1
+          workspaces: ext/kanon-native
           cache-directories: .nsh/rust/target
 
       - name: Install NSH CLI (${{ env.NSH_VERSION }})
@@ -131,17 +145,28 @@ jobs:
             throw "Expected NSH $env:NSH_VERSION"
           }
 
-      - name: cargo clippy (zero warnings)
+      - name: cargo clippy (kanon-native, zero warnings)
+        working-directory: ext/kanon-native
         run: cargo clippy --all-targets -- -D warnings
+
+      - name: cargo test (kanon-native)
+        working-directory: ext/kanon-native
+        run: cargo test
 
       - name: nsh check
         run: nsh check
 
-      - name: cargo test
-        run: cargo test
+      - name: nsh build (zero warnings)
+        shell: pwsh
+        run: |
+          $output = (nsh build 2>&1) | Out-String
+          Write-Host $output
+          if ($output -match '(?im)(^|\s)(warn|warning):|undocumented') {
+            throw 'nsh build emitted warnings'
+          }
 
   macos-e2e:
-    name: macOS - NSH E2E & native composition
+    name: macOS - NSH test suite & native composition
     needs: scope
     if: needs.scope.outputs.run_e2e == 'true'
     runs-on: macos-latest
@@ -156,6 +181,7 @@ jobs:
         uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: ci-e2e-${{ env.NSH_VERSION }}-v1
+          workspaces: ext/kanon-native
           cache-directories: .nsh/rust/target
 
       - name: Install NSH CLI (${{ env.NSH_VERSION }})
@@ -165,8 +191,8 @@ jobs:
           curl -fsSL "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/install.sh" | sh
           echo "$NSH_INSTALL_DIR/bin" >> "$GITHUB_PATH"
 
-      - name: nsh test App.test.tsx
-        run: nsh test App.test.tsx
+      - name: nsh test (full TSX + Rust suite)
+        run: nsh test
 
       - name: macOS Document composition test
         shell: bash
@@ -191,6 +217,7 @@ jobs:
         uses: Swatinem/rust-cache@v2.9.3
         with:
           shared-key: ci-e2e-${{ env.NSH_VERSION }}-v1
+          workspaces: ext/kanon-native
           cache-directories: .nsh/rust/target
 
       - name: Install NSH CLI (${{ env.NSH_VERSION }})

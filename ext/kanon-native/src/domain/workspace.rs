@@ -1056,18 +1056,6 @@ impl Workspace {
             .optional()?)
     }
 
-    pub(crate) fn knowledge_base_is_trashed(&self, id: i64) -> Result<bool> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT trashed_at IS NOT NULL FROM knowledge_bases WHERE id = ?",
-                params![id],
-                |row| row.get(0),
-            )
-            .optional()?
-            .unwrap_or(false))
-    }
-
     /// Applies a partial edit to a Knowledge Base.
     pub fn update_knowledge_base(
         &mut self,
@@ -2350,10 +2338,6 @@ impl Workspace {
                 project_from_row,
             )
             .optional()?)
-    }
-
-    pub(crate) fn active_project(&self, id: i64) -> Result<Option<Project>> {
-        active_project(&self.conn, id)
     }
 
     /// Applies a partial edit to a Project. Setting a binding to `None`

@@ -996,8 +996,8 @@ fn reading_canvas(
         },
         move |_| request_edit(),
     );
-    crate::shell::keymap::on_key_with_action(
-        crate::shell::keymap::TOGGLE_READ_EDIT,
+    super::keymap::on_key_with_action(
+        super::keymap::TOGGLE_READ_EDIT,
         KeyOptions {
             when: When::Always,
             over_focused: OverFocused::Always,
@@ -1028,8 +1028,8 @@ fn reading_canvas(
     let last_outline_nonce = stored(0_u64);
     let last_find_nonce = stored(0_u64);
 
-    crate::shell::keymap::on_key_with_action(
-        crate::shell::keymap::DOCUMENT_FIND,
+    super::keymap::on_key_with_action(
+        super::keymap::DOCUMENT_FIND,
         KeyOptions {
             when: When::Always,
             over_focused: OverFocused::Always,
@@ -1246,8 +1246,8 @@ fn editing_canvas(
     let last_find_nonce = stored(0_u64);
     {
         let find_session = session.clone();
-        crate::shell::keymap::on_key_with_action(
-            crate::shell::keymap::DOCUMENT_FIND,
+        super::keymap::on_key_with_action(
+            super::keymap::DOCUMENT_FIND,
             KeyOptions {
                 when: When::Always,
                 over_focused: OverFocused::Always,
@@ -1258,8 +1258,8 @@ fn editing_canvas(
     }
     {
         let replace_session = session.clone();
-        crate::shell::keymap::on_key_with_action(
-            crate::shell::keymap::DOCUMENT_REPLACE,
+        super::keymap::on_key_with_action(
+            super::keymap::DOCUMENT_REPLACE,
             KeyOptions {
                 when: When::Always,
                 over_focused: OverFocused::Always,
@@ -1342,8 +1342,8 @@ fn editing_canvas(
             let _ = backend.finish_lock(tab_id, document_id);
         }
     };
-    crate::shell::keymap::on_key_with_action(
-        crate::shell::keymap::TOGGLE_READ_EDIT,
+    super::keymap::on_key_with_action(
+        super::keymap::TOGGLE_READ_EDIT,
         KeyOptions {
             when: When::Always,
             over_focused: OverFocused::Always,
