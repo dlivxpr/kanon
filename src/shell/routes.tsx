@@ -22,6 +22,7 @@ import {
 } from "../store";
 import { CalendarView } from "../calendar";
 import { FavoritesView, TagsView, TrashView } from "../collections";
+import { DocumentRouteView } from "../document";
 import { QuickNotesView } from "../quick-notes";
 import { SettingsView } from "../settings";
 import { TasksView } from "../tasks";
@@ -195,7 +196,11 @@ export const ROUTE_RENDERERS: Record<Route["kind"], RouteRenderer> = {
   tag: () => <TagsView />,
   knowledgeBases: renderLegacy,
   book: renderLegacy,
-  document: renderLegacy,
+  document: (ctx) => (
+    <If when={ctx.route.kind === "document" ? ctx.route.id : null}>
+      {(id) => <DocumentRouteView tabId={ctx.tabId} documentId={id()} />}
+    </If>
+  ),
   project: renderLegacy,
   projectEditor: renderLegacy,
   trash: () => <TrashView />,

@@ -1,4 +1,4 @@
-import { KanonRuntime, type ColorSchemeMode } from "kanon-native";
+import { KanonRuntime, type ColorSchemeMode, type DocumentHeadingDto } from "kanon-native";
 import { batch, computed, signal } from "nsh";
 
 import { density, parseDensityMode, setDensityMode, type DensityMode } from "../ui/density";
@@ -115,6 +115,7 @@ const settingsPageSignal = signal<SettingsPage>("general");
 const searchOpenSignal = signal(false);
 const createModeSignal = signal<CreateMode | null>(null);
 const editingDocIdsByTabSignal = signal<Record<number, number>>({});
+const headingsByTabSignal = signal<Record<number, DocumentHeadingDto[]>>({});
 const outlineRequestSignal = signal<OutlineRequest | null>(null);
 const appearanceModeSignal = signal<ColorSchemeMode>("system");
 const accentKeySignal = signal<string>("coral");
@@ -204,6 +205,17 @@ export function selectTab(index: number): void {
   if (index !== stripSignal().active && !canLeaveActiveTab()) return;
   animateTabChange();
   stripSignal.update((state) => setActiveTab(state, index));
+}
+
+/** Focuses an existing work tab by its unique `tabId`. */
+export function activateTabById(tabId: number): boolean {
+  const list = stripSignal().tabs;
+  const index = list.findIndex((tab) => tab.id === tabId);
+  if (index < 0) return false;
+  if (index !== stripSignal().active && !canLeaveActiveTab()) return false;
+  animateTabChange();
+  stripSignal.update((state) => setActiveTab(state, index));
+  return true;
 }
 
 export function togglePinTab(id: number): void {
@@ -425,6 +437,27 @@ export function tabEditingDocument(tabId: number): number | null {
   return editingDocIdsByTabSignal()[tabId] ?? null;
 }
 
+/** Stores live headings emitted by `DocumentCanvas` so the right-panel Outline stays synced. */
+export function setTabDocumentHeadings(
+  tabId: number,
+  headings: DocumentHeadingDto[] | null,
+): void {
+  headingsByTabSignal.update((prev) => {
+    if (headings === null) {
+      if (!(tabId in prev)) return prev;
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    }
+    return { ...prev, [tabId]: headings };
+  });
+}
+
+/** Reads live headings emitted by `DocumentCanvas` for `tabId`, or `null` if unavailable. */
+export function tabDocumentHeadings(tabId: number): DocumentHeadingDto[] | null {
+  return headingsByTabSignal()[tabId] ?? null;
+}
+
 export const topModalOpen = computed<boolean>(() => searchOpenSignal() || createModeSignal() !== null);
 
 export function closeTopModal(): boolean {
@@ -612,6 +645,7 @@ export function resetShellState(): void {
     searchOpenSignal.set(false);
     createModeSignal.set(null);
     editingDocIdsByTabSignal.set({});
+    headingsByTabSignal.set({});
     outlineRequestSignal.set(null);
     appearanceModeSignal.set("system");
     accentKeySignal.set("coral");

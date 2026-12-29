@@ -1296,6 +1296,66 @@ pub struct FlushAllResultDto {
 }
 
 // ---------------------------------------------------------------------
+// DocumentCanvas component DTOs
+// ---------------------------------------------------------------------
+
+/// Display mode of the standalone [`DocumentCanvas`] component.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum DocumentCanvasMode {
+    /// Distraction-free reading mode with interactive local Checklist Items.
+    Read,
+    /// Locked editing mode with formatting toolbar, auto-save, and checkpoints.
+    Edit,
+}
+
+/// Paper width preset for [`DocumentCanvas`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum DocumentPaperWidth {
+    /// Standard centered paper column (860 pt).
+    Standard,
+    /// Wide centered paper column (1120 pt).
+    Wide,
+}
+
+/// One heading extracted from a Document's live editor session outline.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct DocumentHeadingDto {
+    /// Zero-based ordinal among all top-level headings in document order.
+    pub ordinal: u64,
+    /// Heading depth (`1` through `6`).
+    pub level: u64,
+    /// Visible heading text.
+    pub text: String,
+}
+
+/// Live state snapshot emitted by [`DocumentCanvas`] to its hosting TSX shell.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct DocumentCanvasStateDto {
+    /// Active display mode (`read` or `edit`).
+    pub mode: DocumentCanvasMode,
+    /// Save state of the active editor draft (or `saved` in reading mode).
+    pub save_state: EditorSaveStateDto,
+    /// Whether either title or body has an active IME composition.
+    pub composing: bool,
+    /// Whether the Document has uncommitted edits.
+    pub dirty: bool,
+    /// Document title (draft title while editing, committed title while reading).
+    pub title: String,
+    /// Persisted Document word count.
+    pub word_count: u64,
+    /// Current committed optimistic-locking version number.
+    pub version: i64,
+    /// Conflicting stored version when `saveState` is `conflict`, else `null`.
+    #[prop(nullable)]
+    pub conflict_version: Option<i64>,
+    /// Tab ID currently holding the single-editor lock for this Document, or `null`.
+    #[prop(nullable)]
+    pub locked_by_tab_id: Option<u32>,
+    /// Whether the Document exists in SQLite (`false` if deleted or missing).
+    pub exists: bool,
+}
+
+// ---------------------------------------------------------------------
 // Runtime appearance & theme DTOs
 // ---------------------------------------------------------------------
 

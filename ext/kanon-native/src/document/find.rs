@@ -101,7 +101,13 @@ impl DocumentFind {
 
     pub(super) fn attach_session(self, session: &EditorSession) {
         if self.open.get_untracked() {
-            self.restore_on_session(session);
+            let session = session.clone();
+            let owner = Owner::current();
+            owner.run(|| {
+                set_timeout(Duration::ZERO, move || {
+                    self.restore_on_session(&session);
+                });
+            });
         }
         let watched = session.clone();
         let listener = session.subscribe(Arc::new(move |_| {

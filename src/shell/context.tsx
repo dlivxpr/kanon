@@ -1,6 +1,7 @@
 import type { TaskAggregateDto } from "kanon-native";
 import { computed, List, Scroll, signal, Text, View, type InputRef } from "nsh";
 
+import { extractMarkdownOutline } from "../document/outline-popover";
 import {
   activeRoute,
   activeTab,
@@ -9,6 +10,7 @@ import {
   requestOutlineJump,
   requireWorkspace,
   selectedTaskId,
+  tabDocumentHeadings,
   taskGroups,
   workspaceInstance,
   workspaceRevision,
@@ -69,29 +71,6 @@ function flattenOverview(sections: readonly [string, TaskAggregateDto[]][]): Ove
     }
   }
   return rows;
-}
-
-function extractOutline(markdown: string, maxLevel: number): { level: number; text: string; ordinal: number }[] {
-  const entries: { level: number; text: string; ordinal: number }[] = [];
-  let inFence = false;
-  let ordinal = 0;
-  for (const rawLine of markdown.split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
-    const match = /^(#{1,6})\s+(.*)$/.exec(trimmed);
-    if (!match) continue;
-    const level = match[1].length;
-    if (level > maxLevel) continue;
-    const title = match[2].replace(/\s+#+\s*$/, "").trim();
-    if (!title) continue;
-    entries.push({ level, text: title, ordinal });
-    ordinal += 1;
-  }
-  return entries;
 }
 
 function ModeHeading(props: { title: string }) {
@@ -353,9 +332,11 @@ function OverviewBody(props: {
 
 function OutlineBody(props: { tabId: number; documentId: number }) {
   const entries = computed(() => {
+    const live = tabDocumentHeadings(props.tabId);
+    if (live !== null) return live;
     workspaceRevision();
     const doc = workspaceInstance()?.document(props.documentId);
-    return doc ? extractOutline(doc.body, 3) : [];
+    return doc ? extractMarkdownOutline(doc.body, 3) : [];
   });
 
   return (

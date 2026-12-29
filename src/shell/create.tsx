@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View, type InputRef } from "nsh";
+import { batch, Scroll, signal, Text, View, type InputRef } from "nsh";
 
 import {
   activeTab,
@@ -65,8 +65,10 @@ function CreationForm(props: { mode: "task" | "book" | "document" }) {
         const body = initialTemplate ? templateMarkdown(initialTemplate) : "";
         const doc = ws.createDocumentWithBody(bookId, null, trimmed, body);
         pendingTemplateSignal.set(null);
-        openOrFocus({ kind: "document", id: doc.id });
-        setTabEditingDocument(activeTab().id, doc.id);
+        batch(() => {
+          openOrFocus({ kind: "document", id: doc.id });
+          setTabEditingDocument(activeTab().id, doc.id);
+        });
       }
       closeCreate();
     } catch {

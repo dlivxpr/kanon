@@ -225,6 +225,32 @@ pub(super) fn caret_menu(
     open_task_picker: impl Fn() + Copy + 'static,
     insert_task: impl Fn(&EditorSession, i64) + Copy + 'static,
 ) -> impl IntoElement {
+    caret_menu_with_tasks(
+        move || {
+            store
+                .live_tasks()
+                .into_iter()
+                .map(|row| (row.task.id, row.task.title))
+                .collect()
+        },
+        session,
+        revision,
+        focused,
+        composing,
+        open_task_picker,
+        insert_task,
+    )
+}
+
+pub(super) fn caret_menu_with_tasks(
+    live_tasks: impl Fn() -> Vec<(i64, String)> + Copy + 'static,
+    session: EditorSession,
+    revision: Signal<u64>,
+    focused: Signal<bool>,
+    composing: Memo<bool>,
+    open_task_picker: impl Fn() + Copy + 'static,
+    insert_task: impl Fn(&EditorSession, i64) + Copy + 'static,
+) -> impl IntoElement {
     let read = session.clone();
     let suggestion = computed(move || {
         revision.get();
@@ -250,12 +276,11 @@ pub(super) fn caret_menu(
             );
             if !query.is_empty() {
                 rows.extend(
-                    store
-                        .live_tasks()
+                    live_tasks()
                         .into_iter()
-                        .filter(|row| row.task.title.to_lowercase().contains(query))
+                        .filter(|(_, title)| title.to_lowercase().contains(query))
                         .take(4)
-                        .map(|row| Choice::Task(row.task.id, row.task.title)),
+                        .map(|(id, title)| Choice::Task(id, title)),
                 );
             }
         });

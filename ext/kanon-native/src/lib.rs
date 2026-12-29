@@ -45,6 +45,7 @@ fn native(registry: &mut Registry) {
     registry
         .register::<LegacyApp>()
         .register::<bridge::LegacyRouteView>()
+        .register::<document::canvas::DocumentCanvas>()
         .module::<bridge::KanonRuntime>()
         .class::<bridge::KanonWorkspace>();
 }
