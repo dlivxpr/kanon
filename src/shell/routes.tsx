@@ -1,5 +1,5 @@
 import { LegacyRouteView } from "kanon-native";
-import { computed, View, type JSX } from "nsh";
+import { computed, type JSX } from "nsh";
 
 import {
   activeTab,
@@ -20,8 +20,13 @@ import {
   type ProjectSection,
   type Route,
 } from "../store";
+import { CalendarView } from "../calendar";
 import { FavoritesView, TagsView, TrashView } from "../collections";
+import { QuickNotesView } from "../quick-notes";
 import { SettingsView } from "../settings";
+import { TasksView } from "../tasks";
+import { TodayView } from "../today";
+import { UpcomingView } from "../upcoming";
 import { StartView } from "./start";
 import { openTaskDetail } from "./task-row";
 
@@ -177,12 +182,14 @@ const renderLegacy: RouteRenderer = (ctx) => (
  */
 export const ROUTE_RENDERERS: Record<Route["kind"], RouteRenderer> = {
   start: () => <StartView />,
-  today: renderLegacy,
-  upcoming: renderLegacy,
-  tasks: renderLegacy,
-  calendar: renderLegacy,
-  quickNotes: renderLegacy,
-  quickNote: renderLegacy,
+  today: () => <TodayView />,
+  upcoming: () => <UpcomingView />,
+  tasks: () => <TasksView />,
+  calendar: () => <CalendarView />,
+  quickNotes: () => <QuickNotesView />,
+  quickNote: (ctx) => (
+    <QuickNotesView focusedId={ctx.route.kind === "quickNote" ? ctx.route.id : null} />
+  ),
   favorites: () => <FavoritesView />,
   tags: () => <TagsView />,
   tag: () => <TagsView />,
@@ -207,18 +214,12 @@ export function RouteOutlet(props: RouteRenderContext): JSX.Element {
 
   return (
     <If
-      when={nonLegacyKind()}
+      when={nonLegacyKind() !== null}
       else={<LegacyRouteHost tabId={props.tabId} route={props.route} />}
     >
-      {() => (
-        <View class="min-h-0 flex-1">
-          {(() => {
-            const currentKind = nonLegacyKind();
-            if (!currentKind) return null;
-            return ROUTE_RENDERERS[currentKind](props);
-          })()}
-        </View>
-      )}
+      <Each of={nonLegacyKind() ? [nonLegacyKind()!] : []} key={(k) => k}>
+        {(k) => ROUTE_RENDERERS[k()](props)}
+      </Each>
     </If>
   );
 }

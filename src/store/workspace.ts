@@ -47,6 +47,29 @@ function resolvePathOption(options: WorkspaceStoreInitOptions): string | null {
   return KanonRuntime.defaultWorkspacePath();
 }
 
+const CLOCK_MINUTE_MS = 60_000;
+let clockTimerId: ReturnType<typeof setTimeout> | null = null;
+
+function stopClockWatcher(): void {
+  if (clockTimerId !== null) {
+    clearTimeout(clockTimerId);
+    clockTimerId = null;
+  }
+}
+
+function scheduleClockRefresh(workspace: KanonWorkspace): void {
+  stopClockWatcher();
+  const nowMs = Date.now();
+  const remainder = ((nowMs % CLOCK_MINUTE_MS) + CLOCK_MINUTE_MS) % CLOCK_MINUTE_MS;
+  const delayMs = Math.max(1, CLOCK_MINUTE_MS - remainder);
+  clockTimerId = setTimeout(() => {
+    clockTimerId = null;
+    if (bindingSignal()?.workspace !== workspace) return;
+    workspace.refreshClock();
+    scheduleClockRefresh(workspace);
+  }, delayMs);
+}
+
 /**
  * Opens or reuses the single active `KanonWorkspace` and acquires its
  * read-only `revision`, `clockNow`, and `editorRevision` accessors ONCE.
@@ -95,6 +118,7 @@ export async function initWorkspaceStore(
       bindingSignal.set(bound);
       readySignal.set(true);
       initCountSignal.update((n) => n + 1);
+      scheduleClockRefresh(workspace);
       return bound;
     } catch (err) {
       workspace?.dispose();
@@ -115,6 +139,7 @@ export async function initWorkspaceStore(
 
 /** Releases the active `KanonWorkspace` and clears reactive binding state. */
 export function disposeWorkspaceStore(): void {
+  stopClockWatcher();
   inflightInit = null;
   inflightPathKey = null;
   const current = bindingSignal();
