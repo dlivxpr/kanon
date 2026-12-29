@@ -9,6 +9,9 @@
   "windows": {
     "removeOnUninstall": []
   },
+  "dependencies": {
+    "kanon-native": { "path": "ext/kanon-native" }
+  },
   "capabilities": {
     "audio": true,
     "notifications": true,
@@ -18,8 +21,6 @@
     "openUrl": { "schemes": ["https"] },
     "windows": { "kinds": ["normal"], "levels": ["normal"], "max": 1 }
   },
-  "rust": ".",
-  "root": "App",
   "theme": "theme.json",
   "application": { "quitMode": "explicit" },
   "window": {
