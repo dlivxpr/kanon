@@ -573,7 +573,7 @@ fn importing_markdown_adds_a_document_to_the_chosen_book_without_rebinding_ids()
     std::fs::write(&input, "\u{feff}## 新导入的正文\n\n@task(1)\n").unwrap();
     let mut app = start(&path, now);
     app.wait_for("id:nav-设置")?;
-    app.on_pick_paths(vec![input])?;
+    app.on_open_dialog(vec![input])?;
     app.press("id:nav-设置")?;
     app.press("label:数据与备份")?;
     app.press("label:导入到知识库…")?;
@@ -618,14 +618,14 @@ fn settings_backup_distinguishes_incompatible_source_and_occupied_destination() 
     app.wait_for("id:nav-设置")?;
     app.press("id:nav-设置")?;
     app.press("label:数据与备份")?;
-    app.on_pick_paths(vec![incompatible.clone()])?;
-    app.on_pick_save_path(Some(unused.clone()))?;
+    app.on_open_dialog(vec![incompatible.clone()])?;
+    app.on_save_dialog(Some(unused.clone()))?;
     app.press("恢复到新副本…")?;
     app.wait_for("这不是兼容的 Kanon 工作区备份。请选择其他备份。")?;
     assert!(!unused.exists());
 
-    app.on_pick_paths(vec![source.clone()])?;
-    app.on_pick_save_path(Some(occupied.clone()))?;
+    app.on_open_dialog(vec![source.clone()])?;
+    app.on_save_dialog(Some(occupied.clone()))?;
     app.press("恢复到新副本…")?;
     app.wait_for("文件已存在。请选择一个新文件名。")?;
     drop(app);
@@ -657,8 +657,8 @@ fn settings_backup_checks_source_changed_during_destination_selection() -> Resul
     app.wait_for("id:nav-设置")?;
     app.press("id:nav-设置")?;
     app.press("label:数据与备份")?;
-    app.on_pick_paths(vec![source.clone()])?;
-    app.on_pick_save_path(Some(destination.clone()))?;
+    app.on_open_dialog(vec![source.clone()])?;
+    app.on_save_dialog(Some(destination.clone()))?;
     let update = source.clone();
     let (observed, changed) = std::sync::mpsc::channel();
     // The driver observes the native save dialog before returning the user's path.
@@ -863,5 +863,63 @@ fn start_page_launchers_digest_recent_scopes_and_book_filter() -> Result<(), Str
     app.wait_for_gone("入门指南", Duration::from_secs(2))?;
     drop(app);
     let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+#[test]
+fn document_markdown_export_uses_file_dialog_filter_and_ignores_cancel() -> Result<(), String> {
+    use nsh_core::file_dialog::FileRequest;
+
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("export.sqlite3");
+    let output = files.path().join("report.md");
+    let now = "2026-11-20 09:00";
+    seed(&path, now, |ws| {
+        let book = ws.create_knowledge_base("手册").unwrap();
+        let doc = ws.create_document(book.id, None, "季度复盘").unwrap();
+        ws.save_document(doc.id, "季度复盘", "核心结论").unwrap();
+    });
+
+    let mut app = start(&path, now);
+    app.wait_for("id:nav-知识库")?;
+    app.press("id:nav-知识库")?;
+    app.press("label:手册")?;
+    app.wait_for("id:catalog-tree >> text:季度复盘")?;
+    app.press("id:catalog-tree >> text:季度复盘")?;
+    app.wait_for("text:核心结论")?;
+
+    // Cancel stays silent and writes nothing.
+    app.on_save_dialog(None)?;
+    app.press("label:更多")?;
+    app.press("role:menuitem[导出 Markdown]")?;
+    app.settle();
+    assert!(!output.exists());
+    assert!(!app.shows("role:status"));
+
+    // Accepting writes the Markdown heading + body with the expected SaveDialog metadata.
+    app.on_save_dialog(Some(output.clone()))?;
+    app.press("label:更多")?;
+    app.press("role:menuitem[导出 Markdown]")?;
+    app.settle();
+    assert_eq!(
+        std::fs::read_to_string(&output).unwrap(),
+        "# 季度复盘\n\n核心结论\n"
+    );
+    let save_req = app
+        .screen()
+        .file_requests()
+        .iter()
+        .rev()
+        .find_map(|req| match req {
+            FileRequest::SaveDialog(save) => Some(save),
+            _ => None,
+        })
+        .expect("SaveDialog request recorded");
+    assert_eq!(save_req.file_name.as_deref(), Some("季度复盘.md"));
+    assert_eq!(save_req.filters.len(), 1);
+    assert_eq!(save_req.filters[0].name, "Markdown");
+    assert_eq!(save_req.filters[0].extensions, ["md", "markdown"]);
+
+    drop(app);
     Ok(())
 }

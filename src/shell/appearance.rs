@@ -2,7 +2,6 @@ mod backup;
 mod text_import;
 
 use nsh_base::{ButtonElement, button, theme};
-use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::platform::{Appearance, Os};
 use nsh_core::prelude::*;
 
@@ -719,14 +718,13 @@ impl DataNotice {
 }
 
 pub(super) async fn export_workspace_backup(store: Store) -> Option<DataNotice> {
-    let result = pick_save_path(
-        SaveDialog::new()
-            .title("导出工作区备份")
-            .button_label("导出")
-            .file_name(format!("kanon-{}.sqlite3", store.now().date))
-            .filter(FileFilter::new("Kanon 工作区备份", ["sqlite3"])),
-    )
-    .await;
+    let result = file_dialog()
+        .title("导出工作区备份")
+        .button_label("导出")
+        .file_name(format!("kanon-{}.sqlite3", store.now().date))
+        .filter(FileFilter::new("Kanon 工作区备份", ["sqlite3"]))
+        .save_file()
+        .await;
     match result {
         Ok(Some(path)) => match store.export_backup(&path) {
             Ok(()) => Some(DataNotice::ok(

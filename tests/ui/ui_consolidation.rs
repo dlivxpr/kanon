@@ -182,7 +182,7 @@ fn semantic_roles_present_across_tabs_segmented_trees_dialogs_and_status() -> Re
     app.wait_for("role:tablist >> role:tab[外观]")?;
     app.press("role:tab[数据与备份]")?;
     let backup_out = temp_db("backup-export");
-    app.on_pick_save_path(Some(backup_out.clone()))?;
+    app.on_save_dialog(Some(backup_out.clone()))?;
     app.press("导出备份")?;
     app.wait_for("role:status")?;
     let _ = std::fs::remove_file(backup_out);

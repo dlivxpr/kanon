@@ -3,7 +3,6 @@
 
 use std::time::Duration;
 
-use nsh_core::file_dialog::{FileFilter, SaveDialog};
 use nsh_core::prelude::*;
 
 use crate::shell::Store;
@@ -169,14 +168,13 @@ pub(crate) fn export_markdown(store: Store, document_id: i64, notice: Signal<Opt
     let body = document.body;
     let suggested = file_name(&title);
     spawn(async move {
-        let picked = pick_save_path(
-            SaveDialog::new()
-                .title(format!("导出「{title}」"))
-                .button_label("导出")
-                .file_name(suggested)
-                .filter(FileFilter::new("Markdown", ["md", "markdown"])),
-        )
-        .await;
+        let picked = file_dialog()
+            .title(format!("导出「{title}」"))
+            .button_label("导出")
+            .file_name(suggested)
+            .filter(FileFilter::new("Markdown", ["md", "markdown"]))
+            .save_file()
+            .await;
         match picked {
             Ok(Some(path)) => {
                 let mut markdown = format!("# {title}\n\n{body}");

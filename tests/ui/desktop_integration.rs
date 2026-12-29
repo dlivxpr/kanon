@@ -210,7 +210,7 @@ fn settings_data_page_reveals_workspace_and_backup_paths_on_macos_and_windows()
         mac.screen().file_requests()
     );
 
-    mac.on_pick_save_path(Some(backup_path.clone()))?;
+    mac.on_save_dialog(Some(backup_path.clone()))?;
     mac.press("text:导出备份")?;
     mac.wait_for("id:reveal-export-path")?;
     mac.wait_for("id:reveal-export-path >> text:在访达中显示")?;
