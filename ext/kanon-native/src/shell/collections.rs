@@ -37,7 +37,7 @@ impl FavoriteKind {
 }
 
 /// The 收藏 view for the active tab.
-pub(super) fn favorites_view(store: Store) -> impl IntoElement {
+pub(crate) fn favorites_view(store: Store) -> impl IntoElement {
     let filter = signal(None::<FavoriteKind>);
     let favorites = computed(move || store.favorites());
     let filtered = computed(move || {
@@ -312,7 +312,7 @@ struct RelatedEntry {
 }
 
 /// The global tag cloud and the live contents of the active tag route.
-pub(super) fn tags_view(store: Store, selected: Option<i64>) -> impl IntoElement {
+pub(crate) fn tags_view(store: Store, selected: Option<i64>) -> impl IntoElement {
     let selected_name = computed(move || selected.and_then(|id| store.tag_name(id)));
     let renaming = signal(false);
     let usages = computed(move || store.tag_usages());

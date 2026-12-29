@@ -3,12 +3,12 @@
 //! main panel, and the toggleable right context panel.
 
 pub(crate) mod appearance;
-mod calendar;
-mod collections;
+pub(crate) mod calendar;
+pub(crate) mod collections;
 pub mod context;
-mod create;
+pub(crate) mod create;
 pub mod keymap;
-mod quick_notes;
+pub(crate) mod quick_notes;
 mod reminders;
 mod search;
 pub mod sidebar;

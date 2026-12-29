@@ -114,6 +114,7 @@ const panelDrawerSignal = signal(false);
 const settingsPageSignal = signal<SettingsPage>("general");
 const searchOpenSignal = signal(false);
 const createModeSignal = signal<CreateMode | null>(null);
+const editingDocIdsByTabSignal = signal<Record<number, number>>({});
 const outlineRequestSignal = signal<OutlineRequest | null>(null);
 const appearanceModeSignal = signal<ColorSchemeMode>("system");
 const accentKeySignal = signal<string>("coral");
@@ -132,23 +133,33 @@ export const canBack = computed<boolean>(() => tabCanBack(activeTab()));
 export const canForward = computed<boolean>(() => tabCanForward(activeTab()));
 export const activePanelScene = computed<0 | 1 | 2>(() => panelScene(activeRoute()));
 
+function canLeaveActiveTab(): boolean {
+  const ws = workspaceInstance();
+  if (!ws) return true;
+  return ws.canLeaveTab(activeTab().id).canLeave;
+}
+
 export function openTab(route: Route): void {
+  if (!canLeaveActiveTab()) return;
   animateTabChange();
   stripSignal.update((state) => openTabPure(state, route, initialToday()));
 }
 
 export function openOrFocus(route: Route): void {
+  if (!canLeaveActiveTab()) return;
   animateTabChange();
   stripSignal.update((state) => openOrFocusPure(state, route, initialToday()));
   sidebarTempExpandSignal.set(false);
 }
 
 export function navigateActive(route: Route): void {
+  if (!canLeaveActiveTab()) return;
   animateTabChange();
   stripSignal.update((state) => navigateActivePure(state, route));
 }
 
 export function closeTab(id: number): boolean {
+  if (id === activeTab().id && !canLeaveActiveTab()) return false;
   let didClose = false;
   animateTabChange();
   stripSignal.update((state) => {
@@ -160,6 +171,7 @@ export function closeTab(id: number): boolean {
 }
 
 export function goBack(): boolean {
+  if (!canLeaveActiveTab()) return false;
   let didMove = false;
   animateTabChange();
   stripSignal.update((state) => {
@@ -171,6 +183,7 @@ export function goBack(): boolean {
 }
 
 export function goForward(): boolean {
+  if (!canLeaveActiveTab()) return false;
   let didMove = false;
   animateTabChange();
   stripSignal.update((state) => {
@@ -182,11 +195,13 @@ export function goForward(): boolean {
 }
 
 export function cycleTab(): void {
+  if (!canLeaveActiveTab()) return;
   animateTabChange();
   stripSignal.update(cycleTabPure);
 }
 
 export function selectTab(index: number): void {
+  if (index !== stripSignal().active && !canLeaveActiveTab()) return;
   animateTabChange();
   stripSignal.update((state) => setActiveTab(state, index));
 }
@@ -392,6 +407,24 @@ export function closeCreate(): void {
   createModeSignal.set(null);
 }
 
+/** Tracks which Document ID a tab is currently editing so switching to TSX tabs restores edit mode. */
+export function setTabEditingDocument(tabId: number, documentId: number | null): void {
+  editingDocIdsByTabSignal.update((prev) => {
+    if (documentId === null) {
+      if (!(tabId in prev)) return prev;
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    }
+    if (prev[tabId] === documentId) return prev;
+    return { ...prev, [tabId]: documentId };
+  });
+}
+
+export function tabEditingDocument(tabId: number): number | null {
+  return editingDocIdsByTabSignal()[tabId] ?? null;
+}
+
 export const topModalOpen = computed<boolean>(() => searchOpenSignal() || createModeSignal() !== null);
 
 export function closeTopModal(): boolean {
@@ -439,6 +472,23 @@ function parseStartRoute(value: string | null): Route {
   }
 }
 
+/** Syncs theme tokens directly to `KanonRuntime` without writing reactive signals (effect-safe). */
+export function syncAppearanceToRuntime(options: {
+  scheme: ColorSchemeMode;
+  accentKey: string;
+  uiFontKey: string;
+  densityKey: DensityMode;
+  textSizeKey: string;
+}): void {
+  KanonRuntime.setColorScheme(options.scheme);
+  KanonRuntime.applyAppearance({
+    accentKey: options.accentKey,
+    uiFontKey: options.uiFontKey,
+    densityKey: options.densityKey,
+    textSizeKey: options.textSizeKey,
+  });
+}
+
 /** Applies current appearance tokens through `KanonRuntime` and local density signal. */
 export function applyAppearanceTokens(options: {
   scheme?: ColorSchemeMode;
@@ -461,8 +511,8 @@ export function applyAppearanceTokens(options: {
     setDensityMode(densityKey);
   });
 
-  KanonRuntime.setColorScheme(scheme);
-  KanonRuntime.applyAppearance({
+  syncAppearanceToRuntime({
+    scheme,
     accentKey: accent,
     uiFontKey: uiFont,
     densityKey,
@@ -561,6 +611,7 @@ export function resetShellState(): void {
     settingsPageSignal.set("general");
     searchOpenSignal.set(false);
     createModeSignal.set(null);
+    editingDocIdsByTabSignal.set({});
     outlineRequestSignal.set(null);
     appearanceModeSignal.set("system");
     accentKeySignal.set("coral");

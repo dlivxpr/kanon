@@ -76,7 +76,7 @@ struct Plan {
 /// The full Calendar view for the active tab. The range, the anchor day
 /// and the quick-add selection live on the keyed view, so every tab
 /// plans its own stretch of days.
-pub(super) fn calendar_view(store: Store) -> impl IntoElement {
+pub(crate) fn calendar_view(store: Store) -> impl IntoElement {
     let range = signal(match store.preference(PREF_CALENDAR_RANGE).as_deref() {
         Some("three") => Range::ThreeDays,
         Some("week") => Range::Week,
