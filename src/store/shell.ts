@@ -58,6 +58,7 @@ export const PREF_WORD_COUNT = "show_word_count";
 export const PREF_OUTLINE = "show_outline";
 export const PREF_DOCUMENT_WIDTH = "document_width";
 export const PREF_QUICK_NOTES_LAYOUT = "quick_notes_layout";
+export const PREF_KB_SHELF_LAYOUT = "kb_shelf_layout";
 export const PREF_DAILY_DIGEST = "daily_digest";
 export const PREF_DIGEST_TIME = "digest_time";
 export const PREF_DUE_REMINDER = "due_reminder";
@@ -263,6 +264,73 @@ export function removeProjectRoutes(projectId: number): void {
 
 export function purgeRoute(route: Route): void {
   stripSignal.update((state) => purgeRouteFromStrip(state, route));
+}
+
+/**
+ * Replaces tabs showing a trashed Knowledge Base (or any Document inside it)
+ * with the shelf route and purges stale entries from tab history.
+ */
+export function fallbackTabsForTrashedBook(bookId: number): void {
+  const ws = workspaceInstance();
+  stripSignal.update((state) => {
+    const staleDocIds: number[] = [];
+    const tabs = state.tabs.map((tab) => {
+      let stale = false;
+      if (tab.current.kind === "book" && tab.current.id === bookId) {
+        stale = true;
+      } else if (tab.current.kind === "document") {
+        const doc = ws?.document(tab.current.id);
+        if (doc && doc.bookId === bookId) {
+          stale = true;
+          staleDocIds.push(tab.current.id);
+        }
+      }
+      if (!stale) return tab;
+      return {
+        ...tab,
+        current: { kind: "knowledgeBases" as const },
+        past: [...tab.past, tab.current],
+        future: [],
+        projectSection: "overview" as const,
+        projectDoc: null,
+      };
+    });
+    let next: TabStripState = { ...state, tabs };
+    next = purgeRouteFromStrip(next, { kind: "book", id: bookId });
+    for (const docId of staleDocIds) {
+      next = purgeRouteFromStrip(next, { kind: "document", id: docId });
+    }
+    return next;
+  });
+}
+
+/**
+ * Replaces tabs showing a Document whose Catalog Node was just trashed with
+ * its owning Knowledge Base home route and purges the trashed Document route.
+ */
+export function fallbackTabsForTrashedNodes(bookId: number, trashedDocIds: number[]): void {
+  if (trashedDocIds.length === 0) return;
+  const trashedSet = new Set(trashedDocIds);
+  stripSignal.update((state) => {
+    const tabs = state.tabs.map((tab) => {
+      if (tab.current.kind === "document" && trashedSet.has(tab.current.id)) {
+        return {
+          ...tab,
+          current: { kind: "book" as const, id: bookId },
+          past: [...tab.past, tab.current],
+          future: [],
+          projectSection: "overview" as const,
+          projectDoc: null,
+        };
+      }
+      return tab;
+    });
+    let next: TabStripState = { ...state, tabs };
+    for (const docId of trashedDocIds) {
+      next = purgeRouteFromStrip(next, { kind: "document", id: docId });
+    }
+    return next;
+  });
 }
 
 export function setTabSelectedDate(date: string): void {

@@ -22,7 +22,7 @@ import {
 } from "../store";
 import { CalendarView } from "../calendar";
 import { FavoritesView, TagsView, TrashView } from "../collections";
-import { DocumentRouteView } from "../document";
+import { BookShell, DocumentBookShell, KbShelfView } from "../kb";
 import { QuickNotesView } from "../quick-notes";
 import { SettingsView } from "../settings";
 import { TasksView } from "../tasks";
@@ -194,11 +194,22 @@ export const ROUTE_RENDERERS: Record<Route["kind"], RouteRenderer> = {
   favorites: () => <FavoritesView />,
   tags: () => <TagsView />,
   tag: () => <TagsView />,
-  knowledgeBases: renderLegacy,
-  book: renderLegacy,
+  knowledgeBases: () => <KbShelfView />,
+  book: (ctx) => (
+    <If when={ctx.route.kind === "book" ? ctx.route.id : null}>
+      {(id) => (
+        <BookShell
+          tabId={ctx.tabId}
+          bookId={id()}
+          focus={{ kind: "home" }}
+          nav={{ kind: "book" }}
+        />
+      )}
+    </If>
+  ),
   document: (ctx) => (
     <If when={ctx.route.kind === "document" ? ctx.route.id : null}>
-      {(id) => <DocumentRouteView tabId={ctx.tabId} documentId={id()} />}
+      {(id) => <DocumentBookShell tabId={ctx.tabId} documentId={id()} />}
     </If>
   ),
   project: renderLegacy,
