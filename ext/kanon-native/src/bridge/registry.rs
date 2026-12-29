@@ -850,7 +850,27 @@ pub(crate) fn format_workspace_error(error: WorkspaceError) -> String {
         WorkspaceError::BrokenBackupRelationships(details) => {
             format!("[BrokenBackupRelationships] {details}")
         }
+        WorkspaceError::Io(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            format!("[Io] AlreadyExists: {err}")
+        }
         WorkspaceError::Io(err) => format!("[Io] {err}"),
         WorkspaceError::Sqlite(err) => format!("[Sqlite] {err}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_workspace_error;
+    use crate::domain::WorkspaceError;
+
+    #[test]
+    fn format_workspace_error_tags_already_exists_independent_of_os_message() {
+        let err = std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "Cannot create a file when that file already exists.",
+        );
+        let formatted = format_workspace_error(WorkspaceError::Io(err));
+        assert!(formatted.contains("[Io]"));
+        assert!(formatted.contains("AlreadyExists"));
     }
 }
