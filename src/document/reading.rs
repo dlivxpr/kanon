@@ -493,8 +493,8 @@ fn outline_rail(
                 .child(
                     crate::ui::controls::app_popover()
                         .open(move || open.get())
-                        .on_open_change(move |event: &nsh_base::PopoverEvent| {
-                            if let nsh_base::PopoverEvent::OpenChange(next, _) = event {
+                        .on_open_change(move |event: &crate::ui::controls::PopoverEvent| {
+                            if let crate::ui::controls::PopoverEvent::OpenChange(next, _) = event {
                                 open.set(*next);
                             }
                         })

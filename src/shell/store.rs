@@ -168,14 +168,15 @@ impl Store {
             // Re-read and realign after either a system wake or a lifecycle change.
             wake_count();
             lifecycle();
-            refresh();
-            spawn(async move {
+            let task = spawn(async move {
+                refresh();
                 loop {
                     let delay_ms = MINUTE_MS - unix_ms().rem_euclid(MINUTE_MS);
                     timer(Duration::from_secs_f64(delay_ms / 1_000.0)).await;
                     refresh();
                 }
             });
+            cleanup(move || task.cancel());
         });
     }
 

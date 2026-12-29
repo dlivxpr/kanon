@@ -599,7 +599,6 @@ pub fn overlay() -> AdaptiveColor {
 }
 
 /// Base window/surface background (`theme().background`).
-#[allow(dead_code)] // Consumed by src/lib.rs error fallback (#53/#54).
 pub fn background() -> AdaptiveColor {
     theme().background
 }
@@ -610,13 +609,11 @@ pub fn transparent() -> AdaptiveColor {
 }
 
 /// Translucent backdrop scrim behind narrow-window overlay drawers.
-#[allow(dead_code)] // Consumed by narrow-window catalog drawers (#54).
 pub fn drawer_scrim() -> AdaptiveColor {
     theme().background.opacity(0.35)
 }
 
 /// Elevated card surface (`theme().card`).
-#[allow(dead_code)] // Consumed by feature cards and popovers (#53/#54).
 pub fn card_bg() -> AdaptiveColor {
     theme().card
 }
@@ -642,7 +639,6 @@ pub fn primary_fg() -> AdaptiveColor {
 }
 
 /// Base destructive color (`theme().destructive`).
-#[allow(dead_code)] // Consumed by src/lib.rs error fallback (#53/#54).
 pub fn destructive() -> AdaptiveColor {
     theme().destructive
 }

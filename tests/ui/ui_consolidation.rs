@@ -907,3 +907,184 @@ fn shell_live_appearance_accent_and_density_updates() -> Result<(), String> {
     let _ = std::fs::remove_file(path);
     Ok(())
 }
+
+#[test]
+fn search_dialog_and_task_circle_honor_reduce_motion() -> Result<(), String> {
+    let path = temp_db("motion-57");
+    seed(&path, NOW, |ws| {
+        ws.create_task(&NewTask {
+            title: "弹簧任务".to_owned(),
+            scheduled_date: Some(date("2026-11-20")),
+            ..Default::default()
+        })
+        .unwrap();
+    });
+
+    let mut app = start(&path, NOW);
+    app.wait_for("今天")?;
+
+    let modal_animations = Arc::new(Mutex::new(Vec::<ModalAnimation>::new()));
+    let transition_durations = Arc::new(Mutex::new(Vec::<f32>::new()));
+    let timing_durations = Arc::new(Mutex::new(Vec::<f32>::new()));
+    let springs_started = Arc::new(Mutex::new(0usize));
+
+    let ma = Arc::clone(&modal_animations);
+    let td = Arc::clone(&transition_durations);
+    let tm = Arc::clone(&timing_durations);
+    let sp = Arc::clone(&springs_started);
+
+    fn record_composite(
+        spec: &nsh_core::animation::Composite,
+        springs: &Mutex<usize>,
+        timings: &Mutex<Vec<f32>>,
+    ) {
+        use nsh_core::animation::Composite;
+        match spec {
+            Composite::Run { driver, .. } => match driver {
+                Driver::Spring { .. } => *springs.lock().unwrap() += 1,
+                Driver::Timing { duration_ms, .. } => timings.lock().unwrap().push(*duration_ms),
+                Driver::Decay { .. } => {}
+            },
+            Composite::Parallel { children, .. } | Composite::Sequence(children) => {
+                for child in children {
+                    record_composite(child, springs, timings);
+                }
+            }
+            Composite::Loop { child, .. } => record_composite(child, springs, timings),
+            Composite::Delay(_) => {}
+        }
+    }
+
+    app.observe(move |_step, batch| {
+        for item in &batch.items {
+            match item {
+                MountItem::ModalConfig { config, .. } => {
+                    ma.lock().unwrap().push(config.animation);
+                }
+                MountItem::ViewStyle { style, .. } => {
+                    if let Some(tr) = &style.transition {
+                        td.lock().unwrap().push(tr.duration);
+                    }
+                }
+                MountItem::Animation(AnimationOp::Start { driver, .. }) => match driver {
+                    Driver::Spring { .. } => *sp.lock().unwrap() += 1,
+                    Driver::Timing { duration_ms, .. } => tm.lock().unwrap().push(*duration_ms),
+                    Driver::Decay { .. } => {}
+                },
+                MountItem::Animation(AnimationOp::StartComposite { spec, .. }) => {
+                    record_composite(spec, &sp, &tm);
+                }
+                _ => {}
+            }
+        }
+    });
+
+    // 1. Motion enabled: search dialog uses ModalAnimation::Fade and plays entering motion.
+    app.press("label:全局搜索")?;
+    app.wait_for("label:搜索工作区")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("label:搜索工作区", Duration::from_secs(2))?;
+
+    {
+        let ma = modal_animations.lock().unwrap();
+        let tm = timing_durations.lock().unwrap();
+        assert!(
+            ma.contains(&ModalAnimation::Fade),
+            "search dialog should animate with Fade when reduce_motion is false: {:?}",
+            *ma
+        );
+        assert!(
+            tm.iter().any(|&ms| ms > 0.0),
+            "search dialog should play entering motion when reduce_motion is false: {:?}",
+            *tm
+        );
+    }
+    modal_animations.lock().unwrap().clear();
+    transition_durations.lock().unwrap().clear();
+    timing_durations.lock().unwrap().clear();
+    *springs_started.lock().unwrap() = 0;
+
+    // 2. Motion enabled: toggling a task circle triggers a Spring bounce.
+    let circle = "label:完成 弹簧任务 >> nth=0";
+    app.press(circle)?;
+    app.wait_until(
+        "task circle checked",
+        Duration::from_secs(2),
+        |s| {
+            s.accessibility_state(circle)
+                .ok()
+                .and_then(|st| st.checked)
+                == Some(nsh_core::Checked::True)
+        },
+    )?;
+
+    assert!(
+        *springs_started.lock().unwrap() > 0,
+        "task circle toggle should trigger a spring animation when reduce_motion is false"
+    );
+
+    // 3. Reduced motion enabled: search dialog uses ModalAnimation::None and zero entering motion.
+    app.set_environment("reduce_motion(true)", |env| env.reduce_motion = true)?;
+    modal_animations.lock().unwrap().clear();
+    transition_durations.lock().unwrap().clear();
+    timing_durations.lock().unwrap().clear();
+    *springs_started.lock().unwrap() = 0;
+
+    app.press("label:全局搜索")?;
+    app.wait_for("label:搜索工作区")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("label:搜索工作区", Duration::from_secs(2))?;
+
+    {
+        let ma = modal_animations.lock().unwrap();
+        let tm = timing_durations.lock().unwrap();
+        assert!(
+            ma.iter().all(|a| *a == ModalAnimation::None),
+            "search dialog should use ModalAnimation::None under reduce_motion: {:?}",
+            *ma
+        );
+        assert!(
+            tm.iter().all(|&ms| ms == 0.0),
+            "search dialog should not emit non-zero entering motion under reduce_motion: {:?}",
+            *tm
+        );
+    }
+
+    // 4. Reduced motion enabled: toggling the task circle switches instantaneously with no springs or non-zero durations.
+    modal_animations.lock().unwrap().clear();
+    transition_durations.lock().unwrap().clear();
+    timing_durations.lock().unwrap().clear();
+    *springs_started.lock().unwrap() = 0;
+
+    app.press(circle)?;
+    app.wait_until(
+        "task circle unchecked",
+        Duration::from_secs(2),
+        |s| {
+            s.accessibility_state(circle)
+                .ok()
+                .and_then(|st| st.checked)
+                == Some(nsh_core::Checked::False)
+        },
+    )?;
+
+    assert_eq!(
+        *springs_started.lock().unwrap(),
+        0,
+        "task circle must not start springs under reduce_motion"
+    );
+    assert!(
+        timing_durations.lock().unwrap().iter().all(|&ms| ms == 0.0),
+        "task circle check indicator must not animate under reduce_motion: {:?}",
+        *timing_durations.lock().unwrap()
+    );
+    assert!(
+        transition_durations.lock().unwrap().iter().all(|&ms| ms == 0.0),
+        "task circle transition durations must be 0ms under reduce_motion: {:?}",
+        *transition_durations.lock().unwrap()
+    );
+
+    drop(app);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}

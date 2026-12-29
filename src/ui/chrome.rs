@@ -1,7 +1,6 @@
 //! The window and workspace navigation icon family.
 
 use nsh_base::{ButtonElement, button, tooltip};
-#[allow(unused_imports)] // Re-exported for shell command palette migration (#53).
 pub(crate) use nsh_base::CommandItem;
 use nsh_core::{
     PointerEvents,
@@ -265,7 +264,7 @@ pub fn search_dialog(
     nsh_base::dialog()
         .label("全局搜索")
         .on_cancel(on_close)
-        .animation(ModalAnimation::None)
+        .animation(super::motion::modal_fade())
         .flex_1()
         .p_4()
         .items_center()

@@ -8,7 +8,6 @@ pub use nsh_base::{
     AlertDialogOptions, ButtonElement, PopoverElement, TabElement, TabsElement, TimeFieldElement,
     TimeOfDay,
 };
-#[allow(unused_imports)] // Re-exported for shell and feature module migrations (#53/#54).
 pub(crate) use nsh_base::{MenuElement, PopoverEvent};
 use nsh_core::geometry::Axis;
 use nsh_core::prelude::*;
@@ -156,7 +155,6 @@ fn button_base(kind: ButtonKind, on_press: impl Fn() + 'static) -> nsh_base::But
 }
 
 /// Unstyled semantic button wrapper for custom rows, cards, cells, and disclosures.
-#[allow(dead_code)] // Consumed by workbench shell and feature surfaces (#53/#54).
 pub(crate) fn bare_button() -> ButtonElement {
     button()
 }
@@ -261,13 +259,7 @@ fn dialog_shell(
     let mut modal = nsh_base::dialog()
         .role(role)
         .label(title.clone())
-        .animation(move || {
-            if reduce_motion() {
-                ModalAnimation::None
-            } else {
-                ModalAnimation::Fade
-            }
-        })
+        .animation(super::motion::modal_fade())
         .on_cancel(on_cancel)
         .flex_1()
         .p_4()
@@ -487,13 +479,11 @@ pub(crate) fn segmented_control<T: Copy + PartialEq + 'static>(
 }
 
 /// Opens the platform alert dialog builder so feature modules stay decoupled from `nsh_base`.
-#[allow(dead_code)] // Consumed by document conflict resolution (#54).
 pub(crate) fn app_alert_dialog() -> AlertDialogOptions {
     nsh_base::alert_dialog()
 }
 
 /// Styled segment time field (24-hour `HH:MM` by default).
-#[allow(dead_code)] // Consumed by appearance settings (#53).
 pub(crate) fn app_time_field(
     label: &'static str,
     value: impl Fn() -> Option<TimeOfDay> + 'static,
@@ -513,7 +503,6 @@ pub(crate) fn app_time_field(
 }
 
 /// Vertical (or wrapping-compact) navigation tab list built on `nsh_base::tabs`.
-#[allow(dead_code)] // Consumed by settings navigation (#53).
 pub(crate) fn nav_tabs(
     group_label: &'static str,
     compact: impl Fn() -> bool + Copy + 'static,
@@ -528,7 +517,6 @@ pub(crate) fn nav_tabs(
 }
 
 /// One navigation tab inside [`nav_tabs`] with leading icon and label.
-#[allow(dead_code)] // Consumed by settings navigation (#53).
 pub(crate) fn nav_tab(
     glyph: impl IntoReactive<Icon>,
     label: &'static str,
@@ -559,7 +547,6 @@ pub(crate) fn nav_tab(
 }
 
 /// Horizontal underline-indicator section tab list built on `nsh_base::tabs`.
-#[allow(dead_code)] // Consumed by project section tabs (#54).
 pub(crate) fn section_tabs(group_label: &'static str) -> TabsElement {
     nsh_base::tabs()
         .orientation(Axis::Horizontal)
@@ -575,7 +562,6 @@ pub(crate) fn section_tabs(group_label: &'static str) -> TabsElement {
 }
 
 /// One tab inside [`section_tabs`].
-#[allow(dead_code)] // Consumed by project section tabs (#54).
 pub(crate) fn section_tab(
     label: impl Into<SharedString> + Clone + 'static,
     selected: impl Fn() -> bool + Copy + 'static,
@@ -620,7 +606,6 @@ pub(crate) fn section_tab(
 }
 
 /// Square inline checkbox for Document Checklist Items and subtasks.
-#[allow(dead_code)] // Consumed by reading-mode checklist items and task subtasks (#53/#54).
 pub(crate) fn inline_checkbox(
     checked: impl Fn() -> bool + Copy + 'static,
     disabled: impl Fn() -> bool + 'static,
@@ -663,7 +648,6 @@ pub(crate) fn inline_checkbox(
 
 /// Full-area overlay shell for narrow-window drawers that dismisses on Escape.
 /// Compose with [`drawer_backdrop`] and the drawer panel child.
-#[allow(dead_code)] // Consumed by narrow-window drawers (#53/#54).
 pub(crate) fn drawer_shell(on_escape: impl Fn() + 'static) -> View {
     on_key_with(
         "escape",
@@ -677,7 +661,6 @@ pub(crate) fn drawer_shell(on_escape: impl Fn() + 'static) -> View {
 }
 
 /// Dismissible backdrop covering the area outside a narrow-window drawer.
-#[allow(dead_code)] // Consumed by narrow-window drawers (#53/#54).
 pub(crate) fn drawer_backdrop(
     label: &'static str,
     scrim: bool,
@@ -725,63 +708,6 @@ pub fn panel_icon_button(
 /// Exposes `.auto_correct(bool)` and all `nsh_base::Input` builders directly.
 pub(crate) fn bare_input() -> nsh_base::Input {
     nsh_base::input()
-}
-
-/// Compact pill text field (30 pt minimum) for inline search, tags, and time inputs.
-/// Call `.auto_correct(false)` for non-prose fields.
-#[allow(dead_code)] // Consumed by inline search, tag, and time inputs (#53/#54).
-pub(crate) fn compact_input_field(
-    placeholder: &'static str,
-    value: impl Fn() -> String + 'static,
-    on_change: impl Fn(&str) + 'static,
-) -> nsh_base::Input {
-    nsh_base::input()
-        .value(value)
-        .on_change(on_change)
-        .placeholder(placeholder)
-        .placeholder_color(|| color(tokens::muted_fg()))
-        .caret_color(|| color(tokens::accent_ink()))
-        .min_h(px(30.0))
-        .py_0p5()
-        .px_2()
-        .text_size(px(13.0))
-        .rounded(tokens::radius_row)
-        .bg(tokens::control_bg)
-        .border_1()
-        .border_color(tokens::transparent)
-        .focus(|s| s.border_color(tokens::accent))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-        .transition_colors()
-        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .min_w(px(0.0))
-}
-
-/// Multi-line text input field for notes and task memos.
-#[allow(dead_code)] // Consumed by task memo and quick-note composers (#53).
-pub(crate) fn textarea_field(
-    placeholder: &'static str,
-    value: impl Fn() -> String + 'static,
-    on_change: impl Fn(&str) + 'static,
-) -> nsh_base::Input {
-    nsh_base::input()
-        .value(value)
-        .on_change(on_change)
-        .placeholder(placeholder)
-        .placeholder_color(|| color(tokens::muted_fg()))
-        .caret_color(|| color(tokens::accent_ink()))
-        .multiline(true)
-        .text_size(px(13.0))
-        .min_h(px(64.0))
-        .p_2()
-        .rounded(tokens::radius_row)
-        .bg(tokens::control_bg)
-        .border_1()
-        .border_color(tokens::transparent)
-        .focus(|s| s.border_color(tokens::accent))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
-        .transition_colors()
-        .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
-        .min_w(px(0.0))
 }
 
 /// The app's text field: 32 px pill on a control background.
@@ -925,9 +851,21 @@ pub fn task_circle<M>(
     label: impl nsh_core::element::IntoProp<Option<SharedString>, M>,
     on_toggle: impl Fn() + 'static,
 ) -> nsh_base::CheckboxElement {
+    let pulse = animated_value(1.0);
     nsh_base::checkbox()
         .checked(checked)
-        .on_change(move |_: &bool| on_toggle())
+        .on_change(move |next: &bool| {
+            if *next && !reduce_motion() {
+                pulse.set(0.82);
+                let _ = pulse.spring(
+                    1.0,
+                    nsh_core::element::Spring::new(tokens::MOTION_FAST_MS).damping_ratio(0.6),
+                );
+            } else {
+                pulse.set(1.0);
+            }
+            on_toggle();
+        })
         .accessibility_label(label)
         .size(px(20.0))
         .items_center()
@@ -950,8 +888,12 @@ pub fn task_circle<M>(
         })
         .indicator_style(|s| s.size(px(16.0)).items_center().justify_center())
         .indicator(when(checked, || {
-            icon(Icon::Check, px(12.0)).text_color(tokens::positive_foreground)
+            let enter = super::motion::check_enter();
+            icon(Icon::Check, px(12.0))
+                .text_color(tokens::positive_foreground)
+                .bind_motion(&enter)
         }))
+        .bind_scale(&pulse)
         .active(|s| s.opacity(0.8).scale(press_scale(0.9)))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()

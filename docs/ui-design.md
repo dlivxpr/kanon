@@ -203,12 +203,12 @@ Workspace（本地工作区）
 
 | Token 名称 | 浅色模式（Light） | 深色模式（Dark） | 语义用途 |
 |---|---|---|---|
-| `shell_bg` | `#11120f` | `#0e0f0c` | 窗口外框、顶栏标签壳、外层主侧栏背景 |
-| `shell_surface` | `#242520` | `#20211d` | 深色壳内搜索按钮、悬停项、激活标签底色 |
-| `shell_surface_active` | `#2d2f29` | `#2b2c27` | 壳层激活态背景 |
-| `shell_fg` | `#eef0e8` | `#f0f0e9` | 壳层高对比主文案与激活图标 |
-| `shell_muted` | `#94978d` | `#8f9288` | 壳层次要文案、未激活标签文字 |
-| `shell_border` | `#2b2c27` | `#272823` | 壳层内部分割线 |
+| `shell_bg` | `#eceee7` | `#11120f` | 窗口外框、顶栏标签壳、外层主侧栏背景 |
+| `shell_surface` | `#e1e5db` | `#2d3029` | 壳内搜索按钮、悬停项、激活标签底色 |
+| `shell_surface_active` | `#ffffff` | `#2f322a` | 壳层激活态背景 |
+| `shell_fg` | `#1f231c` | `#edeee7` | 壳层高对比主文案与激活图标 |
+| `shell_muted` | `#5f665a` | `#9a9f94` | 壳层次要文案、未激活标签文字 |
+| `shell_border` | `#cfd4c8` | `#2d3028` | 壳层内部分割线 |
 | `panel_bg` | `#fdfdfb` | `#1b1c19` | 圆角主面板与右侧面板主画布背景 |
 | `panel_subtle` | `#f6f6f2` | `#161714` | 内层知识库目录侧栏、书目首页画布底色 |
 | `panel_raised` | `#ffffff` | `#242521` | 卡片、弹窗、下拉浮层、任务看板卡片背景 |
@@ -244,6 +244,7 @@ Workspace（本地工作区）
 按 NSH Design Guides，先在 `src/ui/` 沉淀共享层，业务模块仅组合复用：
 - `src/ui/theme.rs` + `src/ui/motion.rs`：语义色、圆角、字阶、动效 Token 定义；所有色值引用均使用响应式闭包或函数引用，禁止构建期急切求值快照。
 - `src/ui/chrome.rs` + `src/ui/controls.rs` + `src/ui/editor.rs` + `src/ui/settings.rs`：核心控件涵盖 `Icon`（统一 SVG 家族）、`Button`（`primary / positive / soft / ghost / danger`）、`IconButton`、`Input`、`Textarea`、`Checkbox`（含任务圆圈变体）、`Switch`、`Select`、`SegmentedControl`、`Badge / Chip`、`ListRow`、`Popover`、`Menu`、`Dialog`、`EmptyState` 及富文本工具条。
+- **窄窗响应式抽屉与 `Sheet` 的取舍**：窄窗下的右侧上下文面板（`< 960px`）、左侧主导航抽屉（`< 680px`）与知识库目录抽屉均复用 `src/ui/controls.rs` 的共享 `drawer_shell` / `drawer_backdrop`（遮罩使用 `tokens::drawer_scrim`），而不迁入模态 `Sheet`。原因有三：① 跨宽度断点切换时保持同一子树存活，避免重新挂载导致草稿输入、滚动位置与过滤词丢失；② 保持确定的 `Escape` 叠层优先级（顶层 `search_dialog` / 新建弹窗优先于左侧主导航抽屉，左侧主导航抽屉优先于右侧上下文面板抽屉）；③ 与宽屏停靠面板共用同一套语义结构与焦点语义。
 - 无限增长集合（待办、今天、即将到来、小记、知识库目录树、书目首页、回收站、项目任务/里程碑、文档修订历史、右侧上下文列表）采用虚拟化 `list()`，严格遵守 cell 回收约束；小而有界、网格或表单视图保留 `scroll() + each()`。
 
 ---
@@ -263,7 +264,7 @@ Workspace（本地工作区）
 
 | 交互与状态变化 | 动效方案与 Token | NSH 实现工具 | `prefers-reduced-motion` |
 |---|---|---|---|
-| 按钮 / 导航行 / 目录行悬停 | 透明洗色淡入，`instant` `ease-out`，不改变尺寸 | `transition_color()` | 即时切换 |
+| 按钮 / 导航行 / 目录行悬停 | 透明洗色淡入，`instant` `ease-out`，不改变尺寸 | `transition_colors()` | 即时切换 |
 | 按钮 / 胶囊按压 | 整体缩放至 `0.97`（图标钮 `0.95`），`fast` soft settle；顶栏图标同时加深背景 | `transition_transform()` + `.active()` | 禁用缩放，仅深色洗色 |
 | 项目收藏与收藏类型筛选 | 星标原位切换，沿用图标钮按压；结果列表即时刷新 | 选中样式 + SQLite 查询绑定 | 即时切换 |
 | 标签页切换 / 侧栏激活项移动 | 选中项底色与图标色过渡；窗口按钮与拖动由系统负责 | `transition_colors()`；无自绘窗口按钮 | 即时跳转 |
@@ -271,24 +272,24 @@ Workspace（本地工作区）
 | 标签页拖拽重排 | 源标签半透明留位，紧凑胶囊预览跟随光标；目标标签左右显示 2pt `accent_ink` 插入线，拖到无效区或按 `Esc` 即时取消；当前激活标签不变 | 原生 DnD（`drag_value` + `drag_preview` + `on_drop`） | 无额外动画，保留状态反馈 |
 | 目录拖放排序与调级 | 源节点半透明留位，紧凑胶囊预览跟随光标；目标行按纵向 `25% / 50% / 25%` 呈现同级前后插入线或成为子节点高亮；靠近虚拟列表边缘自动滚动，`Esc` 或无效落点即时取消 | 原生 DnD（`drag_value` + `drag_preview` + `on_drop`） | 无额外动画，保留状态反馈 |
 | 外层主侧栏 / 内层目录栏 / 右侧上下文面板展开与折叠 | 平滑布局过渡，`<1440px` 自动收折时触发一次，`base` | `LayoutAnimation` | 即时切换 |
-| 阅读态 ↔ 编辑态切换 | 顶部格式工具条向下展开淡入（`base` `ease-out`）；「编辑」↔「完成」按钮色彩与文案平滑过渡 | `motion().entering(..)` | 即时切换 |
+| 阅读态 ↔ 编辑态切换 | 顶部格式工具条向下展开淡入（`base` `ease-out`）；「编辑」↔「完成」按钮色彩与文案平滑过渡 | `src/ui/motion.rs` `entering()`（`reduce_motion()` 下返回空闲 `motion()`，无首帧闪烁） | 即时切换 |
 | 格式工具条的选中、按压和展开 | 悬停、活动格式以 `instant` 切换洗色；插入／标题／更多菜单锚定按钮，以 `fast` 淡入淡出；窄窗仅重新归组 | 样式过渡 + 原生 `Menu` | 即时切换 |
 | 标题输入、模板套用与自动保存 | 保持原生光标；输入正文后直接收起模板，无行级动画；状态回执就地更新 | 编辑器事务与响应式绑定 | 无动画 |
 | 文档保存失败或版本冲突 | 状态与重试入口就地更新；按钮沿用 `instant` / `fast`，冲突选择沿用系统对话框 | 响应式绑定 + 原生 `AlertDialog` | 状态即时更新，按钮禁用缩放 |
 | 「+」插入面板 / `/` 光标菜单 | 插入面板锚定按钮并以 `fast` 淡入淡出；光标菜单即时跟随输入与位置，不推动纸面；选中行沿用 `instant` 洗色 | `Popover` + 光标锚定 `Overlay` | 即时切换 |
 | 窗口隐藏到系统托盘 / 恢复与退出 | 使用系统窗口行为，不另加过渡 | `Tray` + `WindowRef` | 由系统负责 |
-| 悬浮大纲短线 rail → 大纲浮层 | 从右侧滑出 `8pt` + 缩放 `0.97 -> 1` 淡入，`fast` | `Popover` starting/ending style | 即时显隐 |
-| 任务勾选完成 / 取消 | 圆圈缩放回弹（`fast`）+ 勾号描边淡入 + 标题淡灰划线 | `spring` / `transition` | 即时切换状态 |
+| 悬浮大纲短线 rail → 大纲浮层 | 从右侧滑出 `8pt` + 缩放 `0.97 -> 1` 淡入，`fast` | `app_popover()`（`Popover` starting/ending style） | 即时显隐 |
+| 任务勾选完成 / 取消 | 勾选时圆圈弹性缩放回弹（`0.82 -> 1.0`，`damping_ratio 0.6`）+ 勾号淡入缩放（`check_enter()`）+ 标题淡灰划线；取消时直接复位 | `AnimatedValue::spring` + `Motion` + `transition_colors()` | 即时切换状态，无弹簧与过渡 |
 | 任务和里程碑日期校验 | 错误文字在输入附近即时显示；里程碑行内编辑保留原行，按钮沿用 `instant` 洗色和 `fast` 按压 | 响应式绑定 + 共享按钮 | 即时显隐，禁用按钮缩放 |
 | 文档内查找与替换浮条 | 右上角紧凑浮条轻淡入（`fast`），不推动纸面布局；匹配高亮使用语义 token（`warning-soft` / `accent-soft`）；编辑态展开替换行；`Esc` 关闭并归还焦点给文档正文 | `motion()` + `RichEditor` `prosemirror-search` | 即时显隐 |
 | 无边框滚动区边缘渐隐 | 仅在内容溢出边缘呈现 `12pt` 平滑渐隐，滚动条保持清晰；未溢出或滚到尽头时自动消失 | `fading_edge_length` | 保持静态渐隐 |
 | 看板卡片拖拽跨列 | 源卡片半透明留位，紧凑胶囊预览跟随光标；目标列呈现 `accent_soft` 高亮；释放即落位变更状态，`Esc` 或无效区即时取消 | 原生 DnD（`drag_value` + `drag_preview` + `on_drop`） | 无额外动画，保留状态反馈 |
-| 命令面板（`⌘K`）/ 模板中心 / 弹窗 | 遮罩淡入 + 弹窗上浮 `10pt` 与缩放 `0.97 -> 1` 入场（`slow`），退场 `fast` | `Dialog` motion | 即时显隐 |
+| 命令面板（`⌘K`）/ 模板中心 / 弹窗 | 遮罩淡入（`ModalAnimation::Fade`）+ 弹窗上浮 `10pt` 与缩放 `0.97 -> 1` 入场（`slow`） | `motion::modal_fade()` + `dialog_enter()` | `ModalAnimation::None`，即时显隐 |
 | Toast 反馈条 | 底部上移 `8pt` 淡入（`fast`），2.2s 后下移淡出 | `motion()` | 即时显隐 |
 | 单条小记 ↔ 全部小记 | 复用工作标签页导航，列表过滤不加位移动效 | 标签页导航 + 内容绑定 | 即时切换 |
-| 导出工作区备份 | 系统保存对话框；操作期间禁用导出，完成或失败以行内文字回执 | NSH `pick_save_path` + 按钮状态 | 不新增位移 |
-| 恢复工作区备份 | 系统对话框先选来源再选新路径；成功在独立窗口打开副本，失败留在设置显示原因 | NSH `pick_paths` / `pick_save_path` | 不新增位移 |
-| 导入 Markdown 或文本 | 选择知识库后打开系统文件对话框；成功打开新文档，失败在设置页内显示原因 | 选择菜单 + NSH `pick_paths` + 工作标签页导航 | 复用既有控件动效 |
+| 导出工作区备份 | 系统保存对话框；操作期间禁用导出，完成或失败以行内文字回执 | NSH `file_dialog()` + 按钮状态 | 不新增位移 |
+| 恢复工作区备份 | 系统对话框先选来源再选新路径；成功在独立窗口打开副本，失败留在设置显示原因 | NSH `file_dialog()` | 不新增位移 |
+| 导入 Markdown 或文本 | 选择知识库后打开系统文件对话框；成功打开新文档，失败在设置页内显示原因 | 选择菜单 + NSH `file_dialog()` + 工作标签页导航 | 复用既有控件动效 |
 | 列表首次进入与数据实时刷新 | 页面切入轻淡入（`fast`）；复用列表行与实时打字计数**无动画** | `motion()` | 无动画 |
 | 设置分组切换 | 导航选中洗色（`instant`）；内容轻淡入（`fast`），不重播其他分组 | 样式过渡 + `motion()` | 即时切换 |
 | 设置开关与主题预览 | 开关滑块 `fast`，选中边界 `instant`；整体外观立即切换，不让内容闪烁 | 原生开关与颜色过渡 | 即时切换 |
