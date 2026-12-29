@@ -202,11 +202,11 @@ jobs:
           nsh test EditorComposition.test.tsx --target macos
 
   windows-e2e:
-    name: Windows - NSH test suite & native composition
+    name: Windows - NSH test suite
     needs: scope
     if: needs.scope.outputs.run_e2e == 'true'
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -216,7 +216,7 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2.9.3
         with:
-          shared-key: ci-e2e-${{ env.NSH_VERSION }}-v1
+          shared-key: ci-e2e-tests-${{ env.NSH_VERSION }}-v1
           workspaces: ext/kanon-native
           cache-directories: .nsh/rust/target
 
@@ -229,6 +229,32 @@ jobs:
 
       - name: nsh test (full TSX + Rust suite)
         run: nsh test
+
+  windows-composition:
+    name: Windows - native composition
+    needs: scope
+    if: needs.scope.outputs.run_e2e == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: ci-e2e-composition-${{ env.NSH_VERSION }}-v1
+          workspaces: ext/kanon-native
+          cache-directories: .nsh/rust/target
+
+      - name: Install NSH CLI (${{ env.NSH_VERSION }})
+        shell: pwsh
+        run: |
+          $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
+          Invoke-RestMethod "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/install.ps1" | Invoke-Expression
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:NSH_INSTALL_DIR 'bin')
 
       - name: Windows Document composition test
         shell: pwsh
