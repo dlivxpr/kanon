@@ -1,0 +1,345 @@
+import type { KnowledgeBaseDto } from "kanon-native";
+import { computed, Scroll, signal, Text, View, type InputRef } from "nsh";
+
+import {
+  fallbackTabsForTrashedBook,
+  openOrFocus,
+  openTab,
+  PREF_KB_SHELF_LAYOUT,
+  preference,
+  requireWorkspace,
+  setPreference,
+  workspaceInstance,
+  workspaceRevision,
+} from "../store";
+import {
+  BareButton,
+  Button,
+  EmptyState,
+  Icon,
+  Menu,
+  MenuDangerItem,
+  MenuItem,
+  PanelIconButton,
+  SectionHeading,
+  SubmitField,
+} from "../ui";
+
+/** Inline edit form for one Knowledge Base's name and description (reused by Shelf & Book Home). */
+export function BookEditForm(props: {
+  bookId: number;
+  onDone: () => void;
+}) {
+  const initial = () => workspaceInstance()?.knowledgeBase(props.bookId) ?? null;
+  const name = signal(initial()?.name ?? "");
+  const description = signal(initial()?.description ?? "");
+  let nameRef: InputRef | undefined;
+  let descRef: InputRef | undefined;
+
+  const save = () => {
+    nameRef?.commitComposition?.();
+    descRef?.commitComposition?.();
+    const ws = requireWorkspace();
+    ws.updateKnowledgeBase(props.bookId, {
+      name: name(),
+      description: description(),
+    });
+    props.onDone();
+  };
+
+  return (
+    <View class="flex-col gap-2 rounded-(--radius-card) border border-accent bg-card px-3 py-3">
+      <SubmitField
+        ref={(node) => (nameRef = node)}
+        accessibilityLabel="名称"
+        placeholder="名称"
+        value={name()}
+        onChange={(e) => name.set(e.value)}
+        onSubmit={save}
+      />
+      <SubmitField
+        ref={(node) => (descRef = node)}
+        accessibilityLabel="简介"
+        placeholder="简介"
+        value={description()}
+        onChange={(e) => description.set(e.value)}
+        onSubmit={save}
+      />
+      <View class="flex-row gap-2">
+        <Button
+          testID="kb-edit-save"
+          variant="positive"
+          label="保存"
+          onPress={save}
+        />
+        <Button variant="ghost" label="取消" onPress={props.onDone} />
+      </View>
+    </View>
+  );
+}
+
+function BookStatsLine(props: { bookId: number }) {
+  const stats = computed(() => {
+    workspaceRevision();
+    const ws = workspaceInstance();
+    return ws ? ws.bookStats(props.bookId) : { documents: 0, words: 0 };
+  });
+
+  return (
+    <Text class="text-[11px] text-fg-muted tabular-nums">
+      {stats().documents} 篇文档 · {stats().words} 字
+    </Text>
+  );
+}
+
+function BookCard(props: {
+  book: KnowledgeBaseDto;
+  isGrid: boolean;
+  isEditing: boolean;
+  onStartEdit: () => void;
+  onEndEdit: () => void;
+}) {
+  const liveBook = computed(() => {
+    workspaceRevision();
+    return workspaceInstance()?.knowledgeBase(props.book.id) ?? props.book;
+  });
+
+  const title = () => liveBook().name;
+  const description = () => {
+    const desc = liveBook().description;
+    return desc.length > 0 ? desc : "这本知识库还没有简介";
+  };
+  const favorited = () => liveBook().favorited;
+
+  const trashBook = () => {
+    const ws = requireWorkspace();
+    ws.trashKnowledgeBase(props.book.id);
+    fallbackTabsForTrashedBook(props.book.id);
+  };
+
+  return (
+    <If
+      when={props.isEditing}
+      else={
+        <View
+          class={`flex-row items-center gap-3 rounded-(--radius-card) border px-3 hover:bg-control-hover ${
+            props.isGrid
+              ? "w-[216px] shrink-0 border-border-subtle bg-card py-2.5"
+              : "w-full border-transparent bg-transparent py-1.5"
+          }`}
+        >
+          <Text class="text-xl">{liveBook().icon}</Text>
+          <View class="min-w-0 flex-1 gap-1">
+            <View
+              onAuxClick={(e) => {
+                if (e.button === "middle") openTab({ kind: "book", id: props.book.id });
+              }}
+            >
+              <BareButton
+                accessibilityLabel={`打开知识库 ${title()}`}
+                onPress={() => openOrFocus({ kind: "book", id: props.book.id })}
+                class="flex-row items-center justify-start focus-visible:outline-2 focus-visible:outline-accent-ink"
+              >
+                <Text
+                  style={{ numberOfLines: 1 }}
+                  class="text-sm font-semibold text-fg-primary"
+                >
+                  {title()}
+                </Text>
+              </BareButton>
+            </View>
+            <Text style={{ numberOfLines: 1 }} class="text-xs text-fg-muted">
+              {description()}
+            </Text>
+            <BookStatsLine bookId={props.book.id} />
+          </View>
+          <BareButton
+            accessibilityLabel={`收藏 ${title()}`}
+            onPress={() =>
+              requireWorkspace().setKnowledgeBaseFavorite(props.book.id, !favorited())
+            }
+            class="size-6.5 shrink-0 items-center justify-center rounded-(--radius-row) hover:bg-control-bg focus-visible:outline-2 focus-visible:outline-accent-ink"
+          >
+            <Icon
+              name={favorited() ? "starFilled" : "star"}
+              size={14}
+              color={favorited() ? "warning" : "fg-muted"}
+            />
+          </BareButton>
+          <Menu
+            popupClass="w-[180px]"
+            trigger={
+              <PanelIconButton
+                icon="more"
+                label={`更多 ${title()}`}
+                onPress={() => {}}
+              />
+            }
+          >
+            <MenuItem label="编辑信息" onSelect={props.onStartEdit} />
+            <MenuDangerItem label="移入回收站" onSelect={trashBook} />
+          </Menu>
+        </View>
+      }
+    >
+      <View class={props.isGrid ? "w-[216px] shrink-0" : "w-full"}>
+        <BookEditForm bookId={props.book.id} onDone={props.onEndEdit} />
+      </View>
+    </If>
+  );
+}
+
+/**
+ * Knowledge Base shelf (`knowledgeBases` route): persisted grid/list toggle,
+ * favorite section, inline creation, per-book edit/trash, and navigation to
+ * Book home catalog and Trash view.
+ */
+export function KbShelfView() {
+  const creating = signal(false);
+  const draft = signal("");
+  const editing = signal<{ section: "favorites" | "all"; bookId: number } | null>(null);
+  let createRef: InputRef | undefined;
+
+  const isGrid = computed(() => preference(PREF_KB_SHELF_LAYOUT) !== "list");
+  const books = computed<KnowledgeBaseDto[]>(() => {
+    workspaceRevision();
+    return workspaceInstance()?.knowledgeBases() ?? [];
+  });
+  const favorites = computed<KnowledgeBaseDto[]>(() =>
+    books().filter((kb) => kb.favorited),
+  );
+
+  const toggleLayout = () => {
+    setPreference(PREF_KB_SHELF_LAYOUT, isGrid() ? "list" : "grid");
+  };
+
+  const commitCreate = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const created = requireWorkspace().createKnowledgeBase(trimmed);
+    draft.set("");
+    creating.set(false);
+    openOrFocus({ kind: "book", id: created.id });
+  };
+
+  return (
+    <View class="min-h-0 flex-1 flex-col">
+      <Scroll class="min-h-0 flex-1">
+        <View class="mx-auto w-full max-w-[1000px] flex-col gap-4 p-5">
+          <View class="flex-row items-center justify-between gap-2">
+            <Text role="header" class="text-[28px] font-bold text-fg-primary">
+              知识库
+            </Text>
+            <View class="flex-row items-center gap-2">
+              <Button
+                testID="kb-shelf-trash"
+                variant="ghost"
+                icon="trash"
+                label="回收站"
+                onPress={() => openOrFocus({ kind: "trash" })}
+              />
+              <PanelIconButton
+                icon={isGrid() ? "listView" : "gridView"}
+                label={isGrid() ? "切换为列表视图" : "切换为卡片网格"}
+                onPress={toggleLayout}
+              />
+              <Button
+                variant="primary"
+                icon="plus"
+                label="新建知识库"
+                onPress={() => creating.set(true)}
+              />
+            </View>
+          </View>
+
+          <If when={creating()}>
+            <View class="flex-row items-center gap-2">
+              <SubmitField
+                ref={(node) => (createRef = node)}
+                accessibilityLabel="知识库名称，回车创建"
+                placeholder="知识库名称，回车创建"
+                autoFocus={true}
+                value={draft()}
+                class="flex-1"
+                onChange={(e) => draft.set(e.value)}
+                onSubmit={commitCreate}
+              />
+              <Button
+                testID="kb-create"
+                variant="positive"
+                label="创建"
+                onPress={() => {
+                  createRef?.commitComposition?.();
+                  commitCreate(draft());
+                }}
+              />
+              <Button
+                variant="ghost"
+                label="取消"
+                onPress={() => {
+                  creating.set(false);
+                  draft.set("");
+                }}
+              />
+            </View>
+          </If>
+
+          <If when={favorites().length > 0}>
+            <View class="flex-col gap-2">
+              <SectionHeading label="常用知识库" />
+              <View class={isGrid() ? "flex-row flex-wrap gap-3" : "flex-col gap-2"}>
+                <Each of={favorites()} key={(kb) => kb.id}>
+                  {(kb) => (
+                    <BookCard
+                      book={kb()}
+                      isGrid={isGrid()}
+                      isEditing={
+                        editing()?.section === "favorites" &&
+                        editing()?.bookId === kb().id
+                      }
+                      onStartEdit={() =>
+                        editing.set({ section: "favorites", bookId: kb().id })
+                      }
+                      onEndEdit={() => editing.set(null)}
+                    />
+                  )}
+                </Each>
+              </View>
+            </View>
+          </If>
+
+          <View class="flex-col gap-2">
+            <SectionHeading label="全部知识库" />
+            <If when={books().length === 0 && !creating()}>
+              <EmptyState
+                title="书架是空的"
+                hint="点击右上角「新建知识库」创建第一本知识库"
+                class="py-10"
+              />
+            </If>
+            <If when={books().length > 0}>
+              <View class={isGrid() ? "flex-row flex-wrap gap-3" : "flex-col gap-2"}>
+                <Each of={books()} key={(kb) => kb.id}>
+                  {(kb) => (
+                    <BookCard
+                      book={kb()}
+                      isGrid={isGrid()}
+                      isEditing={
+                        editing()?.section === "all" &&
+                        editing()?.bookId === kb().id
+                      }
+                      onStartEdit={() =>
+                        editing.set({ section: "all", bookId: kb().id })
+                      }
+                      onEndEdit={() => editing.set(null)}
+                    />
+                  )}
+                </Each>
+              </View>
+            </If>
+          </View>
+        </View>
+      </Scroll>
+    </View>
+  );
+}
