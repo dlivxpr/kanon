@@ -1,5 +1,5 @@
 import { LegacyRouteView } from "kanon-native";
-import { computed, type JSX } from "nsh";
+import { computed, View, type JSX } from "nsh";
 
 import {
   activeTab,
@@ -20,6 +20,8 @@ import {
   type ProjectSection,
   type Route,
 } from "../store";
+import { CalendarView } from "../calendar";
+import { QuickNotesView } from "../quick-notes";
 import { StartView } from "./start";
 import { openTaskDetail } from "./task-row";
 
@@ -178,9 +180,11 @@ export const ROUTE_RENDERERS: Record<Route["kind"], RouteRenderer> = {
   today: renderLegacy,
   upcoming: renderLegacy,
   tasks: renderLegacy,
-  calendar: renderLegacy,
-  quickNotes: renderLegacy,
-  quickNote: renderLegacy,
+  calendar: () => <CalendarView />,
+  quickNotes: () => <QuickNotesView />,
+  quickNote: (ctx) => (
+    <QuickNotesView focusedId={ctx.route.kind === "quickNote" ? ctx.route.id : null} />
+  ),
   favorites: renderLegacy,
   tags: renderLegacy,
   tag: renderLegacy,
@@ -202,14 +206,12 @@ export function RouteOutlet(props: RouteRenderContext): JSX.Element {
 
   return (
     <If
-      when={nonLegacyKind()}
+      when={nonLegacyKind() !== null}
       else={<LegacyRouteHost tabId={props.tabId} route={props.route} />}
     >
-      {() => {
-        const currentKind = nonLegacyKind();
-        if (!currentKind) return null;
-        return ROUTE_RENDERERS[currentKind](props);
-      }}
+      <View class="min-h-0 flex-1">
+        {nonLegacyKind() ? ROUTE_RENDERERS[nonLegacyKind()!](props) : null}
+      </View>
     </If>
   );
 }
