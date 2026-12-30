@@ -117,7 +117,11 @@ pub fn outline(markdown: &str, max_level: u8) -> Vec<OutlineEntry> {
             continue;
         }
         let ordinal = entries.len();
-        entries.push(OutlineEntry { level, text, ordinal });
+        entries.push(OutlineEntry {
+            level,
+            text,
+            ordinal,
+        });
     }
     entries
 }
@@ -140,7 +144,9 @@ pub fn should_snapshot(
     if now_ms < dirty_since {
         return false;
     }
-    if now_ms - last_edit_at_ms >= idle_after_ms && last_edit_at_ms > last_snapshot_at_ms.unwrap_or(0) {
+    if now_ms - last_edit_at_ms >= idle_after_ms
+        && last_edit_at_ms > last_snapshot_at_ms.unwrap_or(0)
+    {
         return true;
     }
     match last_snapshot_at_ms {
@@ -223,7 +229,11 @@ pub fn parse_mention_marker(text: &str) -> Option<(MentionMarker, usize)> {
     if label.contains(['{', '}', '@']) {
         return None;
     }
-    let target_id = if kind == "date" { None } else { id_part.parse::<i64>().ok() };
+    let target_id = if kind == "date" {
+        None
+    } else {
+        id_part.parse::<i64>().ok()
+    };
     let byte_len = 3 + close + 1 + 1 + label_end + 1;
     Some((
         MentionMarker {
@@ -245,7 +255,10 @@ pub fn scan_task_card_markers(body: &str) -> Vec<(i64, usize)> {
     let mut from = 0_usize;
     while let Some(offset) = body[from..].find("@task(") {
         let start = from + offset;
-        utf16_at += body[from..start].chars().map(char::len_utf16).sum::<usize>();
+        utf16_at += body[from..start]
+            .chars()
+            .map(char::len_utf16)
+            .sum::<usize>();
         let digits = body[start + 6..]
             .chars()
             .take_while(|c| c.is_ascii_digit())
@@ -257,7 +270,10 @@ pub fn scan_task_card_markers(body: &str) -> Vec<(i64, usize)> {
             found.push((id, utf16_at));
         }
         let step = if closed { digits + 1 } else { 6 };
-        utf16_at += body[start..start + step].chars().map(char::len_utf16).sum::<usize>();
+        utf16_at += body[start..start + step]
+            .chars()
+            .map(char::len_utf16)
+            .sum::<usize>();
         from = start + step;
     }
     found
@@ -271,11 +287,17 @@ pub fn scan_mention_markers(body: &str) -> Vec<MentionMarker> {
     let mut from = 0_usize;
     while let Some(offset) = body[from..].find("@m{") {
         let start = from + offset;
-        utf16_at += body[from..start].chars().map(char::len_utf16).sum::<usize>();
+        utf16_at += body[from..start]
+            .chars()
+            .map(char::len_utf16)
+            .sum::<usize>();
         match parse_mention_marker(&body[start..]) {
             Some((mut marker, byte_len)) => {
                 marker.position = utf16_at;
-                utf16_at += body[start..start + byte_len].chars().map(char::len_utf16).sum::<usize>();
+                utf16_at += body[start..start + byte_len]
+                    .chars()
+                    .map(char::len_utf16)
+                    .sum::<usize>();
                 from = start + byte_len;
                 found.push(marker);
             }
@@ -304,9 +326,13 @@ mod tests {
 
     #[test]
     fn outline_skips_fenced_code_and_deep_headings() {
-        let body = "# 一\n\n```\n# not a heading\n```\n\n## 二\n\n#### 四\n\n### 三 ###\n\nnot # one\n";
+        let body =
+            "# 一\n\n```\n# not a heading\n```\n\n## 二\n\n#### 四\n\n### 三 ###\n\nnot # one\n";
         let entries = outline(body, 3);
-        let texts = entries.iter().map(|e| (e.level, e.text.as_str())).collect::<Vec<_>>();
+        let texts = entries
+            .iter()
+            .map(|e| (e.level, e.text.as_str()))
+            .collect::<Vec<_>>();
         assert_eq!(
             texts,
             vec![(1, "一"), (2, "二"), (3, "三")],
@@ -319,13 +345,25 @@ mod tests {
     #[test]
     fn snapshot_policy_never_spams_and_never_starves() {
         // Idle window reached with edits after the last snapshot.
-        assert!(should_snapshot(1_000, Some(0), 10_000 + 1_000, 10_000, 60_000));
+        assert!(should_snapshot(
+            1_000,
+            Some(0),
+            10_000 + 1_000,
+            10_000,
+            60_000
+        ));
         // Not idle yet, interval not reached.
         assert!(!should_snapshot(1_000, Some(0), 5_000, 10_000, 60_000));
         // Continuous typing: the interval forces a checkpoint.
         assert!(should_snapshot(59_000, Some(0), 60_000, 360_000, 60_000));
         // No edits since the last snapshot: no duplicate snapshot.
-        assert!(!should_snapshot(1_000, Some(1_000), 120_000, 10_000, 60_000));
+        assert!(!should_snapshot(
+            1_000,
+            Some(1_000),
+            120_000,
+            10_000,
+            60_000
+        ));
         // No snapshot yet: the idle window alone triggers it.
         assert!(should_snapshot(1_000, None, 11_000, 10_000, 60_000));
         // Clock skew never snapshots.
@@ -374,7 +412,11 @@ mod tests {
         assert_eq!(markers[0].label, "手册");
         assert_eq!(markers[0].position, 2);
         assert_eq!(markers[1].kind, "task");
-        assert_eq!(markers[1].position, 2 + 18 + 2, "positions accumulate in UTF-16 units");
+        assert_eq!(
+            markers[1].position,
+            2 + 18 + 2,
+            "positions accumulate in UTF-16 units"
+        );
     }
 
     #[test]

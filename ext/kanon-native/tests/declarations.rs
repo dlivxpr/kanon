@@ -23,15 +23,18 @@ fn generated_declarations_expose_only_final_hybrid_contract() {
     let dts = declarations(&kanon_native::registry(), &[]);
     assert!(!dts.is_empty(), "expected non-empty declarations output");
 
-    for retired in ["LegacyApp", "LegacyRouteView"] {
+    for retired in ["LegacyApp", "LegacyRouteView", "outlineJump", "findTrigger"] {
         assert!(
             !dts.contains(retired),
-            "retired legacy export `{retired}` must not appear in generated declarations:\n{dts}"
+            "retired export/prop `{retired}` must not appear in generated declarations:\n{dts}"
         );
     }
 
     for symbol in [
         "DocumentCanvas",
+        "DocumentCanvasRef",
+        "jumpToHeading",
+        "openFind",
         "onOpenTask",
         "onOpenDocument",
         "onOpenHistory",
@@ -45,6 +48,7 @@ fn generated_declarations_expose_only_final_hybrid_contract() {
         "pinLocale",
         "applyAppearance",
         "accentPresets",
+        "documentTemplates",
         "deriveSystemAccent",
         "textSizePresets",
         "completionSoundWav",
@@ -52,6 +56,7 @@ fn generated_declarations_expose_only_final_hybrid_contract() {
         "KanonWorkspace",
         "openInMemory",
         "revision",
+        "preferencesRevision",
         "clockNow",
         "editorRevision",
         "createTask",

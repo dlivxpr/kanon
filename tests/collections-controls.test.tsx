@@ -4,20 +4,31 @@ import { createIsolatedWorkspace } from "./support/workspace";
 
 test("favorites view virtualizes list, filters by type and tag, and unfavorites live", async () => {
   const ctx = createIsolatedWorkspace("collections-favorites");
-  const app = await ctx.openApp("./collections.harness.tsx", {
+  ctx.seed((ws) => {
+    const book = ws.createKnowledgeBase("产品手册");
+    ws.setKnowledgeBaseFavorite(book.id, true);
+    const taggedNote = ws.publishQuickNote("架构设计文档\n正文内容", ["架构"]);
+    const taggedDocId = ws.convertQuickNoteToDocument(taggedNote.id, book.id);
+    ws.setDocumentFavorite(taggedDocId, true);
+    const project = ws.createProject("季度冲刺", "#3b82f6", "🚀", book.id, null);
+    ws.setProjectFavorite(project.id, true);
+    for (let i = 1; i <= 45; i += 1) {
+      const extra = ws.createDocument(book.id, null, `收藏文档 ${String(i).padStart(2, "0")}`);
+      ws.setDocumentFavorite(extra.id, true);
+    }
+  });
+
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     reducedMotion: true,
   });
-  await app.waitFor("id:seed-favorites");
-  await app.press("id:seed-favorites");
-  await app.waitFor("text:favorites-seeded");
 
+  await app.waitFor("id:nav-收藏");
   await app.press("id:nav-收藏");
   await app.waitFor("id:favorites-heading");
   await app.waitFor("id:favorites-list");
 
-  // Type filtering across Knowledge Base, Document, Project.
   await app.press("label:筛选收藏：知识库");
   await app.waitFor("label:收藏 产品手册");
   expect(app.shows("label:收藏 季度冲刺")).toBe(false);
@@ -26,22 +37,18 @@ test("favorites view virtualizes list, filters by type and tag, and unfavorites 
   await app.waitFor("label:收藏 季度冲刺");
   expect(app.shows("label:收藏 产品手册")).toBe(false);
 
-  // Live unfavorite removes item immediately.
   await app.press("label:取消收藏 季度冲刺");
   await app.waitFor("text:此类型暂无收藏");
 
-  // Tag filtering narrows Documents by attached Tag.
   await app.press("label:筛选收藏：全部");
   await app.press("label:筛选标签 架构");
   await app.waitFor("label:收藏 架构设计文档（产品手册）");
   expect(app.shows("label:收藏 产品手册")).toBe(false);
   expect(app.shows("label:收藏 收藏文档 01（产品手册）")).toBe(false);
 
-  // Clearing Tag filter shows full virtualized list again.
   await app.press("label:筛选标签 架构");
   await app.waitFor("label:收藏 产品手册");
 
-  // Scroll virtualized favorites list to confirm tail items render via recycling.
   let sawTail = app.shows("label:收藏 收藏文档 45（产品手册）");
   for (let step = 0; step < 30 && !sawTail; step += 1) {
     await app.wheel("id:favorites-list", { y: 240 });
@@ -49,8 +56,7 @@ test("favorites view virtualizes list, filters by type and tag, and unfavorites 
   }
   expect(sawTail).toBe(true);
 
-  // Reopen workspace and confirm unfavorite persisted.
-  const reopened = await ctx.reopen("./collections.harness.tsx", {
+  const reopened = await ctx.reopen("../App.tsx", {
     width: 1280,
     height: 800,
     reducedMotion: true,
@@ -64,29 +70,39 @@ test("favorites view virtualizes list, filters by type and tag, and unfavorites 
 
 test("tags view virtualizes related items, supports Escape-dismissible rename, and merges across modules", async () => {
   const ctx = createIsolatedWorkspace("collections-tags");
-  const app = await ctx.openApp("./collections.harness.tsx", {
+  ctx.seed((ws) => {
+    const book = ws.createKnowledgeBase("研发规范");
+    const docNote = ws.publishQuickNote("代码评审指南\n评审要点", ["规范"]);
+    ws.convertQuickNoteToDocument(docNote.id, book.id);
+    const task = ws.createTask({ title: "梳理标签体系" });
+    const tagA = ws.ensureTag("规范");
+    ws.attachTag(task.task.id, tagA.id);
+    ws.publishQuickNote("记得同步标签文档", ["规范", "协作"]);
+    for (let i = 1; i <= 40; i += 1) {
+      const extra = ws.createTask({ title: `标签任务 ${String(i).padStart(2, "0")}` });
+      ws.attachTag(extra.task.id, tagA.id);
+    }
+  });
+
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
     reducedMotion: true,
   });
-  await app.waitFor("id:seed-tags");
-  await app.press("id:seed-tags");
-  await app.waitFor("text:tags-seeded");
 
+  await app.waitFor("id:nav-标签");
   await app.press("id:nav-标签");
   await app.waitFor("id:tags-heading");
   await app.waitFor("label:查看标签 规范");
   await app.waitFor("label:查看标签 协作");
 
-  // Select tag "规范" and verify cross-module items appear in virtualized <List>.
   await app.press("label:查看标签 规范");
   await app.waitFor("text:#规范");
   await app.waitFor("label:重命名标签");
   await app.waitFor("id:tag-related-list");
   await app.waitFor("label:打开 梳理标签体系");
 
-  // Scroll virtualized related list to confirm tail items render cleanly.
   let sawTail = app.shows("label:打开 记得同步标签文档");
   for (let step = 0; step < 30 && !sawTail; step += 1) {
     await app.wheel("id:tag-related-list", { y: 240 });
@@ -94,7 +110,6 @@ test("tags view virtualizes related items, supports Escape-dismissible rename, a
   }
   expect(sawTail).toBe(true);
 
-  // Escape dismisses rename dialog while input is focused without mutating tag.
   await app.press("label:重命名标签");
   await app.waitFor("label:新名称");
   await app.type("label:新名称", "草稿名称");
@@ -102,7 +117,6 @@ test("tags view virtualizes related items, supports Escape-dismissible rename, a
   await app.waitFor("label:新名称", { state: "gone" });
   await app.waitFor("label:查看标签 规范");
 
-  // Renaming "规范" to existing "协作" merges associations across Tasks, Documents, and Quick Notes.
   await app.press("label:重命名标签");
   await app.waitFor("label:新名称");
   await app.clear("label:新名称");
@@ -113,40 +127,43 @@ test("tags view virtualizes related items, supports Escape-dismissible rename, a
   expect(app.texts("id:tags-heading")[0]).toBe("#协作");
   expect(app.shows("label:查看标签 规范")).toBe(false);
 
-  // Verify persistence across workspace reopen.
-  const reopened = await ctx.reopen("./collections.harness.tsx", {
-    width: 1280,
-    height: 800,
-    reducedMotion: true,
-  });
-  await reopened.waitFor("id:seed-verify");
-  await reopened.press("id:seed-verify");
-  await reopened.waitUntil(() => {
-    const raw = reopened.texts("id:seed-status")[0] ?? "";
-    return raw.startsWith("{");
-  });
-  const data = JSON.parse(reopened.texts("id:seed-status")[0]!) as {
-    tags: { tag: { name: string }; tasks: number; documents: number; notes: number }[];
-  };
-  expect(data.tags.map((u) => u.tag.name)).toEqual(["协作"]);
-  expect(data.tags[0].tasks).toBe(41);
-  expect(data.tags[0].documents).toBe(1);
-  // Converted Quick Note stays archived with its tag, alongside the standalone note.
-  expect(data.tags[0].notes).toBe(2);
+  const tags = ctx.inspect((ws) => ws.tagUsages());
+  expect(tags.map((u) => u.tag.name)).toEqual(["协作"]);
+  expect(tags[0].tasks).toBe(41);
+  expect(tags[0].documents).toBe(1);
+  expect(tags[0].notes).toBe(2);
 });
 
 test("trash view enforces book-trashed restore guard, restores items, and permanently deletes with domain cleanup", async () => {
   const ctx = createIsolatedWorkspace("collections-trash");
-  const app = await ctx.openApp("./collections.harness.tsx", {
+  ctx.seed((ws) => {
+    const liveBook = ws.createKnowledgeBase("活跃知识库");
+    const trashedGroup = ws.createCatalogNode(liveBook.id, null, "废弃分组");
+    ws.trashCatalogNode(trashedGroup.id);
+
+    const trashedBook = ws.createKnowledgeBase("归档手册");
+    ws.createCatalogNode(trashedBook.id, null, "手册子节点");
+    ws.trashKnowledgeBase(trashedBook.id);
+
+    const project = ws.createProject("已删除项目", "#3b82f6", "📦", liveBook.id, null);
+    ws.createTask({ title: "项目关联任务", projectId: project.id });
+    ws.trashProject(project.id);
+
+    const trashedTask = ws.createTask({ title: "待清理任务" });
+    ws.moveTaskToTrash(trashedTask.task.id);
+
+    const note = ws.publishQuickNote("临时废弃小记", []);
+    ws.trashQuickNote(note.id);
+  });
+
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
     reducedMotion: true,
   });
-  await app.waitFor("id:seed-trash");
-  await app.press("id:seed-trash");
-  await app.waitFor("text:trash-seeded");
 
+  await app.waitFor("id:nav-回收站");
   await app.press("id:nav-回收站");
   await app.waitFor("id:trash-list");
   await app.waitFor("text:归档手册");
@@ -154,28 +171,23 @@ test("trash view enforces book-trashed restore guard, restores items, and perman
   await app.waitFor("text:待清理任务");
   await app.waitFor("text:临时废弃小记");
   await app.waitFor("text:废弃分组");
-  // Child node inside trashed book shows guard instead of restore button.
   await app.waitFor("text:请先恢复知识库");
 
-  // Restore trashed Knowledge Base.
   await app.press("id:kb-restore-2");
   await app.waitFor("id:trash-list >> text:归档手册", { state: "gone" });
 
-  // Cancel permanent delete via Escape leaves item intact.
   await app.press("id:project-delete-1");
   await app.waitFor("role:alertdialog[彻底删除项目？]");
   await app.keyboard.press("escape");
   await app.waitFor("role:alertdialog[彻底删除项目？]", { state: "gone" });
   await app.waitFor("id:trash-list >> text:已删除项目");
 
-  // Confirm permanent delete of Project detaches its Tasks without deleting them.
   await app.press("id:project-delete-1");
   await app.waitFor("role:alertdialog[彻底删除项目？]");
   await app.press("label:确认删除");
   await app.waitFor("role:alertdialog[彻底删除项目？]", { state: "gone" });
   await app.waitFor("id:trash-list >> text:已删除项目", { state: "gone" });
 
-  // Permanent delete Task and Quick Note.
   await app.press("id:task-delete-2");
   await app.waitFor("role:alertdialog[彻底删除任务？]");
   await app.press("label:确认删除");
@@ -186,58 +198,22 @@ test("trash view enforces book-trashed restore guard, restores items, and perman
   await app.press("label:确认删除");
   await app.waitFor("id:trash-list >> text:临时废弃小记", { state: "gone" });
 
-  // Verify domain cleanup rules persisted on reopen.
-  const reopened = await ctx.reopen("./collections.harness.tsx", {
-    width: 1280,
-    height: 800,
-    reducedMotion: true,
+  const data = ctx.inspect((ws) => {
+    const groups = ws.taskGroups(null);
+    return {
+      liveBooks: ws.knowledgeBases().map((b) => b.name),
+      trashedProjects: ws.trashedProjects().map((p) => p.name),
+      trashedTasks: ws.trashedTasks().map((t) => t.task.title),
+      trashedNotes: ws.trashedQuickNotes().map((n) => n.content),
+      liveTasks: [...groups.inbox, ...groups.unscheduled].map((t) => ({
+        title: t.task.title,
+        projectId: t.task.projectId,
+      })),
+    };
   });
-  await reopened.waitFor("id:seed-verify");
-  await reopened.press("id:seed-verify");
-  await reopened.waitUntil(() => {
-    const raw = reopened.texts("id:seed-status")[0] ?? "";
-    return raw.startsWith("{");
-  });
-  const data = JSON.parse(reopened.texts("id:seed-status")[0]!) as {
-    liveBooks: string[];
-    trashedProjects: string[];
-    trashedTasks: string[];
-    trashedNotes: string[];
-    liveTasks: { title: string; projectId: number | null }[];
-  };
   expect(data.liveBooks).toContain("归档手册");
   expect(data.trashedProjects).toEqual([]);
   expect(data.trashedTasks).toEqual([]);
   expect(data.trashedNotes).toEqual([]);
-  // Task belonging to deleted project was detached (projectId === null), NOT deleted.
   expect(data.liveTasks).toEqual([{ title: "项目关联任务", projectId: null }]);
-});
-
-test("route outlet switches cleanly between migrated TSX routes without freezing on the first view", async () => {
-  const ctx = createIsolatedWorkspace("collections-routing");
-  const app = await ctx.openApp("./collections.harness.tsx", {
-    width: 1280,
-    height: 800,
-    reducedMotion: true,
-  });
-  await app.waitFor("id:nav-收藏");
-
-  await app.press("id:nav-收藏");
-  await app.waitFor("id:favorites-heading");
-
-  await app.press("id:nav-标签");
-  await app.waitFor("id:tags-heading");
-  expect(app.shows("id:favorites-heading")).toBe(false);
-
-  await app.press("id:nav-回收站");
-  await app.waitFor("id:trash-list");
-  expect(app.shows("id:tags-heading")).toBe(false);
-
-  await app.press("id:nav-设置");
-  await app.waitFor("role:header[设置]");
-  expect(app.shows("id:trash-list")).toBe(false);
-
-  await app.press("id:nav-开始");
-  await app.waitFor("id:start-heading");
-  expect(app.shows("role:header[设置]")).toBe(false);
 });

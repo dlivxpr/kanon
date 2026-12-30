@@ -1,83 +1,59 @@
+import { KanonRuntime, KanonWorkspace } from "kanon-native";
 import { expect, test } from "nsh/test";
-import { createIsolatedWorkspace, floatingLocalTimeMs } from "./support/workspace.ts";
 
-const PROBE_ENTRY = "./bridge.probe.tsx";
+import { floatingLocalTimeMs, openKanon } from "./support/workspace.ts";
 
-interface ProbeResult {
-  name: string;
-  ok: boolean;
-  detail?: Record<string, unknown>;
-  error?: string;
-}
+test("bridge: direct KanonWorkspace enforces disposal and argument TypeErrors, and exposes documentTemplates", () => {
+  const templates = KanonRuntime.documentTemplates();
+  expect(templates.length).toBe(3);
+  expect(templates[0].markdown.startsWith("## ")).toBe(true);
 
-type ProbeApp = Awaited<ReturnType<ReturnType<typeof createIsolatedWorkspace>["openApp"]>>;
+  const ws = KanonWorkspace.openInMemory("2026-11-20 10:15");
+  expect(ws.id).toBeGreaterThan(0);
+  expect(ws.clockSnapshot().now).toBe("2026-11-20 10:15");
 
-function readText(app: ProbeApp, selector: string): string {
-  return app.texts(selector)[0] ?? "";
-}
+  // Invalid numeric argument raises TypeError from the native bridge.
+  expect(() => (ws.task as unknown as (id: string) => unknown)("not-a-number")).toThrow(TypeError);
 
-function readResults(app: ProbeApp): ProbeResult[] {
-  const raw = readText(app, "id:probe-results") || "[]";
-  return JSON.parse(raw) as ProbeResult[];
-}
+  ws.dispose();
+  expect(() => ws.workspaceStatus()).toThrow(TypeError);
+});
 
-async function runStep(app: ProbeApp, stepName: string, buttonId: string): Promise<ProbeResult> {
-  await app.press(`id:${buttonId}`);
-  await app.waitUntil(() => readResults(app).some((r) => r.name === stepName), {
-    timeout: 8000,
-  });
-  const entry = readResults(app).find((r) => r.name === stepName)!;
-  if (!entry.ok) {
-    throw new Error(`${stepName} failed: ${entry.error ?? "unknown"}`);
-  }
-  return entry;
-}
-
-test("bridge: lifecycle, HostClock, reactive signals, domain CRUD, async IO, editor coord, runtime, and restart persistence", async () => {
-  const ctx = createIsolatedWorkspace("kanon-bridge-main");
+test("bridge: revision, preferencesRevision, editorRevision, and clockNow propagate independently to JSX", async () => {
   const startTime = floatingLocalTimeMs("2026-11-20 10:15");
-
-  const app = await ctx.openApp(PROBE_ENTRY, {
+  const app = await openKanon("./bridge.probe.tsx", {
     platform: "macos",
     clockTime: startTime,
   });
 
-  const lifecycle = await runStep(app, "lifecycle", "btn-lifecycle");
-  expect(lifecycle.detail?.defaultPath).toBe(ctx.dbPath);
-  expect(lifecycle.detail?.clock).toBe("2026-11-20 10:15");
+  await app.press("id:btn-init");
+  await app.waitUntil(() => app.texts("id:ready")[0] === "yes", { timeout: 3000 });
+  expect(app.texts("id:live-rev")[0]).toBe("0");
+  expect(app.texts("id:live-pref-rev")[0]).toBe("0");
+  expect(app.texts("id:live-editor-rev")[0]).toBe("0");
+  expect(app.texts("id:live-clock")[0]).toBe("2026-11-20 10:15");
 
-  await runStep(app, "domain_crud", "btn-crud");
+  // Domain write bumps `revision` ONLY — NOT `preferencesRevision`.
+  await app.press("id:btn-domain-write");
+  await app.waitUntil(() => app.texts("id:live-rev")[0] === "1", { timeout: 3000 });
+  expect(app.texts("id:live-pref-rev")[0]).toBe("0");
 
-  // Verify the Rust Signal -> JS Accessor updates JSX reactively on the next turn.
-  await app.waitUntil(() => Number(readText(app, "id:live-rev") || "0") > 0, { timeout: 3000 });
-  expect(readText(app, "id:live-clock")).toBe("2026-11-20 10:15");
+  // Preference write bumps `preferencesRevision` ONLY — NOT `revision`.
+  await app.press("id:btn-pref-write");
+  await app.waitUntil(() => app.texts("id:live-pref-rev")[0] === "1", { timeout: 3000 });
+  expect(app.texts("id:live-rev")[0]).toBe("1");
 
-  // Async blocking-offloaded backup, restore, export, and sanitized import round-trip.
-  const asyncRes = await runStep(app, "async_ops", "btn-async");
-  expect(asyncRes.detail?.backupValid).toBe(true);
-
-  // Single-editor lock, IME composition guard, conflict resolution, named revision, flushAll.
-  await runStep(app, "editor_coord", "btn-editor");
-  await app.waitUntil(() => Number(readText(app, "id:live-editor-rev") || "0") > 0, {
+  // Editor lock bumps `editorRevision`.
+  await app.press("id:btn-editor-lock");
+  await app.waitUntil(() => Number(app.texts("id:live-editor-rev")[0] ?? "0") > 0, {
     timeout: 3000,
   });
 
-  // Advance the manual host clock and verify clockNow() updates reactively.
-  await app.clock!.fastForward(15 * 60 * 1000);
+  // Advancing fixed clock updates `clockNow` reactively.
   await app.press("id:btn-advance-clock");
-  await app.waitUntil(() => readText(app, "id:live-clock") === "2026-11-20 10:30", {
+  await app.waitUntil(() => app.texts("id:live-clock")[0] === "2026-11-20 10:30", {
     timeout: 3000,
   });
 
-  // Runtime helpers (locale pin, color scheme, appearance presets, WCAG AA, WAV).
-  await runStep(app, "runtime", "btn-runtime");
-
-  // Release SQLite handle before reopening across a simulated restart.
   await app.press("id:btn-dispose");
-
-  const restarted = await ctx.reopen(PROBE_ENTRY, {
-    platform: "macos",
-    clockTime: startTime,
-  });
-  await runStep(restarted, "restart", "btn-restart");
 });

@@ -1,15 +1,5 @@
 import type { TaskAggregateDto } from "kanon-native";
-import {
-  computed,
-  Image,
-  List,
-  Scroll,
-  signal,
-  Text,
-  token,
-  View,
-  type InputRef,
-} from "nsh";
+import { computed, Image, type InputRef, List, Scroll, signal, Text, token, View } from "nsh";
 
 import { openTaskDetail, TaskRow } from "../shell/task-row";
 import {
@@ -70,11 +60,7 @@ function greetingForHour(hour: number): string {
   return "晚上好";
 }
 
-function DateNavButton(props: {
-  icon: "left" | "right";
-  label: string;
-  onPress: () => void;
-}) {
+function DateNavButton(props: { icon: "left" | "right"; label: string; onPress: () => void }) {
   return (
     <BareButton
       accessibilityLabel={props.label}
@@ -88,18 +74,13 @@ function DateNavButton(props: {
 }
 
 function DateHeader(props: { day: string; today: string }) {
-  const headline = () =>
-    props.day === props.today ? "今天" : monthDayLabelIso(props.day);
+  const headline = () => (props.day === props.today ? "今天" : monthDayLabelIso(props.day));
 
   return (
     <View class="flex-row items-center justify-between">
       <View class="gap-1">
-        <Text class="text-xs text-fg-muted tabular-nums">
-          {longDateLabelIso(props.day)}
-        </Text>
-        <Text class="text-[28px] font-bold text-fg-primary tabular-nums">
-          {headline()}
-        </Text>
+        <Text class="text-xs text-fg-muted tabular-nums">{longDateLabelIso(props.day)}</Text>
+        <Text class="text-2xl font-bold text-fg-primary tabular-nums">{headline()}</Text>
       </View>
       <View class="flex-row items-center gap-2">
         <DateNavButton
@@ -138,17 +119,13 @@ function DateCell(props: { day: string; today: string; offset: number }) {
       }`}
     >
       <Text
-        class={`text-[18px] font-semibold tabular-nums ${
+        class={`text-lg font-semibold tabular-nums ${
           isSelected() ? "text-primary-foreground" : "text-fg-primary"
         }`}
       >
         {dayNumberIso(cellDate())}
       </Text>
-      <Text
-        class={`text-[10px] ${
-          isSelected() ? "text-primary-foreground" : "text-fg-muted"
-        }`}
-      >
+      <Text class={`text-xs ${isSelected() ? "text-primary-foreground" : "text-fg-muted"}`}>
         {label()}
       </Text>
     </BareButton>
@@ -166,9 +143,7 @@ function DateStrip(props: { day: string; today: string }) {
     >
       <View class="w-full flex-row gap-1">
         <Each of={DATE_STRIP_OFFSETS} key={(offset) => offset}>
-          {(offset) => (
-            <DateCell day={props.day} today={props.today} offset={offset()} />
-          )}
+          {(offset) => <DateCell day={props.day} today={props.today} offset={offset()} />}
         </Each>
       </View>
     </Scroll>
@@ -178,9 +153,7 @@ function DateStrip(props: { day: string; today: string }) {
 function StatItem(props: { label: string; value: number }) {
   return (
     <View class="flex-row items-baseline gap-1">
-      <Text class="text-base font-bold text-fg-primary tabular-nums">
-        {String(props.value)}
-      </Text>
+      <Text class="text-base font-bold text-fg-primary tabular-nums">{String(props.value)}</Text>
       <Text class="text-xs text-fg-muted">{props.label}</Text>
     </View>
   );
@@ -242,10 +215,7 @@ function CarryoverStrip(props: { day: string; today: string }) {
   const expanded = signal(false);
   const count = computed(() => carryoverCount());
   const visible = computed(
-    () =>
-      props.day === props.today &&
-      count() > 0 &&
-      preferenceEnabled(PREF_CARRYOVER, true),
+    () => props.day === props.today && count() > 0 && preferenceEnabled(PREF_CARRYOVER, true),
   );
   const previewIds = computed<number[]>(() => {
     if (!visible() || !expanded()) return [];
@@ -266,16 +236,11 @@ function CarryoverStrip(props: { day: string; today: string }) {
           testID="carryover-strip"
           class="flex-row items-center justify-between rounded-(--radius-card) bg-accent-soft px-3.5 py-2"
         >
-          <Text class="text-[13px] font-semibold text-accent-ink tabular-nums">
+          <Text class="text-sm font-semibold text-accent-ink tabular-nums">
             {`昨日结转 · ${count()} 项`}
           </Text>
           <View class="flex-row items-center gap-1">
-            <Button
-              testID="carryover"
-              variant="soft"
-              label="移至今天"
-              onPress={runCarryover}
-            />
+            <Button testID="carryover" variant="soft" label="移至今天" onPress={runCarryover} />
             <PanelIconButton
               icon={expanded() ? "up" : "down"}
               label={expanded() ? "收起结转任务" : "展开结转任务"}
@@ -334,11 +299,7 @@ function QuickAdd(props: { day: string }) {
   );
 }
 
-function TodayHeader(props: {
-  day: string;
-  today: string;
-  tasks: TaskAggregateDto[];
-}) {
+function TodayHeader(props: { day: string; today: string; tasks: TaskAggregateDto[] }) {
   return (
     <View class="mx-auto w-full max-w-[860px] gap-4 pb-4">
       <DateHeader day={props.day} today={props.today} />

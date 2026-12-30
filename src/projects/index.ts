@@ -1,5 +1,6 @@
 export { ProjectEditorView } from "./editor";
 export {
+  type BoardCardDragPayload,
   buildProjectTaskRows,
   canDropBoardCard,
   computeProgress,
@@ -10,11 +11,10 @@ export {
   PROJECT_COLORS,
   PROJECT_EMOJIS,
   PROJECT_STATUSES,
+  type ProjectLinkStatus,
+  type ProjectTaskRow,
   resolveProjectLinkStatus,
   statusLabel,
   visibleProjectDocument,
-  type BoardCardDragPayload,
-  type ProjectLinkStatus,
-  type ProjectTaskRow,
 } from "./helpers";
 export { ProjectView } from "./view";

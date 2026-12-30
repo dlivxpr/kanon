@@ -1,7 +1,7 @@
-import { Text, View, type JSX } from "nsh";
+import { type JSX, Text, View } from "nsh";
 
 import { preference, setPreference } from "../store";
-import { isCompact, SectionHeading, Select, Switch, type SelectItem } from "../ui";
+import { isCompact, SectionHeading, Select, type SelectItem, Switch } from "../ui";
 
 /** Shared subtle rounded card section inside Settings subpages. */
 export function SettingsCard(props: { testID?: string; class?: string; children: JSX.Element }) {
@@ -18,11 +18,7 @@ export function SettingsCard(props: { testID?: string; class?: string; children:
 }
 
 /** Shared horizontal title + description + control row inside Settings subpages. */
-export function PreferenceRow(props: {
-  title: string;
-  description: string;
-  control: JSX.Element;
-}) {
+export function PreferenceRow(props: { title: string; description: string; control: JSX.Element }) {
   return (
     <View
       class={`flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border-subtle ${
@@ -30,7 +26,7 @@ export function PreferenceRow(props: {
       }`}
     >
       <View class="min-w-41 flex-1 gap-1">
-        <Text class="text-[13px] font-semibold text-fg-primary">{props.title}</Text>
+        <Text class="text-sm font-semibold text-fg-primary">{props.title}</Text>
         <Text class="text-xs text-fg-muted">{props.description}</Text>
       </View>
       <View class="max-w-full">{props.control}</View>

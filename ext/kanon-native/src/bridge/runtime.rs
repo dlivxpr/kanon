@@ -7,6 +7,7 @@ use nsh_core::element::AdaptiveColor;
 use nsh_core::platform::{Appearance, Locale};
 use nsh_core::prelude::*;
 
+use crate::document::templates::TEMPLATES;
 use crate::sound::completion_tone_wav;
 use crate::ui::theme::{
     ACCENT_PRESETS, TEXT_SIZE_PRESETS, apply_text_size, apply_theme_preferences,
@@ -15,7 +16,7 @@ use crate::ui::theme::{
 
 use super::dto::{
     AccentPresetDto, AdaptiveHexDto, AppearanceOptionsDto, ColorSchemeMode, DerivedAccentDto,
-    TextSizePresetDto,
+    DocumentTemplateDto, TextSizePresetDto,
 };
 
 /// Stateless platform and appearance runtime module for Kanon.
@@ -36,8 +37,7 @@ impl KanonRuntime {
         {
             return Some(PathBuf::from(explicit).to_string_lossy().into_owned());
         }
-        nsh_core::data_dir()
-            .map(|dir| dir.join("workspace.sqlite3").to_string_lossy().into_owned())
+        nsh_core::data_dir().map(|dir| dir.join("workspace.sqlite3").to_string_lossy().into_owned())
     }
 
     /// Pins the active engine locale to `zh-CN` so platform text engines
@@ -76,6 +76,19 @@ impl KanonRuntime {
     /// through the engine font-scale API.
     pub fn apply_text_size(key: Option<String>, _cx: &mut ModuleCx) {
         apply_text_size(key.as_deref());
+    }
+
+    /// Returns the starter Document templates shared by the template center
+    /// and empty Document canvas.
+    pub fn document_templates() -> Vec<DocumentTemplateDto> {
+        TEMPLATES
+            .iter()
+            .map(|tpl| DocumentTemplateDto {
+                title: tpl.title.to_owned(),
+                sections: tpl.sections.iter().map(|s| (*s).to_owned()).collect(),
+                markdown: tpl.markdown(),
+            })
+            .collect()
     }
 
     /// Returns the five curated main accent presets.

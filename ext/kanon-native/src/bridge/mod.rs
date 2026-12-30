@@ -2,6 +2,7 @@
 //! runtime appearance helpers, and document editor lock coordination to TSX.
 
 pub mod dto;
+pub(crate) mod editor_locks;
 pub(crate) mod registry;
 pub mod runtime;
 pub mod workspace;

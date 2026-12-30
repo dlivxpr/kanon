@@ -3,15 +3,7 @@ import { computed, List, Scroll, signal, Text, View } from "nsh";
 
 import { TaskRow } from "../shell/task-row";
 import { requireWorkspace, workspaceInstance, workspaceRevision } from "../store";
-import {
-  BareButton,
-  Button,
-  EmptyState,
-  FieldError,
-  Icon,
-  Input,
-  SectionHeading,
-} from "../ui";
+import { BareButton, Button, EmptyState, FieldError, Icon, Input, SectionHeading } from "../ui";
 import { normalizeTargetDate } from "./helpers";
 
 interface MilestoneEditDraft {
@@ -22,15 +14,9 @@ interface MilestoneEditDraft {
 
 function MetricStat(props: { label: string; value: () => number; last?: boolean }) {
   return (
-    <View
-      class={`flex-col gap-1 pr-5 ${
-        props.last ? "" : "border-r border-border-subtle"
-      }`}
-    >
-      <Text class="text-[23px] font-bold text-fg-primary tabular-nums">
-        {String(props.value())}
-      </Text>
-      <Text class="text-[11px] text-fg-muted">{props.label}</Text>
+    <View class={`flex-col gap-1 pr-5 ${props.last ? "" : "border-r border-border-subtle"}`}>
+      <Text class="text-xl font-bold text-fg-primary tabular-nums">{String(props.value())}</Text>
+      <Text class="text-xs text-fg-muted">{props.label}</Text>
     </View>
   );
 }
@@ -112,22 +98,11 @@ function MilestoneEditForm(props: {
           value={props.draft()?.date ?? ""}
           submitBehavior="submit"
           class="min-w-44 flex-1"
-          onChange={(e) =>
-            props.onUpdateDraft(props.milestoneId(), { date: e.value, error: null })
-          }
+          onChange={(e) => props.onUpdateDraft(props.milestoneId(), { date: e.value, error: null })}
           onSubmit={submit}
         />
-        <Button
-          variant="ghost"
-          label="取消"
-          onPress={() => props.onCancel(props.milestoneId())}
-        />
-        <Button
-          testID="milestone-save"
-          variant="positive"
-          label="保存里程碑"
-          onPress={submit}
-        />
+        <Button variant="ghost" label="取消" onPress={() => props.onCancel(props.milestoneId())} />
+        <Button testID="milestone-save" variant="positive" label="保存里程碑" onPress={submit} />
       </View>
       <FieldError message={props.draft()?.error ?? null} />
     </View>
@@ -174,31 +149,21 @@ function MilestoneRow(props: {
           onPress={() => props.onToggleExpand(milestoneId())}
           class="min-w-0 flex-1 flex-row items-center justify-start focus-visible:outline-2 focus-visible:outline-accent-ink"
         >
-          <Text
-            style={{ numberOfLines: 1 }}
-            class="text-sm font-semibold text-fg-primary"
-          >
+          <Text style={{ numberOfLines: 1 }} class="text-sm font-semibold text-fg-primary">
             {props.milestone().title}
           </Text>
         </BareButton>
 
-        <Text class="text-[11px] text-fg-muted tabular-nums">
-          {props.milestone().targetDate ?? ""}
-        </Text>
+        <Text class="text-xs text-fg-muted tabular-nums">{props.milestone().targetDate ?? ""}</Text>
 
         <View class="h-1 w-24 flex-row overflow-hidden rounded-full bg-control-bg">
           <If when={progress().done > 0}>
-            <View
-              style={{ flexGrow: progress().done }}
-              class="h-full rounded-full bg-positive"
-            />
+            <View style={{ flexGrow: progress().done }} class="h-full rounded-full bg-positive" />
           </If>
-          <View
-            style={{ flexGrow: Math.max(0, progress().total - progress().done) }}
-          />
+          <View style={{ flexGrow: Math.max(0, progress().total - progress().done) }} />
         </View>
 
-        <Text class="text-[11px] text-fg-muted tabular-nums">
+        <Text class="text-xs text-fg-muted tabular-nums">
           {`${progress().done}/${progress().total} 项完成`}
         </Text>
 
@@ -232,11 +197,7 @@ function MilestoneRow(props: {
       <If when={isOpen()}>
         <If
           when={assigned().length > 0}
-          else={
-            <Text class="pl-7 text-[11px] text-fg-muted">
-              在任务详情中为任务选择此里程碑。
-            </Text>
-          }
+          else={<Text class="pl-7 text-xs text-fg-muted">在任务详情中为任务选择此里程碑。</Text>}
         >
           <View class="flex-col gap-0.5 pl-5">
             <Each of={assigned()} key={(agg) => agg.task.id}>
@@ -303,12 +264,7 @@ function MilestoneAddForm(props: { projectId: number }) {
           }}
           onSubmit={submit}
         />
-        <Button
-          testID="milestone-add"
-          variant="positive"
-          label="添加里程碑"
-          onPress={submit}
-        />
+        <Button testID="milestone-add" variant="positive" label="添加里程碑" onPress={submit} />
       </View>
       <FieldError message={error()} />
     </View>
@@ -387,9 +343,7 @@ export function ProjectOverview(props: { projectId: number }) {
         <View class="flex-col gap-2">
           <View class="flex-row items-center justify-between">
             <SectionHeading label="里程碑" />
-            <Text class="text-[11px] text-fg-muted tabular-nums">
-              {String(milestones().length)}
-            </Text>
+            <Text class="text-xs text-fg-muted tabular-nums">{String(milestones().length)}</Text>
           </View>
 
           <List
@@ -399,11 +353,7 @@ export function ProjectOverview(props: { projectId: number }) {
             keyExtractor={(m) => String(m.id)}
             estimatedItemSize={52}
             empty={
-              <EmptyState
-                title="还没有里程碑"
-                hint="在下方添加第一个阶段性目标。"
-                class="py-6"
-              />
+              <EmptyState title="还没有里程碑" hint="在下方添加第一个阶段性目标。" class="py-6" />
             }
           >
             {(m) => (

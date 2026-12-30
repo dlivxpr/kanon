@@ -7,19 +7,14 @@ import {
   TaskRow,
   toggleTaskCircleWithSound,
 } from "../shell/task-row";
-import {
-  formatDisplayTime,
-  workspaceClock,
-  workspaceInstance,
-  workspaceRevision,
-} from "../store";
+import { formatDisplayTime, workspaceClock, workspaceInstance, workspaceRevision } from "../store";
 import {
   BareButton,
   EmptyState,
   OverdueBadge,
   SegmentedControl,
-  TaskCircle,
   type SegmentedOption,
+  TaskCircle,
 } from "../ui";
 
 type UpcomingMode = "list" | "board";
@@ -146,20 +141,16 @@ function BoardCard(props: { taskId: number }) {
       <View class="flex-row flex-wrap items-center gap-2">
         <If when={dueText()}>
           {(label) => (
-            <Text
-              class={`text-[11px] tabular-nums ${overdue() ? "text-danger" : "text-fg-muted"}`}
-            >
+            <Text class={`text-xs tabular-nums ${overdue() ? "text-danger" : "text-fg-muted"}`}>
               {label()}
             </Text>
           )}
         </If>
         <If when={subtaskText()}>
-          {(label) => (
-            <Text class="text-[11px] text-fg-muted tabular-nums">{label()}</Text>
-          )}
+          {(label) => <Text class="text-xs text-fg-muted tabular-nums">{label()}</Text>}
         </If>
         <If when={live()?.task.priority === "high"}>
-          <Text class="text-[11px] text-warning">高优先级</Text>
+          <Text class="text-xs text-warning">高优先级</Text>
         </If>
       </View>
     </View>
@@ -224,12 +215,10 @@ function BoardColumn(props: { group: DayGroup }) {
   return (
     <View class="min-h-[245px] min-w-[152px] flex-1 gap-1 rounded-(--radius-card) bg-panel-subtle p-2.5">
       <View class="flex-row items-center justify-between px-1 pb-1">
-        <Text class="text-[13px] font-semibold text-fg-primary">
+        <Text class="text-sm font-semibold text-fg-primary">
           {formatLongDate(props.group.date)}
         </Text>
-        <Text class="text-xs text-fg-muted tabular-nums">
-          {String(props.group.items.length)}
-        </Text>
+        <Text class="text-xs text-fg-muted tabular-nums">{String(props.group.items.length)}</Text>
       </View>
       <View class="gap-2">
         <Each of={props.group.items} key={(agg) => agg.task.id}>
@@ -265,7 +254,7 @@ export function UpcomingView() {
   return (
     <View class="min-h-0 flex-1 flex-col">
       <View class="mx-auto w-full max-w-[860px] flex-row items-center justify-between px-5 pt-5 pb-2">
-        <Text class="text-[28px] font-bold text-fg-primary">即将到来</Text>
+        <Text class="text-2xl font-bold text-fg-primary">即将到来</Text>
         <SegmentedControl
           label="即将到来视图"
           kind="track"
@@ -283,10 +272,7 @@ export function UpcomingView() {
           />
         }
       >
-        <If
-          when={mode() === "list"}
-          else={<UpcomingBoardMode days={days()} />}
-        >
+        <If when={mode() === "list"} else={<UpcomingBoardMode days={days()} />}>
           <UpcomingListMode days={days()} />
         </If>
       </If>

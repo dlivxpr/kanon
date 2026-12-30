@@ -1,4 +1,4 @@
-import { Clipboard, openUrl, signal, Text, View, type ClipboardWrite } from "nsh";
+import { Clipboard, type ClipboardWrite, openUrl, signal, Text, View } from "nsh";
 
 import { Button, DialogCard, Icon, SectionHeading } from "../ui";
 import { PreferenceRow, SettingsCard } from "./controls";
@@ -80,12 +80,7 @@ export function AboutPage() {
       <SettingsCard>
         <View class="flex-row flex-wrap items-center justify-between gap-2">
           <SectionHeading label="版本与构建信息" />
-          <Button
-            variant="soft"
-            label="复制版本信息"
-            disabled={copying()}
-            onPress={copyVersion}
-          />
+          <Button variant="soft" label="复制版本信息" disabled={copying()} onPress={copyVersion} />
         </View>
 
         <View class="gap-1.5">
@@ -132,9 +127,7 @@ export function AboutPage() {
             if (!open) notesOpen.set(false);
           }}
           onCancel={() => notesOpen.set(false)}
-          footer={
-            <Button variant="soft" label="关闭" onPress={() => notesOpen.set(false)} />
-          }
+          footer={<Button variant="soft" label="关闭" onPress={() => notesOpen.set(false)} />}
         >
           <View />
         </DialogCard>

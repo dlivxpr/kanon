@@ -1,8 +1,8 @@
 //! Retained styled controls for [`DocumentCanvas`](crate::document::canvas::DocumentCanvas).
 
+pub(crate) use nsh_base::PopoverEvent;
 use nsh_base::button;
 pub use nsh_base::{ButtonElement, PopoverElement};
-pub(crate) use nsh_base::PopoverEvent;
 use nsh_core::prelude::*;
 
 use super::chrome::{Icon, icon};
@@ -28,6 +28,21 @@ pub fn app_button(
         .accessibility_label(Some(label.clone().into()))
         .child(
             text(label.clone().into())
+                .text_size(px(13.0))
+                .text_color(move || fg_of(kind)),
+        )
+}
+
+/// The app's button with a reactive label binding (avoids row-body snapshots in `each`).
+pub(crate) fn app_button_reactive(
+    kind: ButtonKind,
+    label: impl Fn() -> String + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> nsh_base::ButtonElement {
+    button_base(kind, on_press)
+        .accessibility_label(move || Some(SharedString::from(label())))
+        .child(
+            text(label)
                 .text_size(px(13.0))
                 .text_color(move || fg_of(kind)),
         )
@@ -142,7 +157,7 @@ pub(crate) fn inline_checkbox(
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(px(4.0))
+        .rounded(tokens::radius_row)
         .border_2()
         .border_color(move || {
             if checked() {
@@ -182,10 +197,7 @@ pub fn panel_icon_button(
         .rounded(tokens::radius_control)
         .bg(tokens::transparent)
         .text_color(tokens::fg_muted)
-        .hover(|s| {
-            s.bg(tokens::control_hover)
-                .text_color(tokens::fg_primary)
-        })
+        .hover(|s| s.bg(tokens::control_hover).text_color(tokens::fg_primary))
         .active(|s| s.opacity(0.7).scale(press_scale(0.95)))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
         .transition_colors()
@@ -232,13 +244,9 @@ pub fn chip(label: impl IntoReactive<SharedString>) -> impl IntoElement {
     view()
         .px_2()
         .py(px(1.0))
-        .rounded(px(6.0))
+        .rounded(tokens::radius_row)
         .bg(tokens::info_soft)
-        .child(
-            text(label)
-                .text_size(px(11.0))
-                .text_color(tokens::info),
-        )
+        .child(text(label).text_size(px(11.0)).text_color(tokens::info))
 }
 
 /// The task circle: a quick checkbox that toggles `done ↔ todo`.
@@ -306,14 +314,6 @@ pub fn empty_state(
         .py_8()
         .gap_1()
         .items_center()
-        .child(
-            text(title)
-                .text_size(px(14.0))
-                .text_color(tokens::fg_muted),
-        )
-        .child(
-            text(hint)
-                .text_size(px(12.0))
-                .text_color(tokens::fg_muted),
-        )
+        .child(text(title).text_size(px(14.0)).text_color(tokens::fg_muted))
+        .child(text(hint).text_size(px(12.0)).text_color(tokens::fg_muted))
 }

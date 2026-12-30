@@ -35,14 +35,17 @@ use crate::bridge::registry::{with_workspace, with_workspace_mut};
 use crate::domain::{Document, LocalDate, Project, TaskAggregate, TaskStatus, should_snapshot};
 use crate::ui::{
     chrome::{Icon, hint, icon},
-    controls::{ButtonKind, app_button, bare_input, chip, empty_state, inline_checkbox, task_circle},
-    editor as editor_ui,
-    theme as tokens,
+    controls::{
+        ButtonKind, app_button, bare_input, chip, empty_state, inline_checkbox, task_circle,
+    },
+    editor as editor_ui, theme as tokens,
 };
 
 use super::find::{DocumentFind, find_bar};
 use super::templates::TEMPLATES;
-use super::{CARD_NODE, MARKDOWN, MENTION_KEY, SLASH_KEY, build_session, doc_markdown, reveal_heading};
+use super::{
+    CARD_NODE, MARKDOWN, MENTION_KEY, SLASH_KEY, build_session, doc_markdown, reveal_heading,
+};
 
 const SAVE_IDLE_MS: u64 = 600;
 const SAVE_LIMIT_MS: u64 = 5_000;
@@ -54,6 +57,30 @@ const PREF_WORD_COUNT: &str = "show_word_count";
 
 fn now_ms() -> u64 {
     unix_ms() as u64
+}
+
+/// Imperative ref methods exposed on [`DocumentCanvas`] in TSX.
+pub struct DocumentCanvasApi {
+    outline_req: Signal<Option<(u32, u64)>>,
+    find_req: Signal<Option<(bool, u64)>>,
+    nonce: Signal<u64>,
+}
+
+#[methods]
+impl DocumentCanvasApi {
+    /// Scrolls the editor or reader to the `ordinal`-th heading (0-indexed).
+    pub fn jump_to_heading(&self, ordinal: u32) {
+        let next = self.nonce.get_untracked().wrapping_add(1);
+        self.nonce.set(next);
+        self.outline_req.set(Some((ordinal, next)));
+    }
+
+    /// Opens the inline find bar (or find-and-replace bar when `replace` is `true`).
+    pub fn open_find(&self, replace: bool) {
+        let next = self.nonce.get_untracked().wrapping_add(1);
+        self.nonce.set(next);
+        self.find_req.set(Some((replace, next)));
+    }
 }
 
 /// Props for the standalone [`DocumentCanvas`] component.
@@ -74,12 +101,6 @@ pub struct DocumentCanvasProps {
     /// Optional override for the reading word-count footer; falls back to workspace preference.
     #[prop(default)]
     pub show_word_count: Prop<Option<bool>>,
-    /// Optional outline jump request encoded as `"<tabId>:<ordinal>:<nonce>"`.
-    #[prop(default)]
-    pub outline_jump: Prop<Option<String>>,
-    /// Optional find/replace bar trigger encoded as `"find:<nonce>"` or `"replace:<nonce>"`.
-    #[prop(default)]
-    pub find_trigger: Prop<Option<String>>,
     /// Requests the single-editor lock immediately upon opening the Document.
     #[prop(default)]
     pub edit_on_open: Prop<bool>,
@@ -125,11 +146,20 @@ pub enum DocumentCanvasEvent {
 
 /// Standalone rich-text Document reading and editing canvas bound directly to
 /// `KanonWorkspace` by `workspaceId`, with zero dependency on the legacy Rust store.
-#[component]
+#[component(methods = DocumentCanvasApi)]
 pub fn DocumentCanvas(
     props: DocumentCanvasProps,
     cx: Scope<DocumentCanvasEvent>,
 ) -> impl IntoElement {
+    let outline_req: Signal<Option<(u32, u64)>> = signal(None);
+    let find_req: Signal<Option<(bool, u64)>> = signal(None);
+    let method_nonce = signal(0_u64);
+    cx.methods(DocumentCanvasApi {
+        outline_req,
+        find_req,
+        nonce: method_nonce,
+    });
+
     let workspace_id = props.workspace_id.get_untracked();
     let Some(backend) = CanvasBackend::connect(workspace_id) else {
         return empty_state("工作区不可用", "请重新打开工作区后再试").into_element();
@@ -168,7 +198,11 @@ pub fn DocumentCanvas(
         open_doc_sig.set(Some((doc_id, next)));
     };
     let on_focus_tab = move |other_tab_id: u32| {
-        scope.with(|cx| cx.emit(DocumentCanvasEvent::FocusEditingTab { tab_id: other_tab_id }));
+        scope.with(|cx| {
+            cx.emit(DocumentCanvasEvent::FocusEditingTab {
+                tab_id: other_tab_id,
+            })
+        });
     };
 
     effect(move || {
@@ -178,7 +212,11 @@ pub fn DocumentCanvas(
     });
     effect(move || {
         if let Some((doc_id, _)) = open_doc_sig.get() {
-            scope.with(|cx| cx.emit(DocumentCanvasEvent::OpenDocument { document_id: doc_id }));
+            scope.with(|cx| {
+                cx.emit(DocumentCanvasEvent::OpenDocument {
+                    document_id: doc_id,
+                })
+            });
         }
     });
     on_key_with(
@@ -320,8 +358,6 @@ pub fn DocumentCanvas(
         None => backend.show_word_count(),
     };
 
-    let outline_jump = props.outline_jump;
-    let find_trigger = props.find_trigger;
     let auto_focus_body = props.auto_focus_body;
 
     view()
@@ -342,8 +378,8 @@ pub fn DocumentCanvas(
                         find,
                         save_timer,
                         wide_paper,
-                        outline_jump,
-                        find_trigger,
+                        outline_req,
+                        find_req,
                         auto_focus_body.get_untracked(),
                         open_task_sig,
                         open_doc_sig,
@@ -359,8 +395,8 @@ pub fn DocumentCanvas(
                         find,
                         wide_paper,
                         show_word_count,
-                        outline_jump,
-                        find_trigger,
+                        outline_req,
+                        find_req,
                         open_task_sig,
                         open_doc_sig,
                         emit_nonce,
@@ -382,17 +418,18 @@ pub fn DocumentCanvas(
 struct CanvasBackend {
     workspace_id: u32,
     revision: Signal<u64>,
+    preferences_revision: Signal<u64>,
     editor_revision: Signal<u64>,
 }
 
 impl CanvasBackend {
     fn connect(workspace_id: u32) -> Option<Self> {
-        let (revision, editor_revision, _) =
-            with_workspace_mut(workspace_id, |entry| entry.ensure_reactive()).ok()?;
+        let signals = with_workspace_mut(workspace_id, |entry| entry.ensure_reactive()).ok()?;
         Some(Self {
             workspace_id,
-            revision,
-            editor_revision,
+            revision: signals.revision,
+            preferences_revision: signals.preferences_revision,
+            editor_revision: signals.editor_revision,
         })
     }
 
@@ -428,7 +465,7 @@ impl CanvasBackend {
     }
 
     fn is_wide_paper(self) -> bool {
-        self.revision.get();
+        self.preferences_revision.get();
         with_workspace(self.workspace_id, |entry| {
             entry
                 .workspace
@@ -442,7 +479,7 @@ impl CanvasBackend {
     }
 
     fn show_word_count(self) -> bool {
-        self.revision.get();
+        self.preferences_revision.get();
         with_workspace(self.workspace_id, |entry| {
             entry
                 .workspace
@@ -546,27 +583,27 @@ impl CanvasBackend {
             let doc = entry.workspace.document(document_id).ok().flatten();
             let lock = entry.drafts.iter().find(|d| d.document_id == document_id);
             let exists = doc.is_some() || lock.is_some();
-            let (mode, save_state, composing, dirty, title, version, conflict_version) =
-                match lock {
-                    Some(draft) if draft.tab_id == tab_id => (
-                        DocumentCanvasMode::Edit,
-                        draft.save_state,
-                        draft.composing(),
-                        draft.dirty(),
-                        draft.title.clone(),
-                        draft.base_version,
-                        draft.conflict_version,
-                    ),
-                    _ => (
-                        DocumentCanvasMode::Read,
-                        EditorSaveStateDto::Saved,
-                        false,
-                        false,
-                        doc.as_ref().map(|d| d.title.clone()).unwrap_or_default(),
-                        doc.as_ref().map(|d| d.version).unwrap_or(0),
-                        None,
-                    ),
-                };
+            let (mode, save_state, composing, dirty, title, version, conflict_version) = match lock
+            {
+                Some(draft) if draft.tab_id == tab_id => (
+                    DocumentCanvasMode::Edit,
+                    draft.save_state,
+                    draft.composing(),
+                    draft.dirty(),
+                    draft.title.clone(),
+                    draft.base_version,
+                    draft.conflict_version,
+                ),
+                _ => (
+                    DocumentCanvasMode::Read,
+                    EditorSaveStateDto::Saved,
+                    false,
+                    false,
+                    doc.as_ref().map(|d| d.title.clone()).unwrap_or_default(),
+                    doc.as_ref().map(|d| d.version).unwrap_or(0),
+                    None,
+                ),
+            };
             DocumentCanvasStateDto {
                 mode,
                 save_state,
@@ -725,7 +762,7 @@ impl CanvasBackend {
                 let force = entry.drafts[index].last_edit_ms.is_some_and(|last| {
                     should_snapshot(
                         last,
-                        entry.drafts[index].history_since_ms,
+                        entry.drafts[index].last_checkpoint_ms,
                         now_ms,
                         CHECKPOINT_IDLE_MS,
                         CHECKPOINT_LIMIT_MS,
@@ -798,14 +835,7 @@ impl CanvasBackend {
         let now = now_ms();
         let res = with_workspace_mut(self.workspace_id, |entry| {
             let promoted = entry
-                .promote_checklist_for_tab(
-                    tab_id,
-                    document_id,
-                    editor_body,
-                    title,
-                    project_id,
-                    now,
-                )
+                .promote_checklist_for_tab(tab_id, document_id, editor_body, title, project_id, now)
                 .ok();
             (promoted, entry.revision, entry.editor_revision)
         });
@@ -916,24 +946,6 @@ impl CanvasBackend {
 // Pure helpers (unit-tested below)
 // ---------------------------------------------------------------------
 
-fn parse_outline_jump(encoded: &str) -> Option<(u32, usize, u64)> {
-    let mut parts = encoded.split(':');
-    let tab_id = parts.next()?.parse::<u32>().ok()?;
-    let ordinal = parts.next()?.parse::<usize>().ok()?;
-    let nonce = parts.next()?.parse::<u64>().ok()?;
-    Some((tab_id, ordinal, nonce))
-}
-
-fn parse_find_trigger(encoded: &str) -> Option<(bool, u64)> {
-    let (mode, nonce_str) = encoded.split_once(':')?;
-    let nonce = nonce_str.parse::<u64>().ok()?;
-    match mode {
-        "find" => Some((false, nonce)),
-        "replace" => Some((true, nonce)),
-        _ => None,
-    }
-}
-
 fn extract_headings(doc: &Node) -> Vec<DocumentHeadingDto> {
     let mut items = Vec::new();
     let mut ordinal = 0_u64;
@@ -970,8 +982,8 @@ fn reading_canvas(
     find: DocumentFind,
     wide_paper: impl Fn() -> bool + Copy + 'static,
     show_word_count: impl Fn() -> bool + Copy + 'static,
-    outline_jump: Prop<Option<String>>,
-    find_trigger: Prop<Option<String>>,
+    outline_req: Signal<Option<(u32, u64)>>,
+    find_req: Signal<Option<(bool, u64)>>,
     open_task_sig: Signal<Option<(i64, u64)>>,
     open_doc_sig: Signal<Option<(i64, u64)>>,
     emit_nonce: Signal<u64>,
@@ -1040,32 +1052,21 @@ fn reading_canvas(
     );
 
     effect(move || {
-        let Some(encoded) = outline_jump.get() else {
+        let Some((ordinal, nonce)) = outline_req.get() else {
             return;
         };
-        let Some((target_tab, ordinal, nonce)) = parse_outline_jump(&encoded) else {
-            return;
-        };
-        if target_tab != tab_id || last_outline_nonce.replace(nonce) == nonce {
+        if last_outline_nonce.replace(nonce) == nonce {
             return;
         }
-        let owner = Owner::current();
-        owner.run(|| {
-            set_timeout(Duration::ZERO, move || {
-                current_session.with(|session| {
-                    if let Some(session) = session {
-                        reveal_heading(session, ordinal);
-                    }
-                });
-            });
+        current_session.with(|session| {
+            if let Some(session) = session {
+                reveal_heading(session, ordinal as usize);
+            }
         });
     });
 
     effect(move || {
-        let Some(encoded) = find_trigger.get() else {
-            return;
-        };
-        let Some((replace, nonce)) = parse_find_trigger(&encoded) else {
+        let Some((replace, nonce)) = find_req.get() else {
             return;
         };
         if last_find_nonce.replace(nonce) == nonce {
@@ -1100,9 +1101,8 @@ fn reading_canvas(
                 .gap_1()
                 .child(
                     text(move || {
-                        committed.with(|doc| {
-                            doc.as_ref().map(|d| d.title.clone()).unwrap_or_default()
-                        })
+                        committed
+                            .with(|doc| doc.as_ref().map(|d| d.title.clone()).unwrap_or_default())
                     })
                     .text_size(px(editor_ui::PAPER_TITLE_SIZE))
                     .font_weight(FontWeight::BOLD)
@@ -1207,8 +1207,8 @@ fn editing_canvas(
     find: DocumentFind,
     save_timer: Stored<Option<Spawned<()>>>,
     wide_paper: impl Fn() -> bool + Copy + 'static,
-    outline_jump: Prop<Option<String>>,
-    find_trigger: Prop<Option<String>>,
+    outline_req: Signal<Option<(u32, u64)>>,
+    find_req: Signal<Option<(bool, u64)>>,
     auto_focus_body: bool,
     open_task_sig: Signal<Option<(i64, u64)>>,
     open_doc_sig: Signal<Option<(i64, u64)>>,
@@ -1269,31 +1269,19 @@ fn editing_canvas(
     }
 
     effect(move || {
-        let Some(encoded) = outline_jump.get() else {
+        let Some((ordinal, nonce)) = outline_req.get() else {
             return;
         };
-        let Some((target_tab, ordinal, nonce)) = parse_outline_jump(&encoded) else {
-            return;
-        };
-        if target_tab != tab_id || last_outline_nonce.replace(nonce) == nonce {
+        if last_outline_nonce.replace(nonce) == nonce {
             return;
         }
-        let target_session = outline_session.clone();
-        let owner = Owner::current();
-        owner.run(|| {
-            set_timeout(Duration::ZERO, move || {
-                reveal_heading(&target_session, ordinal);
-            });
-        });
+        reveal_heading(&outline_session, ordinal as usize);
     });
 
     {
         let trigger_session = session.clone();
         effect(move || {
-            let Some(encoded) = find_trigger.get() else {
-                return;
-            };
-            let Some((replace, nonce)) = parse_find_trigger(&encoded) else {
+            let Some((replace, nonce)) = find_req.get() else {
                 return;
             };
             if last_find_nonce.replace(nonce) == nonce {
@@ -1538,15 +1526,31 @@ impl NodeView for CanvasTaskCardView {
         let backend = self.backend;
         let open_task = self.open_task;
         let nonce = self.nonce;
-        let task_id = node.attrs().get("taskId").and_then(Value::as_i64).unwrap_or(0);
+        let task_id = node
+            .attrs()
+            .get("taskId")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
         let any_task = move || {
             backend.revision.get();
             backend.task(task_id)
         };
-        let live = move || any_task().filter(|agg| agg.task.trashed_at.is_none());
+        let live = computed(move || any_task().filter(|agg| agg.task.trashed_at.is_none()));
+        let is_live = computed(move || live.with(Option::is_some));
         let placeholder_title = move || any_task().map(|agg| agg.task.title).unwrap_or_default();
-        let label = move || live().map(|agg| agg.task.title).unwrap_or_default();
-        let done = move || live().is_some_and(|agg| agg.task.status == TaskStatus::Done);
+        let label = move || {
+            live.with(|opt| {
+                opt.as_ref()
+                    .map(|agg| agg.task.title.clone())
+                    .unwrap_or_default()
+            })
+        };
+        let done = move || {
+            live.with(|opt| {
+                opt.as_ref()
+                    .is_some_and(|agg| agg.task.status == TaskStatus::Done)
+            })
+        };
 
         view()
             .flex_row()
@@ -1558,78 +1562,88 @@ impl NodeView for CanvasTaskCardView {
             .rounded(tokens::radius_card)
             .border_1()
             .border_color(move || {
-                if live().is_some() {
+                if is_live.get() {
                     tokens::border_subtle()
                 } else {
                     tokens::border_default()
                 }
             })
             .bg(move || {
-                if live().is_some() {
+                if is_live.get() {
                     tokens::panel_subtle()
                 } else {
                     tokens::control_bg().opacity(0.4)
                 }
             })
-            .child(dynamic(move || match live() {
-                Some(_) => view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .child(task_circle(
-                        done,
-                        format!("完成 {}", label()),
-                        move || backend.toggle_circle(task_id),
-                    ))
-                    .child(
-                        crate::ui::controls::bare_button()
-                            .on_press(move || {
-                                let next = nonce.get_untracked().wrapping_add(1);
-                                nonce.set(next);
-                                open_task.set(Some((task_id, next)));
-                            })
-                            .accessibility_label(Some(SharedString::from(format!(
-                                "打开任务 {}",
-                                label()
-                            ))))
-                            .items_center()
-                            .child(text(label).text_size(px(14.0)).text_color(move || {
-                                if done() {
-                                    tokens::fg_muted()
-                                } else {
-                                    tokens::fg_primary()
-                                }
-                            })),
-                    )
-                    .child(
-                        text("关联任务")
-                            .text_size(px(11.0))
-                            .text_color(tokens::fg_muted),
-                    )
-                    .child(when(
-                        move || live().is_some_and(|agg| agg.task.status == TaskStatus::Doing),
-                        || chip("进行中"),
-                    ))
-                    .into_element(),
-                None => view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        text("任务已移除")
-                            .text_size(px(12.0))
-                            .text_color(tokens::fg_muted),
-                    )
-                    .child(
-                        text(placeholder_title())
-                            .text_size(px(13.0))
-                            .text_color(tokens::fg_muted)
-                            .number_of_lines(1),
-                    )
-                    .into_element(),
-            }))
+            .child(when(
+                move || is_live.get(),
+                move || {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(task_circle(
+                            done,
+                            move || Some(SharedString::from(format!("完成 {}", label()))),
+                            move || backend.toggle_circle(task_id),
+                        ))
+                        .child(
+                            crate::ui::controls::bare_button()
+                                .on_press(move || {
+                                    let next = nonce.get_untracked().wrapping_add(1);
+                                    nonce.set(next);
+                                    open_task.set(Some((task_id, next)));
+                                })
+                                .accessibility_label(move || {
+                                    Some(SharedString::from(format!("打开任务 {}", label())))
+                                })
+                                .items_center()
+                                .child(text(label).text_size(px(14.0)).text_color(move || {
+                                    if done() {
+                                        tokens::fg_muted()
+                                    } else {
+                                        tokens::fg_primary()
+                                    }
+                                })),
+                        )
+                        .child(
+                            text("关联任务")
+                                .text_size(px(11.0))
+                                .text_color(tokens::fg_muted),
+                        )
+                        .child(when(
+                            move || {
+                                live.with(|opt| {
+                                    opt.as_ref()
+                                        .is_some_and(|agg| agg.task.status == TaskStatus::Doing)
+                                })
+                            },
+                            || chip("进行中"),
+                        ))
+                },
+            ))
+            .child(when(
+                move || !is_live.get(),
+                move || {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            text("任务已移除")
+                                .text_size(px(12.0))
+                                .text_color(tokens::fg_muted),
+                        )
+                        .child(
+                            text(placeholder_title)
+                                .text_size(px(13.0))
+                                .text_color(tokens::fg_muted)
+                                .number_of_lines(1),
+                        )
+                },
+            ))
             .into_element()
     }
 }
@@ -1653,22 +1667,31 @@ impl NodeView for CanvasMentionView {
             .map(|(k, p)| (k.to_owned(), p.to_owned()))
             .unwrap_or_default();
         let target_id = id_part.parse::<i64>().unwrap_or(0);
-        let label = node
-            .attrs()
-            .get("label")
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
-            .to_owned();
+        let label = SharedString::from(
+            node.attrs()
+                .get("label")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .to_owned(),
+        );
 
         let is_live = computed(move || {
             backend.revision.get();
             backend.is_mention_live(&kind, target_id)
         });
+        let text_label = label.clone();
         let chip_label = move || {
             if is_live.get() {
-                label.clone()
+                text_label.to_string()
             } else {
-                format!("{label}（已失效）")
+                format!("{text_label}（已失效）")
+            }
+        };
+        let a11y_label = move || {
+            if is_live.get() {
+                Some(label.clone())
+            } else {
+                Some(SharedString::from(format!("{label}（已失效）")))
             }
         };
         let is_doc = node
@@ -1677,49 +1700,72 @@ impl NodeView for CanvasMentionView {
             .and_then(|v| v.as_str())
             .is_some_and(|s| s.starts_with("document:"));
 
-        let pill = view()
-            .items_center()
-            .gap_1()
-            .px_1p5()
-            .rounded(px(6.0))
-            .border_1()
-            .style_when(move || !is_live.get(), |s| s.border_dashed())
-            .border_color(move || {
-                if is_live.get() {
-                    tokens::info()
-                } else {
-                    tokens::fg_muted()
-                }
-            })
-            .bg(move || {
-                if is_live.get() {
-                    tokens::info_soft()
-                } else {
-                    tokens::transparent()
-                }
-            })
-            .child(
-                text(chip_label)
-                    .text_size(px(13.0))
-                    .text_color(move || {
-                        if is_live.get() {
-                            tokens::info()
-                        } else {
-                            tokens::fg_muted()
-                        }
-                    }),
-            );
+        let chip_label_text = text(chip_label).text_size(px(13.0)).text_color(move || {
+            if is_live.get() {
+                tokens::info()
+            } else {
+                tokens::fg_muted()
+            }
+        });
+
         if is_doc {
-            pill.on_press(move || {
-                if is_live.get_untracked() {
-                    let next = nonce.get_untracked().wrapping_add(1);
-                    nonce.set(next);
-                    open_doc.set(Some((target_id, next)));
-                }
-            })
-            .into_element()
+            crate::ui::controls::bare_button()
+                .items_center()
+                .gap_1()
+                .px_1p5()
+                .rounded(tokens::radius_row)
+                .border_1()
+                .style_when(move || !is_live.get(), |s| s.border_dashed())
+                .border_color(move || {
+                    if is_live.get() {
+                        tokens::info()
+                    } else {
+                        tokens::fg_muted()
+                    }
+                })
+                .bg(move || {
+                    if is_live.get() {
+                        tokens::info_soft()
+                    } else {
+                        tokens::transparent()
+                    }
+                })
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(tokens::accent_ink))
+                .accessibility_label(a11y_label)
+                .disabled(move || !is_live.get())
+                .on_press(move || {
+                    if is_live.get_untracked() {
+                        let next = nonce.get_untracked().wrapping_add(1);
+                        nonce.set(next);
+                        open_doc.set(Some((target_id, next)));
+                    }
+                })
+                .child(chip_label_text)
+                .into_element()
         } else {
-            pill.into_element()
+            view()
+                .items_center()
+                .gap_1()
+                .px_1p5()
+                .rounded(tokens::radius_row)
+                .border_1()
+                .style_when(move || !is_live.get(), |s| s.border_dashed())
+                .border_color(move || {
+                    if is_live.get() {
+                        tokens::info()
+                    } else {
+                        tokens::fg_muted()
+                    }
+                })
+                .bg(move || {
+                    if is_live.get() {
+                        tokens::info_soft()
+                    } else {
+                        tokens::transparent()
+                    }
+                })
+                .child(chip_label_text)
+                .into_element()
         }
     }
 }
@@ -2359,10 +2405,12 @@ fn task_card_picker(
                         move |agg, _index| {
                             let pick_session = cards.clone();
                             let id = agg.with(|a| a.task.id);
-                            let title = agg.with(|a| a.task.title.clone());
-                            app_button(
+                            let label = move || {
+                                format!("插入卡片 · {}", agg.with(|a| a.task.title.clone()))
+                            };
+                            crate::ui::controls::app_button_reactive(
                                 ButtonKind::Soft,
-                                format!("插入卡片 · {title}"),
+                                label,
                                 move || {
                                     open.set(false);
                                     if from_slash.get_untracked() {
@@ -2548,9 +2596,9 @@ fn mention_panel(
                         |item: &MentionItem| item.id(),
                         move |item, _index| {
                             let pick = pick.clone();
-                            app_button(
+                            crate::ui::controls::app_button_reactive(
                                 ButtonKind::Soft,
-                                item.with(MentionItem::label),
+                                move || item.with(MentionItem::label),
                                 move || {
                                     if let MentionItem::Task(task_id, _) =
                                         item.with(|item| item.clone())
@@ -2568,7 +2616,10 @@ fn mention_panel(
                                     })) else {
                                         return;
                                     };
-                                    pick.run(&replace_suggestion(MENTION_KEY, Fragment::from(node)));
+                                    pick.run(&replace_suggestion(
+                                        MENTION_KEY,
+                                        Fragment::from(node),
+                                    ));
                                     pick.focus();
                                 },
                             )
@@ -2583,16 +2634,6 @@ fn mention_panel(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn outline_jump_and_find_trigger_decode_strictly() {
-        assert_eq!(parse_outline_jump("2:4:9"), Some((2, 4, 9)));
-        assert_eq!(parse_outline_jump("bad"), None);
-        assert_eq!(parse_outline_jump("2:4"), None);
-        assert_eq!(parse_find_trigger("find:3"), Some((false, 3)));
-        assert_eq!(parse_find_trigger("replace:7"), Some((true, 7)));
-        assert_eq!(parse_find_trigger("unknown:1"), None);
-    }
 
     #[test]
     fn extract_headings_preserves_document_ordinals_and_skips_empty_headings() {

@@ -1,16 +1,48 @@
+import type { KanonWorkspace } from "kanon-native";
 import { expect, test } from "nsh/test";
-import {
-  createIsolatedWorkspace,
-  floatingLocalTimeMs,
-} from "./support/workspace.ts";
+import { createIsolatedWorkspace, floatingLocalTimeMs } from "./support/workspace.ts";
+
+function seedManyTasks(ws: KanonWorkspace): void {
+  const project = ws.createProject("核心迁移", "#3b82f6", "📦", null, null);
+  ws.createTask({
+    title: "逾期修复 000",
+    priority: "high",
+    scheduledDate: "2026-11-18",
+    dueDate: "2026-11-18",
+  });
+  const todayTask = ws.createTask({
+    title: "今天站会 001",
+    priority: "high",
+    projectId: project.id,
+    scheduledDate: "2026-11-20",
+    scheduledTime: "09:30",
+  });
+  ws.addSubtask(todayTask.task.id, "同步进度");
+  ws.addSubtask(todayTask.task.id, "确认阻塞");
+  ws.createTask({
+    title: "即将到来 002",
+    priority: "medium",
+    scheduledDate: "2026-11-23",
+  });
+  ws.createTask({
+    title: "项目未排期 003",
+    priority: "low",
+    projectId: project.id,
+  });
+  for (let i = 0; i < 60; i++) {
+    const padded = String(i).padStart(3, "0");
+    ws.createTask({
+      title: `收件箱任务 ${padded}`,
+      priority: i % 5 === 0 ? "high" : "none",
+    });
+  }
+  ws.createTask({ title: "已完成任务 098", status: "done" });
+  ws.createTask({ title: "已取消任务 099", status: "cancelled" });
+}
 
 test("Tasks view groups mutually exclusively, filters cleanly, and triggers Quick Create", async () => {
   const ctx = createIsolatedWorkspace("kanon-tasks-groups");
-  const seed = await ctx.openApp("./planning-seed.probe.tsx", {
-    platform: "macos",
-  });
-  await seed.press("id:seed-many");
-  await seed.waitFor("text:many-done");
+  ctx.seed(seedManyTasks, "2026-11-20 09:00");
 
   const clockMs = floatingLocalTimeMs("2026-11-20 09:00");
   const app = await ctx.openApp("../App.tsx", {
@@ -72,11 +104,7 @@ test("Tasks view groups mutually exclusively, filters cleanly, and triggers Quic
 
 test("Tasks virtualized List recycles cells cleanly across off-screen wheel jumps and live mutations", async () => {
   const ctx = createIsolatedWorkspace("kanon-tasks-virtualized");
-  const seed = await ctx.openApp("./planning-seed.probe.tsx", {
-    platform: "macos",
-  });
-  await seed.press("id:seed-many");
-  await seed.waitFor("text:many-done");
+  ctx.seed(seedManyTasks, "2026-11-20 09:00");
 
   const clockMs = floatingLocalTimeMs("2026-11-20 09:00");
   const app = await ctx.openApp("../App.tsx", {
@@ -88,7 +116,6 @@ test("Tasks virtualized List recycles cells cleanly across off-screen wheel jump
   await app.waitFor("id:tasks-list");
   await app.waitFor("id:tasks-list >> text:逾期修复 000");
 
-  // Record a layout sample of the list viewport.
   const listLayout = app.layout("id:tasks-list");
   expect(listLayout).not.toBeNull();
   expect(listLayout!.height).toBeGreaterThan(200);
@@ -98,38 +125,37 @@ test("Tasks virtualized List recycles cells cleanly across off-screen wheel jump
     await app.wheel("id:tasks-list", { y: 320 });
   }
   await app.waitUntil(
-    () => app.shows("id:tasks-list >> text:收件箱任务 045") || app.shows("id:tasks-list >> text:收件箱任务 055") || app.shows("id:tasks-list >> text:收件箱任务 059"),
+    () =>
+      app.shows("id:tasks-list >> text:收件箱任务 045") ||
+      app.shows("id:tasks-list >> text:收件箱任务 055") ||
+      app.shows("id:tasks-list >> text:收件箱任务 059"),
     { timeout: 3000 },
   );
 
-  // Pick a deep scrolled-in item that definitely reused a recycled cell.
   const targetTitle = app.shows("id:tasks-list >> text:收件箱任务 055")
     ? "收件箱任务 055"
     : app.shows("id:tasks-list >> text:收件箱任务 050")
       ? "收件箱任务 050"
       : "收件箱任务 045";
 
-  // Header/first overdue item should be off-screen (not leaked into recycled cells).
-  expect(app.shows("id:tasks-list >> text:逾期修复 000")).toBe(false);
+  expect(app.shows("id:tasks-list >> text:今天站会 001")).toBe(false);
+  expect(app.shows("id:tasks-list >> text:收件箱任务 000")).toBe(false);
 
-  // Toggle completion on the recycled cell — must mutate ONLY that task, never an earlier item.
   const beforePos = app.layout(`id:tasks-list >> text:${targetTitle}`)?.y;
   const neighborBeforeY = app.layout("id:tasks-list >> text:收件箱任务 054")?.y;
   expect(beforePos).toBeDefined();
   expect(neighborBeforeY).toBeDefined();
 
   await app.press(`label:完成 ${targetTitle}`);
-  // Completing the recycled task updates summary live (64 -> 63) and moves ONLY that task into 已完成
-  // while preserving scroll position down in the scrolled range.
   await app.waitFor("text:63 项未完成任务");
   expect(app.shows("id:tasks-list >> text:逾期修复 000")).toBe(false);
   expect(app.shows("id:tasks-list >> text:已完成")).toBe(true);
-  expect(app.shows(`id:tasks-list >> text:${targetTitle}`)).toBe(true);
-  // Neighboring task stays untouched in Inbox at the exact same scroll offset.
   expect(app.shows("id:tasks-list >> text:收件箱任务 054")).toBe(true);
   expect(app.shows("id:tasks-list >> text:收件箱任务 056")).toBe(true);
   const afterScrollY = app.layout("id:tasks-list >> text:收件箱任务 054")?.y;
   expect(afterScrollY).toBe(neighborBeforeY);
+  await app.wheel("id:tasks-list", { y: 200 });
+  await app.waitFor(`id:tasks-list >> text:${targetTitle}`);
 
   // Scroll back to top and confirm earlier item 逾期修复 000 stayed active and untouched.
   for (let step = 0; step < 12; step++) {
@@ -137,7 +163,6 @@ test("Tasks virtualized List recycles cells cleanly across off-screen wheel jump
   }
   await app.waitFor("id:tasks-list >> text:逾期修复 000");
 
-  // Reopen SQLite workspace and verify only targetTitle moved to Completed.
   const reopened = await ctx.reopen("../App.tsx", {
     platform: "macos",
     clockTime: clockMs,

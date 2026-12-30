@@ -1,17 +1,16 @@
 import { KanonRuntime } from "kanon-native";
-import { cleanup, mount, Text, View } from "nsh";
+import { ErrorBoundary, Loading, mount, resource, Text, View } from "nsh";
 import { Window, type WindowRef } from "nsh/desktop";
 
 import { handleMainWindowClosePress } from "./src/desktop";
 import { WorkbenchShell } from "./src/shell/workbench";
 import {
-  disposeWorkspaceStore,
   hydrateShellFromWorkspace,
   initWorkspaceStore,
   workspaceError,
   workspaceReady,
 } from "./src/store";
-import { showAlertDialog } from "./src/ui";
+import { Button, showAlertDialog } from "./src/ui";
 
 function notifyQuitBlocked(reason: string): void {
   void showAlertDialog({
@@ -49,6 +48,21 @@ function ErrorPanel(props: { message: string }) {
   );
 }
 
+function CrashFallback(props: { error: unknown; reset: () => void }) {
+  return (
+    <View
+      testID="app-error-boundary"
+      class="flex-1 items-center justify-center gap-3 bg-background p-8"
+    >
+      <Text role="status" class="text-base font-semibold text-fg-primary">
+        界面发生意外错误
+      </Text>
+      <Text class="text-sm text-fg-muted">{String(props.error)}</Text>
+      <Button variant="primary" size="sm" label="重试" onPress={props.reset} />
+    </View>
+  );
+}
+
 /** Live TSX root component for Kanon's hybrid desktop workbench. */
 export function App() {
   // Pin zh-CN locale so Han glyph shaping stays Simplified Chinese regardless of OS locale.
@@ -56,17 +70,18 @@ export function App() {
 
   let mainWindow: WindowRef | null = null;
 
-  void (async () => {
+  // Use `resource` instead of a bare IIFE so `<Loading>` coordinates initial mount;
+  // do NOT dispose the module-level `KanonWorkspace` in `cleanup` so TSX hot updates
+  // of `App.tsx` preserve SQLite state and open tabs.
+  const boot = resource(async () => {
     try {
       await initWorkspaceStore();
       hydrateShellFromWorkspace();
+      return true;
     } catch {
       // Error text is captured in `workspaceError()` for the localized error panel.
+      return false;
     }
-  })();
-
-  cleanup(() => {
-    disposeWorkspaceStore();
   });
 
   return (
@@ -84,19 +99,23 @@ export function App() {
         handleMainWindowClosePress(e.reason, mainWindow, undefined, notifyQuitBlocked)
       }
     >
-      <If
-        when={workspaceError()}
-        else={
+      <ErrorBoundary fallback={(err, reset) => <CrashFallback error={err} reset={reset} />}>
+        <Loading fallback={<View class="flex-1 bg-shell-bg" />}>
           <If
-            when={workspaceReady()}
-            else={<View class="flex-1 bg-shell-bg" />}
+            when={workspaceError()}
+            else={
+              <If
+                when={boot() !== undefined && workspaceReady()}
+                else={<View class="flex-1 bg-shell-bg" />}
+              >
+                <WorkbenchShell getWindow={() => mainWindow} />
+              </If>
+            }
           >
-            <WorkbenchShell getWindow={() => mainWindow} />
+            {(err) => <ErrorPanel message={formatWorkspaceOpenError(err())} />}
           </If>
-        }
-      >
-        {(err) => <ErrorPanel message={formatWorkspaceOpenError(err())} />}
-      </If>
+        </Loading>
+      </ErrorBoundary>
     </Window>
   );
 }

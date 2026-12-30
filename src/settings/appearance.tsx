@@ -1,4 +1,4 @@
-import { KanonRuntime, type ColorSchemeMode } from "kanon-native";
+import { type ColorSchemeMode, KanonRuntime } from "kanon-native";
 import { colorScheme, Text, View } from "nsh";
 
 import { PRIMARY_NAV } from "../shell/sidebar";
@@ -21,8 +21,8 @@ import {
   BareButton,
   DURATION_INSTANT_CLASS,
   Icon,
-  parseDensityMode,
   PRESS_SCALE_BUTTON,
+  parseDensityMode,
   pressScale,
   SectionHeading,
   Select,

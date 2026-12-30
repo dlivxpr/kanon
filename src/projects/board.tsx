@@ -9,21 +9,14 @@ import {
   workspaceInstance,
   workspaceRevision,
 } from "../store";
+import { BareButton, Button, DragPreviewCapsule, Menu, MenuItem, PanelIconButton } from "../ui";
 import {
-  BareButton,
-  Button,
-  DragPreviewCapsule,
-  Menu,
-  MenuItem,
-  PanelIconButton,
-} from "../ui";
-import {
+  type BoardCardDragPayload,
   canDropBoardCard,
   isBoardCardDrag,
   laneKey,
   PROJECT_STATUSES,
   statusLabel,
-  type BoardCardDragPayload,
 } from "./helpers";
 
 function CardMoveMenu(props: {
@@ -35,13 +28,7 @@ function CardMoveMenu(props: {
   return (
     <Menu
       popupClass="w-[160px]"
-      trigger={
-        <PanelIconButton
-          icon="more"
-          label={`移动 ${props.title()}`}
-          onPress={() => {}}
-        />
-      }
+      trigger={<PanelIconButton icon="more" label={`移动 ${props.title()}`} onPress={() => {}} />}
     >
       <Each of={targets} key={(s) => s}>
         {(status) => (
@@ -106,10 +93,7 @@ function BoardCard(props: {
           onPress={() => openTaskDetail(untracked(taskId))}
           class="min-w-0 flex-1 items-start justify-start focus-visible:outline-2 focus-visible:outline-accent-ink"
         >
-          <Text
-            style={{ numberOfLines: 2 }}
-            class="text-[13px] text-fg-primary"
-          >
+          <Text style={{ numberOfLines: 2 }} class="text-sm text-fg-primary">
             {title()}
           </Text>
         </BareButton>
@@ -119,20 +103,16 @@ function BoardCard(props: {
       <View class="flex-row flex-wrap items-center gap-2">
         <If when={dueDate()}>
           {(due) => (
-            <Text
-              class={`text-[11px] tabular-nums ${
-                overdue() ? "text-danger" : "text-fg-muted"
-              }`}
-            >
+            <Text class={`text-xs tabular-nums ${overdue() ? "text-danger" : "text-fg-muted"}`}>
               {due()}
             </Text>
           )}
         </If>
         <If when={priority() === "high"}>
-          <Text class="text-[11px] text-warning">高优先级</Text>
+          <Text class="text-xs text-warning">高优先级</Text>
         </If>
         <If when={subtaskCounts().total > 0}>
-          <Text class="text-[11px] text-fg-muted tabular-nums">
+          <Text class="text-xs text-fg-muted tabular-nums">
             {`${subtaskCounts().done}/${subtaskCounts().total}`}
           </Text>
         </If>
@@ -169,12 +149,8 @@ function LaneColumn(props: {
   return (
     <View class="min-h-[240px] min-w-[180px] flex-1 flex-col gap-2">
       <View class="flex-row items-center justify-between px-1">
-        <Text class="text-[13px] font-semibold text-fg-primary">
-          {statusLabel(props.status)}
-        </Text>
-        <Text class="text-[11px] text-fg-muted tabular-nums">
-          {String(props.items().length)}
-        </Text>
+        <Text class="text-sm font-semibold text-fg-primary">{statusLabel(props.status)}</Text>
+        <Text class="text-xs text-fg-muted tabular-nums">{String(props.items().length)}</Text>
       </View>
 
       <View
@@ -218,16 +194,10 @@ function LaneColumn(props: {
           estimatedItemSize={76}
           contentClass="gap-2"
           class="min-h-0 flex-1"
-          empty={
-            <Text class="p-2 text-xs text-fg-muted">暂无任务</Text>
-          }
+          empty={<Text class="p-2 text-xs text-fg-muted">暂无任务</Text>}
         >
           {(card) => (
-            <BoardCard
-              card={card}
-              current={props.status}
-              draggingTaskId={props.draggingTaskId}
-            />
+            <BoardCard card={card} current={props.status} draggingTaskId={props.draggingTaskId} />
           )}
         </List>
       </View>
@@ -253,9 +223,7 @@ export function ProjectBoard(props: { projectId: number }) {
   const todoItems = computed(() => tasks().filter((a) => a.task.status === "todo"));
   const doingItems = computed(() => tasks().filter((a) => a.task.status === "doing"));
   const doneItems = computed(() => tasks().filter((a) => a.task.status === "done"));
-  const cancelledItems = computed(() =>
-    tasks().filter((a) => a.task.status === "cancelled"),
-  );
+  const cancelledItems = computed(() => tasks().filter((a) => a.task.status === "cancelled"));
 
   const enterDrag = (taskId: number) => {
     dragSeq += 1;

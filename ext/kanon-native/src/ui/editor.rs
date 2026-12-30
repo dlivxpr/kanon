@@ -213,11 +213,7 @@ pub(crate) fn insert_row(
         .duration(tokens::ms(tokens::MOTION_INSTANT_MS))
         .on_press(accept)
         .child(icon(move || glyph, px(15.0)).flex_none())
-        .child(
-            text(label)
-                .number_of_lines(1)
-                .text_size(px(13.0)),
-        )
+        .child(text(label).number_of_lines(1).text_size(px(13.0)))
         .into_element()
 }
 

@@ -1,63 +1,96 @@
+import type { KanonWorkspace } from "kanon-native";
 import { expect, test } from "nsh/test";
 
 import { createIsolatedWorkspace, floatingLocalTimeMs } from "./support/workspace";
 
 const FIXED_TIME = floatingLocalTimeMs("2026-11-20 09:00");
 
-interface Snapshot {
-  projects: {
-    id: number;
-    name: string;
-    description: string;
-    color: string;
-    emoji: string;
-    favorited: boolean;
-    linkedBookId: number | null;
-    linkedGroupNodeId: number | null;
-    docCount: number;
-    milestones: { id: number; title: string; targetDate: string | null }[];
-    tasks: {
-      id: number;
-      title: string;
-      status: string;
-      projectId: number | null;
-      milestoneId: number | null;
-    }[];
-  }[];
-  trashedProjects: {
-    id: number;
-    name: string;
-    tasks: { id: number; title: string; projectId: number | null }[];
-  }[];
-  books: {
-    id: number;
-    name: string;
-    outline: {
-      id: number;
-      title: string;
-      parentId: number | null;
-      documentId: number | null;
-    }[];
-  }[];
-  allTasks: {
-    id: number;
-    title: string;
-    status: string;
-    projectId: number | null;
-    milestoneId: number | null;
-  }[];
+function readSnapshot(ctx: ReturnType<typeof createIsolatedWorkspace>) {
+  return ctx.inspect((ws) => {
+    const projects = ws.projects().map((p) => ({
+      id: p.id,
+      name: p.name,
+      description: p.description,
+      color: p.color,
+      emoji: p.emoji,
+      favorited: ws.projectIsFavorite(p.id),
+      linkedBookId: p.linkedBookId,
+      linkedGroupNodeId: p.linkedGroupNodeId,
+      docCount: ws.projectDocumentCount(p.id),
+      milestones: ws.milestones(p.id).map((m) => ({
+        id: m.id,
+        title: m.title,
+        targetDate: m.targetDate,
+      })),
+      tasks: ws.projectTasks(p.id).map((a) => ({
+        id: a.task.id,
+        title: a.task.title,
+        status: a.task.status,
+        projectId: a.task.projectId,
+        milestoneId: a.task.milestoneId,
+      })),
+    }));
+    const trashedProjects = ws.trashedProjects().map((p) => ({
+      id: p.id,
+      name: p.name,
+      tasks: ws.projectTasks(p.id).map((a) => ({
+        id: a.task.id,
+        title: a.task.title,
+        projectId: a.task.projectId,
+      })),
+    }));
+    const books = ws.knowledgeBases().map((b) => ({
+      id: b.id,
+      name: b.name,
+      outline: ws.catalogOutline(b.id).map((e) => ({
+        id: e.node.id,
+        title: e.node.title,
+        parentId: e.node.parentId,
+        documentId: e.node.documentId,
+      })),
+    }));
+    const groups = ws.taskGroups(null);
+    const allTasks = [
+      ...groups.overdue,
+      ...groups.today,
+      ...groups.upcoming,
+      ...groups.inbox,
+      ...groups.unscheduled,
+      ...groups.done,
+      ...groups.cancelled,
+    ].map((a) => ({
+      id: a.task.id,
+      title: a.task.title,
+      status: a.task.status,
+      projectId: a.task.projectId,
+      milestoneId: a.task.milestoneId,
+    }));
+    return { projects, trashedProjects, books, allTasks };
+  }, "2026-11-20 09:00");
 }
 
-async function readSnapshot(ctx: ReturnType<typeof createIsolatedWorkspace>): Promise<Snapshot> {
-  const probe = await ctx.openApp("./projects-seed.probe.tsx");
-  await probe.press("id:dump-snapshot");
-  await probe.waitUntil(() => (probe.texts("id:seed-status")[0] ?? "").startsWith("SNAP:"));
-  return JSON.parse((probe.texts("id:seed-status")[0] ?? "").slice(5)) as Snapshot;
+function seedMilestonesAndTasks(ws: KanonWorkspace): void {
+  const proj = ws.createProject("研发计划", "#80ad8d", "🎯", null, null);
+  const m1 = ws.createMilestone(proj.id, "阶段一", "2026-11-30");
+  const t1 = ws.createTask({ title: "设计方案", projectId: proj.id, status: "todo" });
+  const t2 = ws.createTask({ title: "接口联调", projectId: proj.id, status: "doing" });
+  ws.updateTask(t1.task.id, { milestoneId: { op: "set", value: m1.id } });
+  ws.updateTask(t2.task.id, { milestoneId: { op: "set", value: m1.id } });
+  ws.createTask({ title: "上线复盘", projectId: proj.id, status: "done" });
+}
+
+function seedLinkedDocs(ws: KanonWorkspace): void {
+  const book = ws.createKnowledgeBase("技术文档库");
+  const group = ws.createCatalogNode(book.id, null, "项目Alpha");
+  const otherGroup = ws.createCatalogNode(book.id, null, "其他分组");
+  ws.createDocument(book.id, group.id, "架构设计");
+  ws.createDocument(book.id, otherGroup.id, "外部文档");
+  ws.createProject("Alpha", "#547093", "🛠", book.id, group.id);
 }
 
 test("project editor creates, validates, edits, stars, trashes (keeping tasks), restores, and permanently deletes (detaching tasks, keeping KB)", async () => {
   const ctx = createIsolatedWorkspace("proj-lifecycle");
-  const app = await ctx.openApp("..", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -91,8 +124,8 @@ test("project editor creates, validates, edits, stars, trashes (keeping tasks), 
   await app.press("id:project-save");
   await app.waitFor("id:project-view >> text:Q4 发布冲刺");
 
-  // Verify persistence across reopen.
-  const snap1 = await readSnapshot(ctx);
+  // Verify persistence directly via SQLite.
+  const snap1 = readSnapshot(ctx);
   expect(snap1.projects.length).toBe(1);
   expect(snap1.projects[0].name).toBe("Q4 发布冲刺");
   expect(snap1.projects[0].description).toBe("汇总核心目标与里程碑");
@@ -101,21 +134,21 @@ test("project editor creates, validates, edits, stars, trashes (keeping tasks), 
   expect(snap1.books.length).toBe(1);
   expect(snap1.books[0].name).toBe("Q4 产品发布");
 
-  // Add a Task into the project so we can verify ADR-0001 retention/detachment.
-  const projId = snap1.projects[0].id;
-  const seed = await ctx.openApp("./projects-seed.probe.tsx");
-  void seed;
-
-  // Reopen app via seed lifecycle helper for task retention/trash/restore/purge flow.
+  // Seed lifecycle workspace for task retention/trash/restore/purge flow.
   const ctx2 = createIsolatedWorkspace("proj-adr0001");
-  const s2 = await ctx2.openApp("./projects-seed.probe.tsx");
-  await s2.press("id:seed-lifecycle");
-  await s2.waitFor("text:lifecycle-done");
-  const before = await readSnapshot(ctx2);
+  ctx2.seed((ws) => {
+    const book = ws.createKnowledgeBase("产品库");
+    const doc = ws.createDocument(book.id, null, "需求说明");
+    ws.saveDocument(doc.id, "需求说明", "保留文档");
+    const proj = ws.createProject("季度发布", "#547093", "🚀", book.id, null);
+    ws.createTask({ title: "准备发布说明", projectId: proj.id, status: "todo" });
+    ws.createMilestone(proj.id, "内测节点", "2026-12-01");
+  }, "2026-11-20 09:00");
+  const before = readSnapshot(ctx2);
   const p2 = before.projects[0];
   expect(p2.tasks.length).toBe(1);
 
-  const app2 = await ctx2.openApp("..", {
+  const app2 = await ctx2.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -133,7 +166,7 @@ test("project editor creates, validates, edits, stars, trashes (keeping tasks), 
   await app2.waitFor("id:sidebar-project >> text:季度发布", { state: "gone", timeout: 2000 });
   await app2.waitFor("text:准备发布说明");
 
-  const trashedSnap = await readSnapshot(ctx2);
+  const trashedSnap = readSnapshot(ctx2);
   expect(trashedSnap.projects.length).toBe(0);
   expect(trashedSnap.trashedProjects.length).toBe(1);
   expect(trashedSnap.trashedProjects[0].tasks.length).toBe(1);
@@ -157,7 +190,7 @@ test("project editor creates, validates, edits, stars, trashes (keeping tasks), 
   await app2.press("text:确认删除");
   await app2.waitFor(`id:project-delete-${p2.id}`, { state: "gone", timeout: 2000 });
 
-  const purgedSnap = await readSnapshot(ctx2);
+  const purgedSnap = readSnapshot(ctx2);
   expect(purgedSnap.projects.length).toBe(0);
   expect(purgedSnap.trashedProjects.length).toBe(0);
   expect(purgedSnap.allTasks.length).toBe(1);
@@ -166,17 +199,13 @@ test("project editor creates, validates, edits, stars, trashes (keeping tasks), 
   expect(purgedSnap.allTasks[0].milestoneId).toBeNull();
   expect(purgedSnap.books.length).toBe(1);
   expect(purgedSnap.books[0].name).toBe("产品库");
-
-  void projId;
 });
 
 test("project overview displays live metrics and supports milestone CRUD with target date validation", async () => {
   const ctx = createIsolatedWorkspace("proj-overview");
-  const seed = await ctx.openApp("./projects-seed.probe.tsx");
-  await seed.press("id:seed-milestones");
-  await seed.waitFor("text:milestones-done");
+  ctx.seed(seedMilestonesAndTasks, "2026-11-20 09:00");
 
-  const app = await ctx.openApp("..", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -223,9 +252,12 @@ test("project overview displays live metrics and supports milestone CRUD with ta
 
   // Delete milestone: assigned tasks remain intact in the project.
   await app.press("id:project-milestones-list >> label:删除里程碑 >> nth=0");
-  await app.waitFor("id:project-milestones-list >> text:核心交付", { state: "gone", timeout: 2000 });
+  await app.waitFor("id:project-milestones-list >> text:核心交付", {
+    state: "gone",
+    timeout: 2000,
+  });
 
-  const snap = await readSnapshot(ctx);
+  const snap = readSnapshot(ctx);
   expect(snap.projects[0].milestones.map((m) => [m.title, m.targetDate])).toEqual([
     ["灰度发布", "2026-12-28"],
   ]);
@@ -237,11 +269,9 @@ test("project overview displays live metrics and supports milestone CRUD with ta
 
 test("project task list supports quick-add, status filtering, and status/milestone grouping", async () => {
   const ctx = createIsolatedWorkspace("proj-tasks");
-  const seed = await ctx.openApp("./projects-seed.probe.tsx");
-  await seed.press("id:seed-milestones");
-  await seed.waitFor("text:milestones-done");
+  ctx.seed(seedMilestonesAndTasks, "2026-11-20 09:00");
 
-  const app = await ctx.openApp("..", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -270,19 +300,34 @@ test("project task list supports quick-add, status filtering, and status/milesto
   await app.waitFor("id:project-task-list >> text:未分配里程碑");
   await app.waitFor("id:project-task-list >> text:补充文档");
 
-  // Verify persisted project task count after reopening workspace.
-  const snap = await readSnapshot(ctx);
+  // Verify persisted project task count directly via SQLite.
+  const snap = readSnapshot(ctx);
   expect(snap.projects[0].tasks.some((t) => t.title === "补充文档")).toBe(true);
   expect(snap.projects[0].tasks.length).toBe(4);
 });
 
 test("kanban board supports native DnD, Escape cancel, menu move, card metadata, cancel column visibility, and cross-view sync", async () => {
   const ctx = createIsolatedWorkspace("proj-kanban");
-  const seed = await ctx.openApp("./projects-seed.probe.tsx");
-  await seed.press("id:seed-kanban");
-  await seed.waitFor("text:kanban-done");
+  ctx.seed((ws) => {
+    const book = ws.createKnowledgeBase("看板库");
+    const doc = ws.createDocument(book.id, null, "验收清单");
+    const proj = ws.createProject("看板项目", "#547093", "📌", book.id, null);
+    const t1 = ws.createTask({
+      title: "画稿",
+      projectId: proj.id,
+      status: "todo",
+      priority: "high",
+      dueDate: "2026-11-19",
+    });
+    const sub1 = ws.addSubtask(t1.task.id, "线框");
+    ws.addSubtask(t1.task.id, "配色");
+    ws.setSubtaskDone(sub1.id, true);
+    ws.saveDocument(doc.id, "验收清单", `@task(${t1.task.id})`);
+    ws.updateDocumentBodyAndReferences(doc.id, "验收清单", `@task(${t1.task.id})`, null);
+    ws.createTask({ title: "走查", projectId: proj.id, status: "todo" });
+  }, "2026-11-20 09:00");
 
-  const app = await ctx.openApp("..", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -338,11 +383,9 @@ test("kanban board supports native DnD, Escape cancel, menu move, card metadata,
   await app.press("label:状态筛选 已完成");
   await app.waitFor("text:走查");
 
-  // 6. Verify SQLite persistence on reopen.
-  const snap = await readSnapshot(ctx);
-  const statuses = Object.fromEntries(
-    snap.projects[0].tasks.map((t) => [t.title, t.status]),
-  );
+  // 6. Verify SQLite persistence directly.
+  const snap = readSnapshot(ctx);
+  const statuses = Object.fromEntries(snap.projects[0].tasks.map((t) => [t.title, t.status]));
   expect(statuses).toEqual({ 画稿: "doing", 走查: "done" });
 
   // 7. Clicking linked document chip navigates straight to DocumentCanvas view.
@@ -354,11 +397,13 @@ test("kanban board supports native DnD, Escape cancel, menu move, card metadata,
 
   // 8. Cancel column appears only while holding cancelled tasks.
   const ctxCancel = createIsolatedWorkspace("proj-kanban-cancel");
-  const sCancel = await ctxCancel.openApp("./projects-seed.probe.tsx");
-  await sCancel.press("id:seed-kanban-cancel");
-  await sCancel.waitFor("text:kanban-cancel-done");
+  ctxCancel.seed((ws) => {
+    const proj = ws.createProject("取消列项目", "#547093", "📌", null, null);
+    ws.createTask({ title: "任务甲", projectId: proj.id, status: "todo" });
+    ws.createTask({ title: "任务乙", projectId: proj.id, status: "cancelled" });
+  }, "2026-11-20 09:00");
 
-  const appCancel = await ctxCancel.openApp("..", {
+  const appCancel = await ctxCancel.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -377,11 +422,18 @@ test("kanban board supports native DnD, Escape cancel, menu move, card metadata,
 
 test("kanban virtualized column recycles cleanly under drag and persists scrolled card", async () => {
   const ctx = createIsolatedWorkspace("proj-kanban-virt");
-  const seed = await ctx.openApp("./projects-seed.probe.tsx");
-  await seed.press("id:seed-kanban-virtual");
-  await seed.waitFor("text:kanban-virtual-done");
+  ctx.seed((ws) => {
+    const proj = ws.createProject("大量看板", "#547093", "📌", null, null);
+    for (let i = 0; i < 50; i += 1) {
+      ws.createTask({
+        title: `看板任务-${String(i).padStart(3, "0")}`,
+        projectId: proj.id,
+        status: "todo",
+      });
+    }
+  }, "2026-11-20 09:00");
 
-  const app = await ctx.openApp("..", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -405,7 +457,7 @@ test("kanban virtualized column recycles cleanly under drag and persists scrolle
   });
   await app.waitFor("id:kanban-doing >> text:看板任务-049");
 
-  const snap = await readSnapshot(ctx);
+  const snap = readSnapshot(ctx);
   const t0 = snap.projects[0].tasks.find((t) => t.title === "看板任务-000")!;
   const t49 = snap.projects[0].tasks.find((t) => t.title === "看板任务-049")!;
   expect(t0.status).toBe("todo");
@@ -414,14 +466,12 @@ test("kanban virtualized column recycles cleanly under drag and persists scrolle
 
 test("project linked documents reuses KB catalog and DocumentPage, scopes creation under group, warns on trash, restores, and unbinds cleanly on permanent delete", async () => {
   const ctx = createIsolatedWorkspace("proj-docs");
-  const seed = await ctx.openApp("./projects-seed.probe.tsx");
-  await seed.press("id:seed-linked-docs");
-  await seed.waitFor("text:linked-docs-done");
+  ctx.seed(seedLinkedDocs, "2026-11-20 09:00");
 
-  const initialSnap = await readSnapshot(ctx);
+  const initialSnap = readSnapshot(ctx);
   const alphaGroup = initialSnap.books[0].outline.find((n) => n.title === "项目Alpha")!;
 
-  const app = await ctx.openApp("..", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -447,18 +497,19 @@ test("project linked documents reuses KB catalog and DocumentPage, scopes creati
   await app.press("id:home-catalog-list >> text:架构设计");
   await app.waitFor("text:编辑");
 
-  const afterCreate = await readSnapshot(ctx);
-  const createdDocNode = afterCreate.books[0].outline.find(
-    (n) => n.title === "未命名文档",
-  )!;
+  const afterCreate = readSnapshot(ctx);
+  const createdDocNode = afterCreate.books[0].outline.find((n) => n.title === "未命名文档")!;
   expect(createdDocNode.parentId).toBe(alphaGroup.id);
 
   // Trash bound Catalog Node group -> warning notice appears with restore & rebind actions.
-  const trashProbe = await ctx.openApp("./projects-seed.probe.tsx");
-  await trashProbe.press("id:trash-linked-group");
-  await trashProbe.waitFor("text:trash-group-done");
+  ctx.seed((ws) => {
+    const proj = ws.projects()[0];
+    if (proj && proj.linkedGroupNodeId !== null) {
+      ws.trashCatalogNode(proj.linkedGroupNodeId);
+    }
+  }, "2026-11-20 09:00");
 
-  const app2 = await ctx.openApp("..", {
+  const app2 = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -477,9 +528,13 @@ test("project linked documents reuses KB catalog and DocumentPage, scopes creati
   await app2.waitFor("id:catalog-inline >> text:架构设计");
 
   // Trash bound Knowledge Base -> warning notice shows 恢复知识库 and restores cleanly.
-  await trashProbe.press("id:trash-linked-book");
-  await trashProbe.waitFor("text:trash-book-done");
-  const app3 = await ctx.openApp("..", {
+  ctx.seed((ws) => {
+    const proj = ws.projects()[0];
+    if (proj && proj.linkedBookId !== null) {
+      ws.trashKnowledgeBase(proj.linkedBookId);
+    }
+  }, "2026-11-20 09:00");
+  const app3 = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -494,12 +549,15 @@ test("project linked documents reuses KB catalog and DocumentPage, scopes creati
   await app3.waitFor("id:catalog-inline >> text:架构设计");
 
   // Permanently delete bound group -> project cleanly unbinds and shows unbound state.
-  await trashProbe.press("id:trash-linked-group");
-  await trashProbe.waitFor("text:trash-group-done");
-  await trashProbe.press("id:purge-linked-group");
-  await trashProbe.waitFor("text:purge-group-done");
+  ctx.seed((ws) => {
+    const proj = ws.projects()[0];
+    if (proj && proj.linkedGroupNodeId !== null) {
+      ws.trashCatalogNode(proj.linkedGroupNodeId);
+      ws.deleteCatalogNodePermanent(proj.linkedGroupNodeId);
+    }
+  }, "2026-11-20 09:00");
 
-  const app4 = await ctx.openApp("..", {
+  const app4 = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -513,28 +571,26 @@ test("project linked documents reuses KB catalog and DocumentPage, scopes creati
   await app4.waitFor("id:project-bind");
   await app4.waitFor("id:project-bind-new-book");
 
-  const finalSnap = await readSnapshot(ctx);
+  const finalSnap = readSnapshot(ctx);
   expect(finalSnap.projects[0].linkedBookId).toBeNull();
   expect(finalSnap.projects[0].linkedGroupNodeId).toBeNull();
 
   // One-click bind new same-named Knowledge Base works cleanly.
   await app4.press("id:project-bind-new-book");
   await app4.waitFor("id:catalog-inline");
-  const boundAgain = await readSnapshot(ctx);
+  const boundAgain = readSnapshot(ctx);
   expect(boundAgain.projects[0].linkedBookId).not.toBeNull();
 });
 
 test("project editor binds existing KB or catalog group, and linked documents collapses to overlay drawer on narrow viewports", async () => {
   const ctx = createIsolatedWorkspace("proj-bind-narrow");
-  const seed = await ctx.openApp("./projects-seed.probe.tsx");
-  await seed.press("id:seed-linked-docs");
-  await seed.waitFor("text:linked-docs-done");
+  ctx.seed(seedLinkedDocs, "2026-11-20 09:00");
 
-  const snap = await readSnapshot(ctx);
+  const snap = readSnapshot(ctx);
   const book = snap.books[0];
   const otherGroup = book.outline.find((n) => n.title === "其他分组")!;
 
-  const app = await ctx.openApp("..", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -562,7 +618,7 @@ test("project editor binds existing KB or catalog group, and linked documents co
   expect(app.shows("id:catalog-inline >> text:架构设计")).toBe(false);
 
   // Verify narrow viewport shows catalog overlay drawer and closes on Escape.
-  const narrowApp = await ctx.openApp("..", {
+  const narrowApp = await ctx.openApp("../App.tsx", {
     width: 820,
     height: 760,
     platform: "macos",

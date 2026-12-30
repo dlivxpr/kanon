@@ -8,20 +8,8 @@ import {
   workspaceInstance,
   workspaceRevision,
 } from "../store";
-import {
-  BareButton,
-  Button,
-  Icon,
-  Input,
-  Menu,
-  MenuItem,
-  SectionHeading,
-} from "../ui";
-import {
-  groupingCatalogEntries,
-  PROJECT_COLORS,
-  PROJECT_EMOJIS,
-} from "./helpers";
+import { BareButton, Button, Icon, Input, Menu, MenuItem, SectionHeading } from "../ui";
+import { groupingCatalogEntries, PROJECT_COLORS, PROJECT_EMOJIS } from "./helpers";
 
 type BindMode = "none" | "wholeBook" | "node" | "newBook";
 
@@ -32,10 +20,7 @@ const BIND_MODE_OPTIONS: readonly { mode: BindMode; label: string }[] = [
   { mode: "newBook", label: "新建同名知识库" },
 ];
 
-function ColorPicker(props: {
-  selected: () => string;
-  onSelect: (value: string) => void;
-}) {
+function ColorPicker(props: { selected: () => string; onSelect: (value: string) => void }) {
   return (
     <View class="flex-col gap-1">
       <SectionHeading label="颜色" />
@@ -49,15 +34,10 @@ function ColorPicker(props: {
                 selected={active()}
                 onPress={() => props.onSelect(item().value)}
                 class={`size-6.5 items-center justify-center rounded-(--radius-row) border hover:bg-control-hover active:bg-control-bg focus-visible:outline-2 focus-visible:outline-accent-ink ${
-                  active()
-                    ? "border-accent bg-accent-soft"
-                    : "border-border-subtle bg-transparent"
+                  active() ? "border-accent bg-accent-soft" : "border-border-subtle bg-transparent"
                 }`}
               >
-                <View
-                  style={{ backgroundColor: item().value }}
-                  class="size-4 rounded-full"
-                />
+                <View style={{ backgroundColor: item().value }} class="size-4 rounded-full" />
               </BareButton>
             );
           }}
@@ -67,10 +47,7 @@ function ColorPicker(props: {
   );
 }
 
-function EmojiPicker(props: {
-  selected: () => string;
-  onSelect: (value: string) => void;
-}) {
+function EmojiPicker(props: { selected: () => string; onSelect: (value: string) => void }) {
   return (
     <View class="flex-col gap-1">
       <SectionHeading label="图标" />
@@ -84,12 +61,10 @@ function EmojiPicker(props: {
                 selected={active()}
                 onPress={() => props.onSelect(item())}
                 class={`size-6.5 items-center justify-center rounded-(--radius-row) border hover:bg-control-hover active:bg-control-bg focus-visible:outline-2 focus-visible:outline-accent-ink ${
-                  active()
-                    ? "border-accent bg-accent-soft"
-                    : "border-border-subtle bg-transparent"
+                  active() ? "border-accent bg-accent-soft" : "border-border-subtle bg-transparent"
                 }`}
               >
-                <Text class="text-[13px]">{item()}</Text>
+                <Text class="text-sm">{item()}</Text>
               </BareButton>
             );
           }}
@@ -99,10 +74,7 @@ function EmojiPicker(props: {
   );
 }
 
-function BookPicker(props: {
-  bookId: () => number | null;
-  onPickBook: (bookId: number) => void;
-}) {
+function BookPicker(props: { bookId: () => number | null; onPickBook: (bookId: number) => void }) {
   const books = computed<KnowledgeBaseDto[]>(() => liveKnowledgeBases());
   const label = computed(() => {
     const id = props.bookId();
@@ -120,7 +92,7 @@ function BookPicker(props: {
           accessibilityLabel="选择知识库"
           class="min-h-7.5 flex-row items-center gap-2 rounded-(--radius-row) border border-border-subtle bg-transparent px-3 py-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
         >
-          <Text class="min-w-0 flex-1 text-[13px] text-fg-primary">{label()}</Text>
+          <Text class="min-w-0 flex-1 text-sm text-fg-primary">{label()}</Text>
           <Icon name="down" size={12} color="fg-muted" />
         </BareButton>
       }
@@ -167,7 +139,7 @@ function NodePicker(props: {
           accessibilityLabel="选择目录分组"
           class="min-h-7.5 flex-row items-center gap-2 rounded-(--radius-row) border border-border-subtle bg-transparent px-3 py-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
         >
-          <Text class="min-w-0 flex-1 text-[13px] text-fg-primary">{label()}</Text>
+          <Text class="min-w-0 flex-1 text-sm text-fg-primary">{label()}</Text>
           <Icon name="down" size={12} color="fg-muted" />
         </BareButton>
       }
@@ -181,11 +153,8 @@ function NodePicker(props: {
             testID={`project-bind-node-${entry().node.id}`}
             onSelect={() => props.onPickNode(entry().node.id)}
           >
-            <View
-              style={{ paddingLeft: entry().depth * 12 }}
-              class="flex-row items-center"
-            >
-              <Text class="text-[13px] text-fg-primary">{entry().node.title}</Text>
+            <View style={{ paddingLeft: entry().depth * 12 }} class="flex-row items-center">
+              <Text class="text-sm text-fg-primary">{entry().node.title}</Text>
             </View>
           </MenuItem>
         )}
@@ -277,21 +246,14 @@ export function ProjectEditorView(props: { editingId: number | null }) {
           linkedBookId:
             linkedBookId !== null ? { op: "set", value: linkedBookId } : { op: "clear" },
           linkedGroupNodeId:
-            linkedGroupNodeId !== null
-              ? { op: "set", value: linkedGroupNodeId }
-              : { op: "clear" },
+            linkedGroupNodeId !== null ? { op: "set", value: linkedGroupNodeId } : { op: "clear" },
         });
       }
       openOrFocus({ kind: "project", id: editingId });
       return;
     }
 
-    const created = ws.createProjectWithBinding(
-      trimmedName,
-      selectedColor,
-      selectedEmoji,
-      binding,
-    );
+    const created = ws.createProjectWithBinding(trimmedName, selectedColor, selectedEmoji, binding);
     if (desc.length > 0) {
       ws.updateProject(created.id, { description: desc });
     }
@@ -310,7 +272,7 @@ export function ProjectEditorView(props: { editingId: number | null }) {
     <View class="min-h-0 flex-1 flex-col">
       <Scroll class="min-h-0 flex-1">
         <View class="mx-auto w-full max-w-[640px] flex-col gap-4 p-5">
-          <Text role="header" class="text-[22px] font-bold text-fg-primary">
+          <Text role="header" class="text-xl font-bold text-fg-primary">
             {props.editingId !== null ? "编辑项目" : "新建项目"}
           </Text>
 
@@ -356,9 +318,7 @@ export function ProjectEditorView(props: { editingId: number | null }) {
                           : "border-border-subtle bg-transparent"
                       }`}
                     >
-                      <Text
-                        class={`text-xs ${active() ? "text-accent-ink" : "text-fg-body"}`}
-                      >
+                      <Text class={`text-xs ${active() ? "text-accent-ink" : "text-fg-body"}`}>
                         {opt().label}
                       </Text>
                     </BareButton>
@@ -388,7 +348,7 @@ export function ProjectEditorView(props: { editingId: number | null }) {
             </If>
 
             <If when={mode() === "newBook"}>
-              <Text class="text-[11px] text-fg-muted">
+              <Text class="text-xs text-fg-muted">
                 创建项目时同时新建一本同名知识库，项目的文档默认落在它的目录顶部。
               </Text>
             </If>

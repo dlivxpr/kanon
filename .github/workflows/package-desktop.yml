@@ -20,6 +20,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: pkg-rust-${{ env.NSH_VERSION }}-v1
+          workspaces: ext/kanon-native
+          cache-directories: .nsh/rust/target
       - name: Install the pinned NSH CLI
         shell: bash
         run: |
@@ -53,6 +59,11 @@ jobs:
           path: ${{ runner.temp }}/release-assets/*.dmg
           if-no-files-found: error
           compression-level: 0
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: kanon-sourcemaps-macos
+          path: .nsh/out/bundle.js.map
+          if-no-files-found: warn
 
   windows:
     runs-on: windows-2025
@@ -62,6 +73,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: pkg-rust-${{ env.NSH_VERSION }}-v1
+          workspaces: ext/kanon-native
+          cache-directories: .nsh/rust/target
       - name: Install the pinned NSH CLI
         shell: pwsh
         run: |
@@ -92,3 +109,8 @@ jobs:
           path: ${{ runner.temp }}/release-assets/*
           if-no-files-found: error
           compression-level: 0
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: kanon-sourcemaps-windows
+          path: .nsh/out/bundle.js.map
+          if-no-files-found: warn

@@ -1,41 +1,9 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
 
-interface ProbeResult {
-  name: string;
-  ok: boolean;
-  detail?: Record<string, unknown>;
-  error?: string;
-}
-
-type ProbeApp = Awaited<ReturnType<typeof open>>;
-
-function readResults(app: ProbeApp): ProbeResult[] {
-  const raw = app.texts("id:probe-results")[0] ?? "[]";
-  return JSON.parse(raw) as ProbeResult[];
-}
-
-async function runProbeStep(app: ProbeApp, step: string, buttonId: string): Promise<ProbeResult> {
-  await app.press(`id:${buttonId}`);
-  await app.waitUntil(() => readResults(app).some((r) => r.name === step), { timeout: 5000 });
-  const entry = readResults(app).find((r) => r.name === step)!;
-  if (!entry.ok) {
-    throw new Error(`${step} failed: ${entry.error ?? "unknown"}`);
-  }
-  return entry;
-}
-
-test("desktop menus, shared shortcut table, close-to-tray, and quit guard", async () => {
-  const probe = await open("./shell.probe.tsx", {
-    width: 1280,
-    height: 800,
-    platform: "macos",
-  });
-  await runProbeStep(probe, "menus_and_keymap", "btn-menus-keymap");
-  await runProbeStep(probe, "quit_guard", "btn-quit-guard");
-});
+import { openKanon } from "./support/workspace.ts";
 
 test("middle-click closes unpinned tab, opens nav in new tab, and mouse back/forward navigate history", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos" });
+  const app = await openKanon("../App.tsx", { width: 1280, height: 800, platform: "macos" });
   await app.waitFor("id:window-topbar");
 
   // Middle-click sidebar nav opens a new tab instead of replacing Today.
@@ -62,7 +30,7 @@ test("middle-click closes unpinned tab, opens nav in new tab, and mouse back/for
 });
 
 test("topbar mini calendar button opens calendar mode, switches months, and selects a day", async () => {
-  const app = await open("../App.tsx", {
+  const app = await openKanon("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",

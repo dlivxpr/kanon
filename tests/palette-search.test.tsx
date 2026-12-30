@@ -1,7 +1,8 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { openKanon } from "./support/workspace.ts";
 
 test("global search command palette finds Tasks, navigates routes, and filters commands with >", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos" });
+  const app = await openKanon("../App.tsx", { width: 1280, height: 800, platform: "macos" });
   await app.waitFor("id:context-pane");
 
   // Capture an Inbox Task from the right context panel and confirm Inbox badge updates.

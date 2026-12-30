@@ -1,5 +1,5 @@
 import type { KnowledgeBaseDto } from "kanon-native";
-import { computed, Scroll, signal, Text, View, type InputRef } from "nsh";
+import { computed, type InputRef, Scroll, signal, Text, View } from "nsh";
 
 import {
   fallbackTabsForTrashedBook,
@@ -26,10 +26,7 @@ import {
 } from "../ui";
 
 /** Inline edit form for one Knowledge Base's name and description (reused by Shelf & Book Home). */
-export function BookEditForm(props: {
-  bookId: number;
-  onDone: () => void;
-}) {
+export function BookEditForm(props: { bookId: number; onDone: () => void }) {
   const initial = () => workspaceInstance()?.knowledgeBase(props.bookId) ?? null;
   const name = signal(initial()?.name ?? "");
   const description = signal(initial()?.description ?? "");
@@ -66,12 +63,7 @@ export function BookEditForm(props: {
         onSubmit={save}
       />
       <View class="flex-row gap-2">
-        <Button
-          testID="kb-edit-save"
-          variant="positive"
-          label="保存"
-          onPress={save}
-        />
+        <Button testID="kb-edit-save" variant="positive" label="保存" onPress={save} />
         <Button variant="ghost" label="取消" onPress={props.onDone} />
       </View>
     </View>
@@ -86,7 +78,7 @@ function BookStatsLine(props: { bookId: number }) {
   });
 
   return (
-    <Text class="text-[11px] text-fg-muted tabular-nums">
+    <Text class="text-xs text-fg-muted tabular-nums">
       {stats().documents} 篇文档 · {stats().words} 字
     </Text>
   );
@@ -140,10 +132,7 @@ function BookCard(props: {
                 onPress={() => openOrFocus({ kind: "book", id: props.book.id })}
                 class="flex-row items-center justify-start focus-visible:outline-2 focus-visible:outline-accent-ink"
               >
-                <Text
-                  style={{ numberOfLines: 1 }}
-                  class="text-sm font-semibold text-fg-primary"
-                >
+                <Text style={{ numberOfLines: 1 }} class="text-sm font-semibold text-fg-primary">
                   {title()}
                 </Text>
               </BareButton>
@@ -155,9 +144,7 @@ function BookCard(props: {
           </View>
           <BareButton
             accessibilityLabel={`收藏 ${title()}`}
-            onPress={() =>
-              requireWorkspace().setKnowledgeBaseFavorite(props.book.id, !favorited())
-            }
+            onPress={() => requireWorkspace().setKnowledgeBaseFavorite(props.book.id, !favorited())}
             class="size-6.5 shrink-0 items-center justify-center rounded-(--radius-row) hover:bg-control-bg focus-visible:outline-2 focus-visible:outline-accent-ink"
           >
             <Icon
@@ -168,13 +155,7 @@ function BookCard(props: {
           </BareButton>
           <Menu
             popupClass="w-[180px]"
-            trigger={
-              <PanelIconButton
-                icon="more"
-                label={`更多 ${title()}`}
-                onPress={() => {}}
-              />
-            }
+            trigger={<PanelIconButton icon="more" label={`更多 ${title()}`} onPress={() => {}} />}
           >
             <MenuItem label="编辑信息" onSelect={props.onStartEdit} />
             <MenuDangerItem label="移入回收站" onSelect={trashBook} />
@@ -205,9 +186,7 @@ export function KbShelfView() {
     workspaceRevision();
     return workspaceInstance()?.knowledgeBases() ?? [];
   });
-  const favorites = computed<KnowledgeBaseDto[]>(() =>
-    books().filter((kb) => kb.favorited),
-  );
+  const favorites = computed<KnowledgeBaseDto[]>(() => books().filter((kb) => kb.favorited));
 
   const toggleLayout = () => {
     setPreference(PREF_KB_SHELF_LAYOUT, isGrid() ? "list" : "grid");
@@ -227,7 +206,7 @@ export function KbShelfView() {
       <Scroll class="min-h-0 flex-1">
         <View class="mx-auto w-full max-w-[1000px] flex-col gap-4 p-5">
           <View class="flex-row items-center justify-between gap-2">
-            <Text role="header" class="text-[28px] font-bold text-fg-primary">
+            <Text role="header" class="text-2xl font-bold text-fg-primary">
               知识库
             </Text>
             <View class="flex-row items-center gap-2">
@@ -294,12 +273,9 @@ export function KbShelfView() {
                       book={kb()}
                       isGrid={isGrid()}
                       isEditing={
-                        editing()?.section === "favorites" &&
-                        editing()?.bookId === kb().id
+                        editing()?.section === "favorites" && editing()?.bookId === kb().id
                       }
-                      onStartEdit={() =>
-                        editing.set({ section: "favorites", bookId: kb().id })
-                      }
+                      onStartEdit={() => editing.set({ section: "favorites", bookId: kb().id })}
                       onEndEdit={() => editing.set(null)}
                     />
                   )}
@@ -324,13 +300,8 @@ export function KbShelfView() {
                     <BookCard
                       book={kb()}
                       isGrid={isGrid()}
-                      isEditing={
-                        editing()?.section === "all" &&
-                        editing()?.bookId === kb().id
-                      }
-                      onStartEdit={() =>
-                        editing.set({ section: "all", bookId: kb().id })
-                      }
+                      isEditing={editing()?.section === "all" && editing()?.bookId === kb().id}
+                      onStartEdit={() => editing.set({ section: "all", bookId: kb().id })}
                       onEndEdit={() => editing.set(null)}
                     />
                   )}

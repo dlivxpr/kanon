@@ -1,5 +1,5 @@
 import { accentColor, colorScheme, computed, effect, View, windowSize } from "nsh";
-import { FileDialog, type WindowRef } from "nsh/desktop";
+import { FileDialog, isAvailable, type WindowRef } from "nsh/desktop";
 
 import { installDesktopLifecycle, registerDesktopMenus, startReminderWatcher } from "../desktop";
 import {
@@ -15,30 +15,30 @@ import {
   openCreate,
   openOrFocus,
   openTab,
-  panelDrawerOpen,
-  panelOpen,
+  PANEL_DRAWER_BREAKPOINT,
   PREF_ACCENT,
   PREF_APPEARANCE,
   PREF_DENSITY,
   PREF_TEXT_SIZE,
   PREF_UI_FONT,
+  panelDrawerOpen,
+  panelOpen,
   preference,
   reopenLastTab,
   requireWorkspace,
+  SIDEBAR_DRAWER_BREAKPOINT,
   selectTab,
   setSearchOpen,
   setSettingsPage,
-  SIDEBAR_DRAWER_BREAKPOINT,
-  PANEL_DRAWER_BREAKPOINT,
   syncAppearanceToRuntime,
   tabs,
   togglePanel,
   toggleSidebar,
   topModalOpen,
   workspaceInstance,
-  workspaceRevision,
+  workspacePreferencesRevision,
 } from "../store";
-import { DrawerBackdrop, DrawerShell, Panel, parseDensityMode, showAlertDialog } from "../ui";
+import { Panel, parseDensityMode, Sheet, showAlertDialog } from "../ui";
 import { ContextPanel } from "./context";
 import { CreateDialogHost } from "./create";
 import {
@@ -49,9 +49,9 @@ import {
   OPEN_SEARCH,
   OPEN_SETTINGS,
   REOPEN_TAB,
+  registerWorkbenchShortcuts,
   TOGGLE_PANEL,
   TOGGLE_SIDEBAR,
-  registerWorkbenchShortcuts,
 } from "./keymap";
 import { RouteOutlet } from "./routes";
 import { CommandPalette } from "./search";
@@ -60,7 +60,7 @@ import { Topbar } from "./topbar";
 
 function usePreferenceSync(): void {
   effect(() => {
-    workspaceRevision();
+    workspacePreferencesRevision();
     // Subscribe to OS accent and color scheme so live system changes re-derive WCAG AA tokens.
     accentColor();
     colorScheme();
@@ -156,7 +156,7 @@ function useDesktopIntegrations(getWindow: () => WindowRef | null): void {
     openCreate: (mode) => openCreate(mode),
     openQuickNotes: () => openOrFocus({ kind: "quickNotes" }),
     exportBackup: () => {
-      if (exportBusy) return;
+      if (!isAvailable || exportBusy) return;
       exportBusy = true;
       void (async () => {
         try {
@@ -211,9 +211,7 @@ export function WorkbenchShell(props: { getWindow: () => WindowRef | null }) {
   const isNarrowSidebar = () => windowSize().width < SIDEBAR_DRAWER_BREAKPOINT;
   const isNarrowPanel = () => windowSize().width < PANEL_DRAWER_BREAKPOINT;
   const sidebarDrawerVisible = () => isSidebarDrawerOpen(windowSize().width);
-  const panelVisible = computed(() =>
-    isNarrowPanel() ? panelDrawerOpen() : panelOpen(),
-  );
+  const panelVisible = computed(() => (isNarrowPanel() ? panelDrawerOpen() : panelOpen()));
 
   const panelWidth = () => {
     const width = windowSize().width;
@@ -241,49 +239,46 @@ export function WorkbenchShell(props: { getWindow: () => WindowRef | null }) {
           <RouteOutlet tabId={activeTab().id} route={activeRoute()} />
         </Panel>
 
-        <If when={isNarrowPanel() && panelVisible()}>
-          <DrawerShell
-            escapeEnabled={!topModalOpen() && !sidebarDrawerVisible()}
-            onEscape={closePanelDrawer}
-            class="z-10 pr-77"
-          >
-            <DrawerBackdrop
-              label="关闭上下文面板"
-              scrim={false}
-              onPress={closePanelDrawer}
-            />
-          </DrawerShell>
-        </If>
-
-        <If when={panelVisible()}>
-          <View
-            testID="context-pane"
-            style={{ width: panelWidth() }}
-            class={`shrink-0 ${
-              isNarrowPanel() ? "absolute top-0 right-2 bottom-2 z-20 shadow-lg" : ""
-            }`}
-          >
+        <If when={!isNarrowPanel() && panelVisible()}>
+          <View testID="context-pane" style={{ width: panelWidth() }} class="shrink-0">
             <ContextPanel />
           </View>
         </If>
-
-        <If when={sidebarDrawerVisible()}>
-          <DrawerShell
-            escapeEnabled={!topModalOpen()}
-            onEscape={closeSidebarDrawer}
-            class="z-30"
-          >
-            <View class="bg-shell-bg shadow-lg">
-              <Sidebar forceExpanded={true} />
-            </View>
-            <DrawerBackdrop
-              label="关闭主导航"
-              scrim={false}
-              onPress={closeSidebarDrawer}
-            />
-          </DrawerShell>
-        </If>
       </View>
+
+      <Sheet
+        side="right"
+        open={isNarrowPanel() && panelDrawerOpen()}
+        title="上下文面板"
+        autoFocus={false}
+        scrim={false}
+        closeOnEscape={!topModalOpen() && !sidebarDrawerVisible()}
+        popupClass="w-[300px] border-0 bg-transparent p-2 shadow-none"
+        onOpenChange={(open) => {
+          if (!open) closePanelDrawer();
+        }}
+      >
+        <View testID="context-pane" class="min-h-0 flex-1 shadow-lg">
+          <ContextPanel />
+        </View>
+      </Sheet>
+
+      <Sheet
+        side="left"
+        open={sidebarDrawerVisible()}
+        title="主导航"
+        autoFocus={false}
+        scrim={false}
+        closeOnEscape={!topModalOpen()}
+        popupClass="w-[240px] bg-shell-bg"
+        onOpenChange={(open) => {
+          if (!open) closeSidebarDrawer();
+        }}
+      >
+        <View class="min-h-0 flex-1 bg-shell-bg p-2">
+          <Sidebar forceExpanded={true} />
+        </View>
+      </Sheet>
 
       <CommandPalette />
       <CreateDialogHost />

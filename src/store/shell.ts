@@ -1,7 +1,13 @@
-import { KanonRuntime, type ColorSchemeMode, type DocumentHeadingDto } from "kanon-native";
+import { type ColorSchemeMode, type DocumentHeadingDto, KanonRuntime } from "kanon-native";
 import { batch, computed, signal } from "nsh";
 
-import { density, parseDensityMode, setDensityMode, type DensityMode } from "../ui/density";
+import {
+  type DensityMode,
+  density,
+  parseDensityMode,
+  registerDensityReader,
+  setDensityMode,
+} from "../ui/density";
 import { animatePanelChange, animateTabChange } from "../ui/motion";
 import {
   activeTabOf,
@@ -11,8 +17,10 @@ import {
   navigateActive as navigateActivePure,
   openOrFocus as openOrFocusPure,
   openTab as openTabPure,
+  type ProjectSection,
   panelScene,
   purgeRouteFromStrip,
+  type Route,
   removeProjectRoutes as removeProjectRoutesPure,
   reopenLastClosed,
   reorderTabs as reorderTabsPure,
@@ -24,16 +32,20 @@ import {
   setActiveTab,
   stepBack,
   stepForward,
+  type Tab,
+  type TabStripState,
   tabCanBack,
   tabCanForward,
   togglePinTab as togglePinTabPure,
   wouldReorderRelative as wouldReorderRelativePure,
-  type ProjectSection,
-  type Route,
-  type Tab,
-  type TabStripState,
 } from "./tabs";
-import { preference, setPreference, workspaceInstance, workspaceToday } from "./workspace";
+import {
+  preference,
+  setPreference,
+  workspaceInitCount,
+  workspaceInstance,
+  workspaceToday,
+} from "./workspace";
 
 // Workspace preference keys persisted in SQLite via `KanonWorkspace`.
 export const PREF_SIDEBAR_COLLAPSED = "sidebar_collapsed";
@@ -64,13 +76,7 @@ export const PREF_DIGEST_TIME = "digest_time";
 export const PREF_DUE_REMINDER = "due_reminder";
 
 export type SettingsPage =
-  | "general"
-  | "appearance"
-  | "editor"
-  | "notifications"
-  | "data"
-  | "shortcuts"
-  | "about";
+  "general" | "appearance" | "editor" | "notifications" | "data" | "shortcuts" | "about";
 
 export type ContextChoice = "auto" | "inbox" | "calendar" | "outline" | "links";
 
@@ -123,6 +129,12 @@ const accentKeySignal = signal<string>("coral");
 const uiFontKeySignal = signal<string>("system");
 const textSizeKeySignal = signal<string>("standard");
 let outlineNonce = 0;
+let hydratedInitCount = -1;
+
+// Keep `src/ui/density.ts` derived from SQLite `PREF_DENSITY` whenever a workspace is open.
+registerDensityReader(() =>
+  workspaceInstance() ? parseDensityMode(preference(PREF_DENSITY)) : null,
+);
 
 // ---- TabStrip accessors & mutations ----
 
@@ -415,11 +427,7 @@ export function setPanelOpen(open: boolean, persist = true): void {
   const scene = activePanelScene();
   animatePanelChange();
   panelsSignal.update((prev) => {
-    const next: [ScenePanelState, ScenePanelState, ScenePanelState] = [
-      prev[0],
-      prev[1],
-      prev[2],
-    ];
+    const next: [ScenePanelState, ScenePanelState, ScenePanelState] = [prev[0], prev[1], prev[2]];
     next[scene] = { ...next[scene], open };
     return next;
   });
@@ -431,11 +439,7 @@ export function setPanelOpen(open: boolean, persist = true): void {
 export function setPanelChoice(choice: ContextChoice): void {
   const scene = activePanelScene();
   panelsSignal.update((prev) => {
-    const next: [ScenePanelState, ScenePanelState, ScenePanelState] = [
-      prev[0],
-      prev[1],
-      prev[2],
-    ];
+    const next: [ScenePanelState, ScenePanelState, ScenePanelState] = [prev[0], prev[1], prev[2]];
     next[scene] = { ...next[scene], choice };
     return next;
   });
@@ -444,11 +448,7 @@ export function setPanelChoice(choice: ContextChoice): void {
 export function selectTask(taskId: number | null): void {
   const scene = activePanelScene();
   panelsSignal.update((prev) => {
-    const next: [ScenePanelState, ScenePanelState, ScenePanelState] = [
-      prev[0],
-      prev[1],
-      prev[2],
-    ];
+    const next: [ScenePanelState, ScenePanelState, ScenePanelState] = [prev[0], prev[1], prev[2]];
     next[scene] = { ...next[scene], taskId };
     return next;
   });
@@ -506,10 +506,7 @@ export function tabEditingDocument(tabId: number): number | null {
 }
 
 /** Stores live headings emitted by `DocumentCanvas` so the right-panel Outline stays synced. */
-export function setTabDocumentHeadings(
-  tabId: number,
-  headings: DocumentHeadingDto[] | null,
-): void {
+export function setTabDocumentHeadings(tabId: number, headings: DocumentHeadingDto[] | null): void {
   headingsByTabSignal.update((prev) => {
     if (headings === null) {
       if (!(tabId in prev)) return prev;
@@ -526,7 +523,9 @@ export function tabDocumentHeadings(tabId: number): DocumentHeadingDto[] | null 
   return headingsByTabSignal()[tabId] ?? null;
 }
 
-export const topModalOpen = computed<boolean>(() => searchOpenSignal() || createModeSignal() !== null);
+export const topModalOpen = computed<boolean>(
+  () => searchOpenSignal() || createModeSignal() !== null,
+);
 
 export function closeTopModal(): boolean {
   if (searchOpenSignal()) {
@@ -548,15 +547,42 @@ export function requestOutlineJump(tabId: number, ordinal: number): void {
 
 // ---- Appearance synchronization via KanonRuntime ----
 
-export const appearanceMode = (): ColorSchemeMode => appearanceModeSignal();
-export const accentKey = (): string => accentKeySignal();
-export const uiFontKey = (): string => uiFontKeySignal();
-export const textSizeKey = (): string => textSizeKeySignal();
-
 function parseAppearanceMode(value: string | null): ColorSchemeMode {
   if (value === "light" || value === "dark") return value;
   return "system";
 }
+
+/** Derived active color-scheme preference (workspace SQLite is the single owner when open). */
+export const appearanceMode = computed<ColorSchemeMode>(() => {
+  if (workspaceInstance()) {
+    return parseAppearanceMode(preference(PREF_APPEARANCE));
+  }
+  return appearanceModeSignal();
+});
+
+/** Derived active accent preset key (workspace SQLite is the single owner when open). */
+export const accentKey = computed<string>(() => {
+  if (workspaceInstance()) {
+    return preference(PREF_ACCENT) ?? "coral";
+  }
+  return accentKeySignal();
+});
+
+/** Derived active UI font key (workspace SQLite is the single owner when open). */
+export const uiFontKey = computed<string>(() => {
+  if (workspaceInstance()) {
+    return preference(PREF_UI_FONT) ?? "system";
+  }
+  return uiFontKeySignal();
+});
+
+/** Derived active text-size key (workspace SQLite is the single owner when open). */
+export const textSizeKey = computed<string>(() => {
+  if (workspaceInstance()) {
+    return preference(PREF_TEXT_SIZE) ?? "standard";
+  }
+  return textSizeKeySignal();
+});
 
 function parseStartRoute(value: string | null): Route {
   switch (value) {
@@ -590,7 +616,7 @@ export function syncAppearanceToRuntime(options: {
   });
 }
 
-/** Applies current appearance tokens through `KanonRuntime` and local density signal. */
+/** Applies current appearance tokens through `KanonRuntime` and local density fallback. */
 export function applyAppearanceTokens(options: {
   scheme?: ColorSchemeMode;
   accentKey?: string;
@@ -598,19 +624,23 @@ export function applyAppearanceTokens(options: {
   densityKey?: DensityMode;
   textSizeKey?: string;
 }): void {
-  const scheme = options.scheme ?? appearanceModeSignal();
-  const accent = options.accentKey ?? accentKeySignal();
-  const uiFont = options.uiFontKey ?? uiFontKeySignal();
+  const scheme = options.scheme ?? appearanceMode();
+  const accent = options.accentKey ?? accentKey();
+  const uiFont = options.uiFontKey ?? uiFontKey();
   const densityKey = options.densityKey ?? density();
-  const textSize = options.textSizeKey ?? textSizeKeySignal();
+  const textSize = options.textSizeKey ?? textSizeKey();
 
-  batch(() => {
-    appearanceModeSignal.set(scheme);
-    accentKeySignal.set(accent);
-    uiFontKeySignal.set(uiFont);
-    textSizeKeySignal.set(textSize);
+  if (!workspaceInstance()) {
+    batch(() => {
+      appearanceModeSignal.set(scheme);
+      accentKeySignal.set(accent);
+      uiFontKeySignal.set(uiFont);
+      textSizeKeySignal.set(textSize);
+      setDensityMode(densityKey);
+    });
+  } else {
     setDensityMode(densityKey);
-  });
+  }
 
   syncAppearanceToRuntime({
     scheme,
@@ -624,6 +654,7 @@ export function applyAppearanceTokens(options: {
 export function setAppearanceMode(mode: ColorSchemeMode, persist = true): void {
   if (persist && workspaceInstance()) {
     setPreference(PREF_APPEARANCE, mode);
+    return;
   }
   applyAppearanceTokens({ scheme: mode });
 }
@@ -631,6 +662,7 @@ export function setAppearanceMode(mode: ColorSchemeMode, persist = true): void {
 export function setAccentKey(key: string, persist = true): void {
   if (persist && workspaceInstance()) {
     setPreference(PREF_ACCENT, key);
+    return;
   }
   applyAppearanceTokens({ accentKey: key });
 }
@@ -638,6 +670,7 @@ export function setAccentKey(key: string, persist = true): void {
 export function setUiFontKey(key: string, persist = true): void {
   if (persist && workspaceInstance()) {
     setPreference(PREF_UI_FONT, key);
+    return;
   }
   applyAppearanceTokens({ uiFontKey: key });
 }
@@ -645,6 +678,7 @@ export function setUiFontKey(key: string, persist = true): void {
 export function setDensityKey(mode: DensityMode, persist = true): void {
   if (persist && workspaceInstance()) {
     setPreference(PREF_DENSITY, mode);
+    return;
   }
   applyAppearanceTokens({ densityKey: mode });
 }
@@ -652,13 +686,19 @@ export function setDensityKey(mode: DensityMode, persist = true): void {
 export function setTextSizeKey(key: string, persist = true): void {
   if (persist && workspaceInstance()) {
     setPreference(PREF_TEXT_SIZE, key);
+    return;
   }
   applyAppearanceTokens({ textSizeKey: key });
 }
 
-/** Hydrates shell state and appearance tokens from the active workspace preferences. */
-export function hydrateShellFromWorkspace(): void {
+/** Hydrates shell state and appearance tokens once per opened workspace binding. */
+export function hydrateShellFromWorkspace(force = false): void {
   if (!workspaceInstance()) return;
+  const initCount = workspaceInitCount();
+  if (!force && hydratedInitCount === initCount) {
+    return;
+  }
+  hydratedInitCount = initCount;
   const startup = parseStartRoute(preference(PREF_START_PAGE));
   const sidebar = preference(PREF_SIDEBAR_COLLAPSED) === "true";
   const panels: [ScenePanelState, ScenePanelState, ScenePanelState] = [
@@ -703,6 +743,7 @@ export function hydrateShellFromWorkspace(): void {
 
 /** Resets in-memory shell signals to defaults (for isolated unit/UI tests). */
 export function resetShellState(): void {
+  hydratedInitCount = -1;
   batch(() => {
     stripSignal.set(createTabStrip({ kind: "today" }, initialToday()));
     sidebarCollapsedSignal.set(false);

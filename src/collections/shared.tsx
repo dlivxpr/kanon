@@ -1,4 +1,4 @@
-import { Text, View, type JSX } from "nsh";
+import { type JSX, Text, View } from "nsh";
 
 import { BareButton, DURATION_INSTANT_CLASS, Icon, type IconName } from "../ui";
 
@@ -37,15 +37,12 @@ export function CollectionRow(props: CollectionRowProps) {
             class={`min-w-0 flex-row items-center justify-start gap-2 rounded-(--radius-row) px-1 py-0.5 hover:bg-control-hover active:bg-control-bg transition-colors ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink`}
           >
             <Icon name={props.icon} size={16} color="fg-muted" />
-            <Text
-              style={{ numberOfLines: 1 }}
-              class="min-w-0 flex-1 text-sm text-fg-primary"
-            >
+            <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-sm text-fg-primary">
               {props.title}
             </Text>
           </BareButton>
         </View>
-        <Text class="shrink-0 text-[11px] text-fg-muted">{props.kindLabel}</Text>
+        <Text class="shrink-0 text-xs text-fg-muted">{props.kindLabel}</Text>
         {props.trailing}
       </View>
     </View>

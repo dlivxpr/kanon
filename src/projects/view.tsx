@@ -4,12 +4,12 @@ import {
   activeTab,
   openOrFocus,
   openTab,
+  type ProjectSection,
   removeProjectRoutes,
   requireWorkspace,
   setTabProjectSection,
   workspaceInstance,
   workspaceRevision,
-  type ProjectSection,
 } from "../store";
 import {
   AlertDialog,
@@ -25,9 +25,9 @@ import {
   SectionTab,
   SectionTabs,
 } from "../ui";
-import { computeProgress } from "./helpers";
 import { ProjectBoard } from "./board";
 import { ProjectDocuments } from "./documents";
+import { computeProgress } from "./helpers";
 import { ProjectOverview } from "./overview";
 import { ProjectTaskList } from "./task-list";
 
@@ -129,9 +129,9 @@ function ProjectHeader(props: { projectId: number; isTrashed: () => boolean }) {
   return (
     <View class="flex-col gap-2 border-b border-border-subtle px-5 pt-4 pb-3">
       <View class="flex-row items-center gap-3">
-        <Text class="text-[30px]">{project()?.emoji ?? "📌"}</Text>
+        <Text class="text-3xl">{project()?.emoji ?? "📌"}</Text>
         <View class="min-w-0 flex-1 gap-1">
-          <Text role="header" class="text-[22px] font-bold text-fg-primary">
+          <Text role="header" class="text-xl font-bold text-fg-primary">
             {project()?.name ?? ""}
           </Text>
           <Text style={{ numberOfLines: 2 }} class="text-xs text-fg-muted">
@@ -146,9 +146,7 @@ function ProjectHeader(props: { projectId: number; isTrashed: () => boolean }) {
             label="收藏项目"
             selected={favorite()}
             tone={favorite() ? "warning" : "default"}
-            onPress={() =>
-              requireWorkspace().setProjectFavorite(props.projectId, !favorite())
-            }
+            onPress={() => requireWorkspace().setProjectFavorite(props.projectId, !favorite())}
           />
           <Menu
             popupClass="w-[180px]"
@@ -193,10 +191,7 @@ function ProjectHeader(props: { projectId: number; isTrashed: () => boolean }) {
       <View class="flex-row items-center gap-3">
         <View class="h-1.25 min-w-0 flex-1 flex-row overflow-hidden rounded-full bg-control-bg">
           <If when={progress().done > 0}>
-            <View
-              style={{ flexGrow: progress().done }}
-              class="h-full rounded-full bg-positive"
-            />
+            <View style={{ flexGrow: progress().done }} class="h-full rounded-full bg-positive" />
           </If>
           <View style={{ flexGrow: Math.max(0, progress().total - progress().done) }} />
         </View>

@@ -18,10 +18,10 @@ import {
   Button,
   ChromeButton,
   Icon,
+  type IconName,
   Menu,
   MenuItem,
   SegmentedControl,
-  type IconName,
   type SegmentedOption,
 } from "../ui";
 
@@ -84,9 +84,7 @@ function RecentSection() {
         >
           <MenuItem label="全部知识库" onSelect={() => bookFilter.set(null)} />
           <Each of={liveKnowledgeBases()} key={(b) => b.id}>
-            {(b) => (
-              <MenuItem label={b().name} onSelect={() => bookFilter.set(b().id)} />
-            )}
+            {(b) => <MenuItem label={b().name} onSelect={() => bookFilter.set(b().id)} />}
           </Each>
         </Menu>
       </View>
@@ -113,10 +111,7 @@ function RecentSection() {
                     {row().title}
                   </Text>
                 </BareButton>
-                <Text
-                  style={{ numberOfLines: 1 }}
-                  class="w-27 text-xs text-fg-muted"
-                >
+                <Text style={{ numberOfLines: 1 }} class="w-27 text-xs text-fg-muted">
                   {row().bookName}
                 </Text>
                 <Text class="text-xs text-fg-muted tabular-nums">
@@ -127,9 +122,7 @@ function RecentSection() {
                   label="切换文档收藏"
                   compact={true}
                   selected={row().favorited}
-                  onPress={() =>
-                    requireWorkspace().setDocumentFavorite(row().id, !row().favorited)
-                  }
+                  onPress={() => requireWorkspace().setDocumentFavorite(row().id, !row().favorited)}
                 />
               </View>
             )}
@@ -162,37 +155,18 @@ export function StartView() {
   return (
     <Scroll class="flex-1">
       <View class={`gap-4 ${windowSize().width < 680 ? "p-4" : "p-8"}`}>
-        <Text
-          testID="start-heading"
-          role="header"
-          class="mb-2 text-3xl font-bold text-fg-primary"
-        >
+        <Text testID="start-heading" role="header" class="mb-2 text-3xl font-bold text-fg-primary">
           开始
         </Text>
-        <View
-          testID="start-launchers"
-          class="flex-row flex-wrap gap-2.5"
-        >
-          <Launcher
-            icon="document"
-            label="新建文档"
-            onPress={() => openCreate("document")}
-          />
-          <Launcher
-            icon="books"
-            label="新建知识库"
-            onPress={() => openCreate("book")}
-          />
+        <View testID="start-launchers" class="flex-row flex-wrap gap-2.5">
+          <Launcher icon="document" label="新建文档" onPress={() => openCreate("document")} />
+          <Launcher icon="books" label="新建知识库" onPress={() => openCreate("book")} />
           <Launcher
             icon="project"
             label="新建项目"
             onPress={() => openOrFocus({ kind: "projectEditor", id: null })}
           />
-          <Launcher
-            icon="start"
-            label="模板中心"
-            onPress={() => openCreate("templates")}
-          />
+          <Launcher icon="start" label="模板中心" onPress={() => openCreate("templates")} />
         </View>
         <BareButton
           accessibilityLabel="今日速览"

@@ -1,20 +1,18 @@
 import {
-  cleanup,
-  effect,
+  type NotificationPermission,
   Notifications,
+  resource,
   Scroll,
   signal,
   Text,
   View,
   windowSize,
-  type NotificationPermission,
 } from "nsh";
 import { Application } from "nsh/desktop";
 
 import { DEFAULT_DIGEST_TIME } from "../desktop/reminders";
 import { SHORTCUT_ROWS, shortcutLabelsForAction } from "../shell/keymap";
 import {
-  panelOpen,
   PREF_CALENDAR_RANGE,
   PREF_CARRYOVER,
   PREF_COMPLETION_SOUND,
@@ -29,29 +27,22 @@ import {
   PREF_TIME_FORMAT,
   PREF_WEEK_START,
   PREF_WORD_COUNT,
+  panelOpen,
   preference,
+  type SettingsPage,
   setPreference,
   setSettingsPage,
   settingsPage,
-  type SettingsPage,
 } from "../store";
-import {
-  Button,
-  NavTab,
-  NavTabs,
-  revealMotion,
-  Switch,
-  TimeField,
-  type IconName,
-} from "../ui";
+import { Button, type IconName, NavTab, NavTabs, revealMotion, Switch, TimeField } from "../ui";
 import { AboutPage } from "./about";
 import { AppearancePage } from "./appearance";
 import {
+  type ChoiceOption,
   ChoiceSelect,
   PreferenceRow,
   PreferenceSwitch,
   SettingsSubpageHeader,
-  type ChoiceOption,
 } from "./controls";
 import { DataPage } from "./data";
 
@@ -150,24 +141,17 @@ const DUE_REMINDER_OPTIONS: ChoiceOption[] = [
 ];
 
 function LaunchAtLoginControl() {
-  const enabled = signal<boolean | null>(null);
+  const initial = resource(async () => {
+    try {
+      return await Application.launchAtLogin();
+    } catch {
+      return false;
+    }
+  });
+  const override = signal<boolean | null>(null);
   const busy = signal(false);
   const notice = signal("");
-
-  let disposed = false;
-  cleanup(() => {
-    disposed = true;
-  });
-  effect(() => {
-    void (async () => {
-      try {
-        const value = await Application.launchAtLogin();
-        if (!disposed) enabled.set(value);
-      } catch {
-        if (!disposed) enabled.set(false);
-      }
-    })();
-  });
+  const enabled = (): boolean | null => override() ?? initial() ?? null;
 
   return (
     <View class="items-end gap-1">
@@ -182,14 +166,14 @@ function LaunchAtLoginControl() {
             try {
               await Application.setLaunchAtLogin(next);
               const actual = await Application.launchAtLogin();
-              enabled.set(actual);
+              override.set(actual);
               if (actual !== next) {
                 notice.set("请在系统的登录项设置中确认。");
               }
             } catch (err) {
               const raw = String(err);
               try {
-                enabled.set(await Application.launchAtLogin());
+                override.set(await Application.launchAtLogin());
               } catch {
                 // Keep previous state.
               }
@@ -359,22 +343,16 @@ function EditorPage(props: { onSaveError: (failed: boolean) => void }) {
 }
 
 function NotificationsPage(props: { onSaveError: (failed: boolean) => void }) {
-  const permission = signal<NotificationPermission | null>(null);
-
-  let disposed = false;
-  cleanup(() => {
-    disposed = true;
+  const initialPermission = resource(async (): Promise<NotificationPermission> => {
+    try {
+      return await Notifications.permission();
+    } catch {
+      return "unavailable";
+    }
   });
-  effect(() => {
-    void (async () => {
-      try {
-        const value = await Notifications.permission();
-        if (!disposed) permission.set(value);
-      } catch {
-        if (!disposed) permission.set("unavailable");
-      }
-    })();
-  });
+  const overridePermission = signal<NotificationPermission | null>(null);
+  const permission = (): NotificationPermission | null =>
+    overridePermission() ?? initialPermission() ?? null;
 
   const permissionLabel = () => {
     switch (permission()) {
@@ -409,9 +387,9 @@ function NotificationsPage(props: { onSaveError: (failed: boolean) => void }) {
                 onPress={() => {
                   void (async () => {
                     try {
-                      permission.set(await Notifications.requestPermission());
+                      overridePermission.set(await Notifications.requestPermission());
                     } catch {
-                      permission.set("unavailable");
+                      overridePermission.set("unavailable");
                     }
                   })();
                 }}

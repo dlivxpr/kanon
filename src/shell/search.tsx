@@ -2,9 +2,11 @@ import { computed, signal } from "nsh";
 
 import {
   activeTab,
+  type CreateMode,
   openCreate,
   openOrFocus,
   openTab,
+  type Route,
   reopenLastTab,
   routeTitle,
   searchOpen,
@@ -12,10 +14,8 @@ import {
   togglePinTab,
   workspaceInstance,
   workspaceRevision,
-  type CreateMode,
-  type Route,
 } from "../store";
-import { SearchDialog, type CommandItem } from "../ui";
+import { type CommandItem, SearchDialog } from "../ui";
 import { openTaskDetail } from "./task-row";
 
 type PaletteTarget =
@@ -55,8 +55,7 @@ export function CommandPalette() {
     const raw = query().trim();
     const commandsOnly = raw.startsWith(">");
     const needle = raw.replace(/^>+/, "").trim().toLowerCase();
-    const matches = (label: string) =>
-      needle.length === 0 || label.toLowerCase().includes(needle);
+    const matches = (label: string) => needle.length === 0 || label.toLowerCase().includes(needle);
 
     const list: PaletteEntry[] = [];
     const push = (label: string, group: string, target: PaletteTarget) => {

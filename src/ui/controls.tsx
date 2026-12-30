@@ -1,22 +1,17 @@
-import {
-  split,
-  Text,
-  View,
-  type InputRef,
-  type JSX,
-  type ViewRef,
-} from "nsh";
+import { type InputRef, type JSX, signal, split, Text, View, type ViewRef } from "nsh";
 import {
   Button as BaseButton,
+  type ButtonProps as BaseButtonProps,
   Checkbox as BaseCheckbox,
+  type CheckboxProps as BaseCheckboxProps,
+  DatePicker as BaseDatePicker,
   Input as BaseInput,
+  type InputProps as BaseInputProps,
   Select as BaseSelect,
   Switch as BaseSwitch,
   TimeField as BaseTimeField,
   Tooltip as BaseTooltip,
-  type ButtonProps as BaseButtonProps,
-  type CheckboxProps as BaseCheckboxProps,
-  type InputProps as BaseInputProps,
+  type CalendarEntry,
   type SelectEntry,
   type SelectItem,
 } from "nsh/base";
@@ -26,9 +21,9 @@ import { Icon, type IconColorToken, type IconName } from "./icons";
 import {
   DURATION_FAST_CLASS,
   DURATION_INSTANT_CLASS,
-  popupFadeOpacity,
   PRESS_SCALE_BUTTON,
   PRESS_SCALE_ICON,
+  popupFadeOpacity,
   pressScale,
 } from "./motion";
 
@@ -89,6 +84,10 @@ export function Button(props: ButtonProps) {
   const size = (): ButtonSize => props.size ?? "md";
   const iconSize = () => props.iconSize ?? (size() === "sm" ? 13 : 14);
   const a11yLabel = () => props.accessibilityLabel ?? props.label ?? null;
+  const fgClass = () =>
+    variant() === "ghost" && props.selected ? "text-accent-ink" : BUTTON_FG_CLASS[variant()];
+  const iconColor = (): IconColorToken =>
+    variant() === "ghost" && props.selected ? "accent-ink" : BUTTON_ICON_COLOR[variant()];
 
   return (
     <BaseButton
@@ -106,19 +105,21 @@ export function Button(props: ButtonProps) {
       class={`flex-row items-center justify-center gap-1.5 rounded-full border ${controlMinHClass()} ${
         size() === "sm" ? "px-3 py-0.5" : "px-4 py-1"
       } ${BUTTON_BG_CLASS[variant()]} ${
-        variant() === "soft" ? "selected:border-accent-ink selected:bg-accent-soft" : ""
+        variant() === "soft"
+          ? "selected:border-accent-ink selected:bg-accent-soft"
+          : variant() === "ghost"
+            ? "selected:bg-accent-soft"
+            : ""
       } transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-50 ${
         props.class ?? ""
       }`}
     >
       <If when={props.icon}>
-        {(name) => <Icon name={name()} size={iconSize()} color={BUTTON_ICON_COLOR[variant()]} />}
+        {(name) => <Icon name={name()} size={iconSize()} color={iconColor()} />}
       </If>
       <If when={props.label}>
         {(text) => (
-          <Text
-            class={`${size() === "sm" ? "text-xs" : "text-sm"} font-medium ${BUTTON_FG_CLASS[variant()]}`}
-          >
+          <Text class={`${size() === "sm" ? "text-xs" : "text-sm"} font-medium ${fgClass()}`}>
             {text()}
           </Text>
         )}
@@ -162,7 +163,7 @@ export interface ChromeButtonProps {
   compact?: boolean;
   disabled?: boolean;
   selected?: boolean;
-  tone?: "default" | "warning";
+  tone?: "default" | "warning" | "accent";
   expanded?: boolean | null;
   hasPopup?: boolean;
   testID?: string;
@@ -174,7 +175,15 @@ export interface ChromeButtonProps {
 export function ChromeButton(props: ChromeButtonProps) {
   const isCompact = () => props.compact ?? false;
   const iconColor = (): IconColorToken =>
-    props.tone === "warning" ? "warning" : props.selected ? "shell-fg" : "shell-muted";
+    props.tone === "warning"
+      ? "warning"
+      : props.tone === "accent" && props.selected
+        ? "accent-ink"
+        : props.selected
+          ? "shell-fg"
+          : "shell-muted";
+  const selectedClass = () =>
+    props.tone === "accent" ? "selected:bg-accent-soft" : "selected:bg-shell-surface-active";
   return (
     <BaseButton
       testID={props.testID}
@@ -188,15 +197,11 @@ export function ChromeButton(props: ChromeButtonProps) {
       activeStyle={{ scale: pressScale(PRESS_SCALE_ICON) }}
       class={`shrink-0 items-center justify-center rounded-(--radius-row) ${
         isCompact() ? "size-5.5" : "size-8"
-      } hover:bg-shell-surface active:bg-shell-surface-active selected:bg-shell-surface-active transition-all ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-40 ${
+      } hover:bg-shell-surface active:bg-shell-surface-active ${selectedClass()} transition-all ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-40 ${
         props.class ?? ""
       }`}
     >
-      <Icon
-        name={props.icon}
-        size={isCompact() ? 13 : 16}
-        color={iconColor()}
-      />
+      <Icon name={props.icon} size={isCompact() ? 13 : 16} color={iconColor()} />
     </BaseButton>
   );
 }
@@ -309,7 +314,9 @@ export function Textarea(props: Omit<InputProps, "multiline">) {
 }
 
 /** Shared Enter-to-commit input field (call `commitComposition()` on paired button press). */
-export function SubmitField(props: Omit<InputProps, "onSubmit"> & { onSubmit: (text: string) => void }) {
+export function SubmitField(
+  props: Omit<InputProps, "onSubmit"> & { onSubmit: (text: string) => void },
+) {
   const [own, rest] = split(props, ["onSubmit", "ref"]);
   let internalRef: InputRef | undefined;
   const assignRef = (node: InputRef) => {
@@ -333,7 +340,11 @@ export function SubmitField(props: Omit<InputProps, "onSubmit"> & { onSubmit: (t
 export const DATE_CORRECTION = "日期无效，请输入实际存在的日期（YYYY-MM-DD）。";
 
 /** Inline validation/save feedback shown beneath its owning field. */
-export function FieldError(props: { message?: string | null; ref?: (node: ViewRef) => void; testID?: string }) {
+export function FieldError(props: {
+  message?: string | null;
+  ref?: (node: ViewRef) => void;
+  testID?: string;
+}) {
   return (
     <If when={props.message}>
       {(msg) => (
@@ -371,7 +382,7 @@ export interface FieldProps {
 
 /** Accessible labeled form field wrapping `Input` with description/error binding. */
 export function Field(props: FieldProps) {
-  let messageRef: ViewRef | undefined;
+  const messageRef = signal<ViewRef | null>(null);
   const message = () => props.error ?? props.help ?? null;
   return (
     <View class={`gap-1.5 ${props.class ?? ""}`}>
@@ -383,7 +394,7 @@ export function Field(props: FieldProps) {
         defaultValue={props.defaultValue}
         placeholder={props.placeholder}
         accessibilityLabel={props.label}
-        accessibilityDescribedBy={message() ? (messageRef ?? null) : null}
+        accessibilityDescribedBy={message() ? messageRef() : null}
         invalid={Boolean(props.error)}
         multiline={props.multiline}
         masked={props.masked}
@@ -401,7 +412,7 @@ export function Field(props: FieldProps) {
       <If when={message()}>
         {(msg) => (
           <Text
-            ref={(node) => (messageRef = node)}
+            ref={(node) => messageRef.set(node)}
             role={props.error ? "status" : undefined}
             class={`text-xs ${props.error ? "text-danger" : "text-fg-muted"}`}
           >
@@ -475,8 +486,8 @@ export function InlineCheckbox(props: CheckboxProps) {
   );
 }
 
-export { InlineCheckbox as Checkbox };
 export type { BaseCheckboxProps };
+export { InlineCheckbox as Checkbox };
 
 export interface SelectProps {
   label: string;
@@ -564,5 +575,173 @@ export function TimeField(props: TimeFieldProps) {
       }`}
       segmentClass="min-w-5 rounded-sm px-1 text-sm text-fg-primary tabular-nums focus:bg-accent-soft focus:text-accent-ink"
     />
+  );
+}
+
+export interface DatePickerProps {
+  label: string;
+  value: string | null;
+  placeholder?: string;
+  defaultMonth?: string | null;
+  firstDayOfWeek?: number;
+  cleanable?: boolean;
+  clearLabel?: string;
+  disabled?: boolean;
+  testID?: string;
+  class?: string;
+  onChange: (value: string | null) => void;
+}
+
+const WEEKDAY_SHORT_ZH = ["日", "一", "二", "三", "四", "五", "六"] as const;
+
+function renderCalendarEntry(entry: CalendarEntry): JSX.Element {
+  switch (entry.kind) {
+    case "previous":
+      return <Icon name="left" size={13} color="fg-muted" />;
+    case "next":
+      return <Icon name="right" size={13} color="fg-muted" />;
+    case "monthToggle":
+    case "month":
+      return <Text class="text-xs font-medium text-fg-primary">{`${entry.value}月`}</Text>;
+    case "yearToggle":
+    case "year":
+      return (
+        <Text class="text-xs font-medium text-fg-primary tabular-nums">{`${entry.value}年`}</Text>
+      );
+    case "weekday":
+      return (
+        <Text class="text-xs text-fg-muted">
+          {WEEKDAY_SHORT_ZH[entry.value] ?? String(entry.value)}
+        </Text>
+      );
+    case "day":
+      return <Text class="text-xs tabular-nums">{String(entry.value)}</Text>;
+  }
+}
+
+/** Styled single-date picker wrapping `nsh/base`'s `DatePicker` with semantic tokens. */
+export function DatePicker(props: DatePickerProps) {
+  return (
+    <View class={`flex-row items-center gap-1 ${props.class ?? ""}`}>
+      <BaseDatePicker
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        value={props.value}
+        defaultMonth={props.defaultMonth}
+        firstDayOfWeek={props.firstDayOfWeek ?? 1}
+        cleanable={props.cleanable}
+        clearButtonAccessibilityLabel={props.clearLabel ?? `清除${props.label}`}
+        disabled={props.disabled}
+        placement="bottom"
+        align="start"
+        offset={4}
+        onChange={(e) => {
+          const next = e.value;
+          if (typeof next === "string") {
+            props.onChange(next);
+          } else {
+            props.onChange(null);
+          }
+        }}
+        popupClass={`rounded-(--radius-card) border border-border-default bg-popover p-2 shadow-md transition-opacity ${DURATION_FAST_CLASS} ease-out`}
+        popupStartingStyle={{ opacity: popupFadeOpacity() }}
+        popupEndingStyle={{ opacity: popupFadeOpacity() }}
+        contentClass="flex-col gap-2"
+        calendarClass="gap-1.5"
+        headerClass="flex-row items-center justify-between px-1 pb-1"
+        bodyClass="gap-1"
+        monthClass="gap-1"
+        rowClass="flex-row items-center gap-0.5"
+        itemClass="size-8 items-center justify-center rounded-(--radius-row) text-xs text-fg-primary tabular-nums hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink data-outside:text-fg-muted data-today:border data-today:border-accent-ink selected:bg-accent-soft selected:text-accent-ink selected:font-semibold disabled:opacity-40"
+        timeClass="flex-row items-center justify-between border-t border-border-subtle pt-2"
+        timeFieldClass="h-8 flex-row items-center rounded-(--radius-row) bg-control-bg px-2"
+        segmentClass="min-w-5 rounded-sm px-1 text-sm text-fg-primary tabular-nums focus:bg-accent-soft focus:text-accent-ink"
+        separatorClass="text-sm text-fg-muted"
+        clearButtonClass="size-6.5 shrink-0 items-center justify-center rounded-(--radius) bg-transparent hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+        clearButton={<Icon name="close" size={12} color="fg-muted" />}
+        previousAccessibilityLabel="上一月"
+        nextAccessibilityLabel="下一月"
+        renderItem={renderCalendarEntry}
+        trigger={
+          <View
+            class={`${controlMinHClass()} min-w-0 flex-1 flex-row items-center justify-between gap-2 rounded-(--radius-row) border border-border-default bg-control-bg px-2.5 py-1 hover:bg-control-hover active:bg-control-bg transition-colors ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink`}
+          >
+            <Text
+              style={{ numberOfLines: 1 }}
+              class={`min-w-0 flex-1 text-sm tabular-nums ${
+                props.value ? "text-fg-primary" : "text-fg-muted"
+              }`}
+            >
+              {props.value ?? props.placeholder ?? "选择日期"}
+            </Text>
+            <Icon name="calendar" size={13} color="fg-muted" />
+          </View>
+        }
+      />
+    </View>
+  );
+}
+
+/** Selectable rounded pill chip built on `BareButton`. */
+export function OptionChip(props: {
+  label: string;
+  selected: boolean;
+  accessibilityLabel?: string;
+  testID?: string;
+  onPress: () => void;
+}) {
+  return (
+    <BaseButton
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel ?? `选择 ${props.label}`}
+      selected={props.selected}
+      onPress={props.onPress}
+      class={`min-h-6.5 items-center justify-center rounded-full border px-2.5 py-0.5 hover:bg-control-bg focus-visible:outline-2 focus-visible:outline-accent-ink ${
+        props.selected ? "border-accent bg-accent-soft" : "border-border-default bg-transparent"
+      }`}
+    >
+      <Text class={`text-xs ${props.selected ? "text-accent-ink" : "text-fg-body"}`}>
+        {props.label}
+      </Text>
+    </BaseButton>
+  );
+}
+
+/** Standard clickable list/panel action row wrapping `BareButton`. */
+export function ActionRow(props: {
+  label: string;
+  icon?: IconName;
+  selected?: boolean;
+  accessibilityLabel?: string;
+  testID?: string;
+  class?: string;
+  onPress: () => void;
+  children?: JSX.Element;
+}) {
+  return (
+    <BaseButton
+      testID={props.testID}
+      selected={props.selected}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      onPress={props.onPress}
+      class={`w-full min-w-0 flex-row items-center justify-start gap-2 rounded-(--radius-row) px-2 py-1.5 hover:bg-control-hover active:bg-control-bg selected:bg-accent-soft focus-visible:outline-2 focus-visible:outline-accent-ink ${
+        props.class ?? ""
+      }`}
+    >
+      <If when={props.icon}>
+        {(name) => (
+          <Icon name={name()} size={14} color={props.selected ? "accent-ink" : "fg-muted"} />
+        )}
+      </If>
+      <Text
+        style={{ numberOfLines: 1 }}
+        class={`min-w-0 flex-1 text-sm ${
+          props.selected ? "font-medium text-accent-ink" : "text-fg-primary"
+        }`}
+      >
+        {props.label}
+      </Text>
+      {props.children}
+    </BaseButton>
   );
 }

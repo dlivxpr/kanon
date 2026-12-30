@@ -1,12 +1,7 @@
 import { computed, signal, Text, View, windowSize } from "nsh";
 
 import { DocumentPage } from "../document";
-import {
-  BookHome,
-  CatalogReopen,
-  CatalogSidebar,
-  type CatalogFocus,
-} from "../kb";
+import { BookHome, type CatalogFocus, CatalogReopen, CatalogSidebar } from "../kb";
 import {
   activeTab,
   isSidebarDrawerOpen,
@@ -14,18 +9,18 @@ import {
   PANEL_DRAWER_BREAKPOINT,
   panelDrawerOpen,
   requireWorkspace,
-  setTabCatalogHidden,
   SIDEBAR_DRAWER_BREAKPOINT,
+  setTabCatalogHidden,
   tabEditingDocument,
   topModalOpen,
   workspaceInstance,
   workspaceRevision,
 } from "../store";
-import { Button, DrawerBackdrop, DrawerShell, Icon } from "../ui";
+import { Button, Icon, Sheet } from "../ui";
 import {
+  type ProjectLinkStatus,
   resolveProjectLinkStatus,
   visibleProjectDocument,
-  type ProjectLinkStatus,
 } from "./helpers";
 
 function UnboundDocuments(props: { projectId: number }) {
@@ -57,9 +52,7 @@ function UnboundDocuments(props: { projectId: number }) {
             onPress={() => requireWorkspace().bindNewBook(props.projectId)}
           />
         </View>
-        <Text class="text-[11px] text-fg-muted">
-          {`将创建与项目同名的知识库「${name()}」`}
-        </Text>
+        <Text class="text-xs text-fg-muted">{`将创建与项目同名的知识库「${name()}」`}</Text>
       </View>
     </View>
   );
@@ -207,27 +200,32 @@ function BoundDocuments(props: {
           )}
         </If>
 
-        <If when={narrow() && drawer()}>
-          <DrawerShell
-            escapeEnabled={!outerOverlayOpen()}
-            onEscape={() => drawer.set(false)}
-          >
-            <DrawerBackdrop label="关闭目录" scrim={true} onPress={closeCatalog} />
-            <Each of={[catalogKey()]} key={(k) => k}>
-              {() => (
-                <CatalogSidebar
-                  testID="catalog-overlay"
-                  bookId={props.bookId()}
-                  focus={focus()}
-                  nav={{ kind: "project", linkedNode: props.groupNodeId() }}
-                  overlay={true}
-                  class="w-[252px] shrink-0 shadow-lg"
-                  onClose={closeCatalog}
-                />
-              )}
-            </Each>
-          </DrawerShell>
-        </If>
+        <Sheet
+          side="left"
+          open={narrow() && drawer()}
+          title="目录"
+          autoFocus={false}
+          scrim={true}
+          closeOnEscape={!outerOverlayOpen()}
+          popupClass="w-[252px] bg-panel-bg"
+          onOpenChange={(open) => {
+            if (!open) drawer.set(false);
+          }}
+        >
+          <Each of={[catalogKey()]} key={(k) => k}>
+            {() => (
+              <CatalogSidebar
+                testID="catalog-overlay"
+                bookId={props.bookId()}
+                focus={focus()}
+                nav={{ kind: "project", linkedNode: props.groupNodeId() }}
+                overlay={true}
+                class="min-h-0 w-[252px] flex-1"
+                onClose={closeCatalog}
+              />
+            )}
+          </Each>
+        </Sheet>
       </View>
     </View>
   );
@@ -253,9 +251,7 @@ export function ProjectDocuments(props: { tabId: number; projectId: number }) {
       <If when={linkStatus().kind === "trashed"}>
         <TrashedLinkNotice
           projectId={props.projectId}
-          status={() =>
-            linkStatus() as Extract<ProjectLinkStatus, { kind: "trashed" }>
-          }
+          status={() => linkStatus() as Extract<ProjectLinkStatus, { kind: "trashed" }>}
         />
       </If>
 
@@ -265,14 +261,12 @@ export function ProjectDocuments(props: { tabId: number; projectId: number }) {
           projectId={props.projectId}
           bookId={() =>
             linkStatus().kind === "bound"
-              ? (linkStatus() as Extract<ProjectLinkStatus, { kind: "bound" }>).target
-                  .bookId
+              ? (linkStatus() as Extract<ProjectLinkStatus, { kind: "bound" }>).target.bookId
               : 0
           }
           groupNodeId={() =>
             linkStatus().kind === "bound"
-              ? (linkStatus() as Extract<ProjectLinkStatus, { kind: "bound" }>).target
-                  .groupNodeId
+              ? (linkStatus() as Extract<ProjectLinkStatus, { kind: "bound" }>).target.groupNodeId
               : null
           }
         />

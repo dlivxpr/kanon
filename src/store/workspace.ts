@@ -1,9 +1,9 @@
 import {
-  KanonRuntime,
-  KanonWorkspace,
   type Accessor,
   type ClockSnapshotDto,
   type FavoriteEntryDto,
+  KanonRuntime,
+  KanonWorkspace,
   type KnowledgeBaseDto,
   type ProjectDto,
   type TagUsageDto,
@@ -27,6 +27,7 @@ interface WorkspaceBinding {
   workspace: KanonWorkspace;
   pathKey: string | null;
   revision: Accessor<number>;
+  preferencesRevision: Accessor<number>;
   clockNow: Accessor<ClockSnapshotDto>;
   editorRevision: Accessor<number>;
 }
@@ -72,7 +73,8 @@ function scheduleClockRefresh(workspace: KanonWorkspace): void {
 
 /**
  * Opens or reuses the single active `KanonWorkspace` and acquires its
- * read-only `revision`, `clockNow`, and `editorRevision` accessors ONCE.
+ * read-only `revision`, `preferencesRevision`, `clockNow`, and
+ * `editorRevision` accessors ONCE.
  */
 export async function initWorkspaceStore(
   options: WorkspaceStoreInitOptions = {},
@@ -104,12 +106,20 @@ export async function initWorkspaceStore(
           ? KanonWorkspace.openInMemory(options.fixedNow ?? null)
           : KanonWorkspace.open(pathKey, options.fixedNow ?? null);
       workspace = await opened;
-      const [revision, clockNow, editorRevision] = await Promise.all([
+      const [revision, preferencesRevision, clockNow, editorRevision] = await Promise.all([
         workspace.revision(),
+        workspace.preferencesRevision(),
         workspace.clockNow(),
         workspace.editorRevision(),
       ]);
-      const bound: WorkspaceBinding = { workspace, pathKey, revision, clockNow, editorRevision };
+      const bound: WorkspaceBinding = {
+        workspace,
+        pathKey,
+        revision,
+        preferencesRevision,
+        clockNow,
+        editorRevision,
+      };
       // Guard against disposal racing initialization.
       if (inflightPathKey !== pathKey) {
         workspace.dispose();
@@ -176,10 +186,16 @@ export function requireWorkspace(): KanonWorkspace {
   return ws;
 }
 
-/** Tracked write revision counter (increments on every SQLite mutation). */
+/** Tracked write revision counter (increments on every domain SQLite mutation). */
 export const workspaceRevision = computed<number>(() => {
   const binding = bindingSignal();
   return binding ? binding.revision() : 0;
+});
+
+/** Tracked preferences revision counter (decoupled from domain entity writes). */
+export const workspacePreferencesRevision = computed<number>(() => {
+  const binding = bindingSignal();
+  return binding ? binding.preferencesRevision() : 0;
 });
 
 /** Tracked floating local clock snapshot. */
@@ -258,7 +274,7 @@ export const allTagUsages = computed<TagUsageDto[]>(() => {
 export function preference(key: string): string | null {
   const binding = bindingSignal();
   if (!binding) return null;
-  binding.revision();
+  binding.preferencesRevision();
   return binding.workspace.preference(key);
 }
 
@@ -269,7 +285,7 @@ export function preferenceEnabled(key: string, defaultValue = true): boolean {
   return value === "true";
 }
 
-/** Persists a workspace preference key/value pair (triggers `revision()`). */
+/** Persists a workspace preference key/value pair (triggers `preferencesRevision()`). */
 export function setPreference(key: string, value: string): void {
   requireWorkspace().setPreference(key, value);
 }

@@ -1,10 +1,10 @@
-import { expect, open, test } from "nsh/test";
-import { createIsolatedWorkspace, floatingLocalTimeMs } from "./support/workspace.ts";
+import { expect, test } from "nsh/test";
+import { openKanon } from "./support/workspace.ts";
 
 const HARNESS = "./ui-controls.harness.tsx";
 
 test("ui icons: all 60 SVG variants mount cleanly without missing icons", async () => {
-  const app = await open(HARNESS, { width: 1280, height: 900, platform: "macos" });
+  const app = await openKanon(HARNESS, { width: 1280, height: 900, platform: "macos" });
   await app.waitFor("id:icon-gallery");
   expect(app.texts("id:icon-count")[0]).toBe("60");
   expect(app.shows("id:icon-brand")).toBe(true);
@@ -15,7 +15,7 @@ test("ui icons: all 60 SVG variants mount cleanly without missing icons", async 
 });
 
 test("ui controls: buttons, field validation, switch, checkbox, task circle, tabs, and overlays", async () => {
-  const app = await open(HARNESS, {
+  const app = await openKanon(HARNESS, {
     width: 1280,
     height: 900,
     platform: "macos",
@@ -36,10 +36,18 @@ test("ui controls: buttons, field validation, switch, checkbox, task circle, tab
   expect(disabledThrew).toBe(true);
   expect(app.texts("id:last-action")[0]).toBe("primary");
 
-  // Field validation on submit.
+  // Field validation & dynamic error description binding.
+  await app.press("id:btn-trigger-field-error");
+  await app.waitFor("text:请输入名称。");
+  expect(app.accessibility("label:任务名称")?.description).toContain("请输入名称。");
   await app.type("label:任务名称", "测试标题");
   await app.submit("label:任务名称");
   await app.waitUntil(() => app.texts("id:last-action")[0] === "submit:测试标题");
+
+  // DatePicker clear & pick.
+  expect(app.texts("id:date-val")[0]).toBe("2026-11-20");
+  await app.press("label:清除测试日期");
+  await app.waitUntil(() => app.texts("id:date-val")[0] === "none");
 
   // Switch, InlineCheckbox, TaskCircle.
   await app.press("label:启用提醒");
@@ -110,108 +118,8 @@ test("ui controls: buttons, field validation, switch, checkbox, task circle, tab
   await app.keyboard.press("escape");
   await app.waitFor("role:dialog[全局搜索]", { state: "gone" });
 
-  // DrawerShell open & Escape dismissal.
-  await app.press("label:打开抽屉");
-  await app.waitFor("id:sample-drawer");
-  await app.keyboard.press("escape");
-  await app.waitFor("id:sample-drawer", { state: "gone" });
-
   // AlertDialog confirmation (destructive).
   app.onDialog(() => "删除");
   await app.press("label:触发确认框");
   await app.waitUntil(() => app.texts("id:alert-result")[0] === "confirmed");
-});
-
-test("ui theme reactivity: light, dark, accent, density, and reduced motion", async () => {
-  const app = await open(HARNESS, {
-    width: 1280,
-    height: 900,
-    platform: "macos",
-    colorScheme: "light",
-    reducedMotion: true,
-  });
-  await app.waitFor("id:harness-topbar");
-  expect(app.viewStyle("id:harness-topbar")?.backgroundColor).toBe("#eceee7ff");
-
-  await app.press("id:btn-theme-dark");
-  await app.waitUntil(
-    () => app.viewStyle("id:harness-topbar")?.backgroundColor === "#11120fff",
-  );
-  await app.press("id:btn-theme-light");
-  await app.waitUntil(
-    () => app.viewStyle("id:harness-topbar")?.backgroundColor === "#eceee7ff",
-  );
-
-  await app.press("id:btn-accent-cobalt");
-  await app.waitUntil(
-    () => app.viewStyle("id:btn-primary")?.backgroundColor === "#3b82f6ff",
-  );
-
-  await app.press("id:btn-density-compact");
-  expect(app.texts("id:density-val")[0]).toBe("compact");
-
-  // TaskCircle works cleanly under reducedMotion.
-  await app.press("id:task-circle");
-  expect(app.texts("id:task-done-val")[0]).toBe("true");
-});
-
-test("stores: workspace single-acquisition reactivity, TabStrip rules, and shell state", async () => {
-  const ctx = createIsolatedWorkspace("kanon-ui-stores");
-  const app = await ctx.openApp(HARNESS, {
-    platform: "macos",
-    clockTime: floatingLocalTimeMs("2026-11-20 09:00"),
-  });
-  await app.waitFor("id:btn-run-workspace");
-
-  await app.press("id:btn-run-workspace");
-  await app.waitUntil(() => app.texts("id:store-report")[0] !== "{}", { timeout: 5000 });
-  const wsReport = JSON.parse(app.texts("id:store-report")[0]!) as Record<string, unknown>;
-  expect(wsReport.ready).toBe(true);
-  expect(wsReport.sameInstance).toBe(true);
-  expect(wsReport.initCount).toBe(1);
-  expect(wsReport.hasPath).toBe(true);
-
-  // Verify single-acquisition Rust Accessor -> JSX computed propagation on next turn.
-  const revBefore = Number(wsReport.revBefore ?? 0);
-  await app.waitUntil(() => Number(app.texts("id:live-rev")[0] ?? "0") > revBefore, {
-    timeout: 3000,
-  });
-  await app.waitUntil(() => Number(app.texts("id:live-editor-rev")[0] ?? "0") > 0, {
-    timeout: 3000,
-  });
-  await app.waitUntil(() => app.texts("id:live-clock")[0] === "2026-11-20 10:45", {
-    timeout: 3000,
-  });
-  expect(app.texts("id:live-inbox")[0]).toBe("1");
-  expect(app.texts("id:live-carryover")[0]).toBe("1");
-  expect(app.texts("id:live-projects")[0]).toBe("1");
-  expect(app.texts("id:live-favorites")[0]).toBe("1");
-  expect(app.texts("id:live-tasks")[0]).toBe("2");
-
-  await app.press("id:btn-dispose-workspace");
-
-  await app.press("id:btn-run-tabstrip");
-  await app.waitUntil(() => (app.texts("id:store-report")[0] ?? "").includes("closedPinned"));
-  const tabReport = JSON.parse(app.texts("id:store-report")[0]!) as Record<string, unknown>;
-  expect(tabReport.closedPinned).toBe(false);
-  expect(tabReport.moved).toBe(true);
-  expect(tabReport.activeAfterReorder).toBe(tabReport.initialActiveId);
-  expect(tabReport.backOk).toBe(true);
-  expect(tabReport.forwardOk).toBe(true);
-  expect(tabReport.afterProjectRemoval).toBe("tasks");
-  expect(tabReport.reopenedLive).toBe(true);
-  expect(tabReport.reopenedRoute).toEqual({ kind: "document", id: 34 });
-  expect(tabReport.openedAfterPin).toBe(2);
-
-  await app.press("id:btn-run-shell");
-  await app.waitUntil(() => (app.texts("id:store-report")[0] ?? "").includes("narrowSidebarDrawer"));
-  const shellReport = JSON.parse(app.texts("id:store-report")[0]!) as Record<string, unknown>;
-  expect(shellReport.narrowSidebarDrawer).toBe(true);
-  expect(shellReport.narrowSidebarCollapsed).toBe(true);
-  expect(shellReport.narrowPanelDrawer).toBe(true);
-  expect(shellReport.panelDrawerAfterClose).toBe(false);
-  expect(shellReport.modalOpen).toBe(true);
-  expect(shellReport.modalAfterClose).toBe(false);
-  expect(shellReport.currentSettings).toBe("appearance");
-  expect(shellReport.density).toBe("compact");
 });

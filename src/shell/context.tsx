@@ -1,22 +1,22 @@
 import type { TaskAggregateDto } from "kanon-native";
-import { computed, List, Scroll, signal, Text, View, type InputRef } from "nsh";
+import { computed, type InputRef, List, Scroll, signal, Text, View } from "nsh";
 
 import {
   addDays,
   addMonths,
   formatIsoDate,
+  type LocalDate,
   monthWindow,
   parseIsoDate,
   weekdayLabel,
-  type LocalDate,
 } from "../calendar/dates";
 import { extractMarkdownOutline } from "../document/outline-popover";
 import {
   activeRoute,
   activeTab,
   openOrFocus,
-  panelChoice,
   PREF_WEEK_START,
+  panelChoice,
   preference,
   requestOutlineJump,
   requireWorkspace,
@@ -38,10 +38,10 @@ import {
   PanelIconButton,
   SectionHeading,
   SegmentedControl,
+  type SegmentedOption,
   SubmitField,
   TaskCircle,
   Textarea,
-  type SegmentedOption,
 } from "../ui";
 import { TaskDetail } from "./task-detail";
 import { MiniTaskRow, openTaskDetail, toggleTaskCircleWithSound } from "./task-row";
@@ -90,7 +90,7 @@ function flattenOverview(sections: readonly [string, TaskAggregateDto[]][]): Ove
 function ModeHeading(props: { title: string }) {
   return (
     <View class="flex-row items-center gap-2 px-4 pt-4.5 pb-3">
-      <Text role="header" class="text-[21px] font-bold text-fg-primary">
+      <Text role="header" class="text-xl font-bold text-fg-primary">
         {props.title}
       </Text>
     </View>
@@ -105,10 +105,10 @@ function OverviewHeading(props: {
   return (
     <View class="flex-row items-center gap-2 px-4 pt-4.5 pb-3">
       <View class="min-w-0 flex-1 flex-row items-baseline gap-1">
-        <Text role="header" class="text-[21px] font-bold text-fg-primary">
+        <Text role="header" class="text-xl font-bold text-fg-primary">
           任务速览
         </Text>
-        <Text class="text-[15px] text-fg-muted">Inbox</Text>
+        <Text class="text-base text-fg-muted">Inbox</Text>
       </View>
       <If when={props.capture === "task"}>
         <Menu
@@ -131,7 +131,7 @@ function OverviewHeading(props: {
               >
                 <View class="flex-1 flex-row items-center gap-2">
                   <Text
-                    class={`flex-1 text-[13px] ${
+                    class={`flex-1 text-sm ${
                       props.filter === opt().value ? "text-accent-ink" : "text-fg-primary"
                     }`}
                   >
@@ -172,7 +172,7 @@ function InboxCaptureBox() {
         onSubmit={submit}
       />
       <View class="flex-row items-center justify-between border-t border-border-subtle pt-2">
-        <Text class="text-[11px] text-fg-muted">未排期 · 无项目</Text>
+        <Text class="text-xs text-fg-muted">未排期 · 无项目</Text>
         <Button
           variant="primary"
           size="sm"
@@ -207,7 +207,7 @@ function QuickNoteCaptureBox() {
         onChange={(e) => draft.set(e.value)}
       />
       <View class="flex-row items-center justify-between border-t border-border-subtle pt-2">
-        <Text class="text-[11px] text-fg-muted">不计入收件箱</Text>
+        <Text class="text-xs text-fg-muted">不计入收件箱</Text>
         <Button variant="primary" size="sm" label="保存小记" onPress={submit} />
       </View>
     </View>
@@ -222,10 +222,7 @@ function RecentNotesList() {
 
   return (
     <View class="gap-2">
-      <If
-        when={notes().length > 0}
-        else={<Text class="text-xs text-fg-muted">还没有小记。</Text>}
-      >
+      <If when={notes().length > 0} else={<Text class="text-xs text-fg-muted">还没有小记。</Text>}>
         <Each of={notes()} key={(note) => note.id}>
           {(note) => (
             <BareButton
@@ -280,7 +277,7 @@ function OverviewBody(props: {
               <InboxCaptureBox />
               <If
                 when={rows().length > 0}
-                else={<Text class="text-[13px] text-fg-muted">暂无符合条件的任务。</Text>}
+                else={<Text class="text-sm text-fg-muted">暂无符合条件的任务。</Text>}
               >
                 <List
                   testID="context-overview-list"
@@ -306,12 +303,12 @@ function OverviewBody(props: {
                         }
                       >
                         <View class="flex-row items-center justify-between pt-2">
-                          <Text class="text-[13px] font-semibold text-fg-body">
+                          <Text class="text-sm font-semibold text-fg-body">
                             {row().kind === "header"
                               ? (row() as { kind: "header"; title: string }).title
                               : ""}
                           </Text>
-                          <Text class="text-[11px] text-fg-muted tabular-nums">
+                          <Text class="text-xs text-fg-muted tabular-nums">
                             {row().kind === "header"
                               ? String((row() as { kind: "header"; count: number }).count)
                               : ""}
@@ -328,7 +325,7 @@ function OverviewBody(props: {
           <View class="gap-3">
             <QuickNoteCaptureBox />
             <View class="flex-row items-center justify-between">
-              <Text class="text-[13px] font-semibold text-fg-body">最近小记</Text>
+              <Text class="text-sm font-semibold text-fg-body">最近小记</Text>
               <BareButton
                 accessibilityLabel="查看全部小记"
                 onPress={() => openOrFocus({ kind: "quickNotes" })}
@@ -358,7 +355,7 @@ function OutlineBody(props: { tabId: number; documentId: number; scrollable?: bo
     <View class="gap-1 p-2">
       <If
         when={entries().length > 0}
-        else={<Text class="text-[11px] text-fg-muted">添加标题后会显示大纲。</Text>}
+        else={<Text class="text-xs text-fg-muted">添加标题后会显示大纲。</Text>}
       >
         <Each of={entries()} key={(entry) => entry.ordinal}>
           {(entry) => (
@@ -392,9 +389,7 @@ function LinkedTasksSection(props: { documentId: number }) {
     workspaceRevision();
     const ws = workspaceInstance();
     if (!ws) return [];
-    return ws
-      .documentReferences(props.documentId)
-      .filter((ref) => ref.refType === "task_card");
+    return ws.documentReferences(props.documentId).filter((ref) => ref.refType === "task_card");
   });
 
   return (
@@ -402,7 +397,7 @@ function LinkedTasksSection(props: { documentId: number }) {
       <SectionHeading label="关联任务" />
       <If
         when={cards().length > 0}
-        else={<Text class="text-[11px] text-fg-muted">正文中的关联任务卡片会出现在这里</Text>}
+        else={<Text class="text-xs text-fg-muted">正文中的关联任务卡片会出现在这里</Text>}
       >
         <View testID="context-linked-tasks-list" class="gap-0.5">
           <Each of={cards()} key={(ref) => ref.id}>
@@ -442,7 +437,7 @@ function LinkedTasksSection(props: { documentId: number }) {
                       }}
                       class="flex-1 items-start"
                     >
-                      <Text style={{ numberOfLines: 1 }} class="text-[13px] text-fg-body">
+                      <Text style={{ numberOfLines: 1 }} class="text-sm text-fg-body">
                         {title()}
                       </Text>
                     </BareButton>
@@ -468,7 +463,7 @@ function BacklinksSection(props: { documentId: number }) {
       <SectionHeading label="反向链接" />
       <If
         when={links().length > 0}
-        else={<Text class="text-[11px] text-fg-muted">其它文档用 @ 提及本文档后会出现在这里</Text>}
+        else={<Text class="text-xs text-fg-muted">其它文档用 @ 提及本文档后会出现在这里</Text>}
       >
         <View testID="context-backlinks-list" class="gap-0.5">
           <Each of={links()} key={(link) => link.reference.id}>
@@ -517,16 +512,8 @@ function OverviewPanel() {
   const capture = signal<CaptureMode>("task");
   return (
     <View class="flex-1 flex-col">
-      <OverviewHeading
-        filter={filter()}
-        capture={capture()}
-        onFilterChange={filter.set}
-      />
-      <OverviewBody
-        filter={filter()}
-        capture={capture()}
-        onCaptureChange={capture.set}
-      />
+      <OverviewHeading filter={filter()} capture={capture()} onFilterChange={filter.set} />
+      <OverviewBody filter={filter()} capture={capture()} onCaptureChange={capture.set} />
     </View>
   );
 }
@@ -542,8 +529,7 @@ function MiniCalendarBody() {
     const manual = viewedMonth();
     if (manual) return manual;
     return (
-      parseIsoDate(selectedIso()) ??
-      parseIsoDate(todayIso()) ?? { year: 2026, month: 1, day: 1 }
+      parseIsoDate(selectedIso()) ?? parseIsoDate(todayIso()) ?? { year: 2026, month: 1, day: 1 }
     );
   });
 
@@ -557,9 +543,7 @@ function MiniCalendarBody() {
     const currentWin = win();
     const rows: LocalDate[][] = [];
     for (let offset = 0; offset < currentWin.days; offset += 7) {
-      rows.push(
-        Array.from({ length: 7 }, (_, col) => addDays(currentWin.start, offset + col)),
-      );
+      rows.push(Array.from({ length: 7 }, (_, col) => addDays(currentWin.start, offset + col)));
     }
     return rows;
   });
@@ -624,22 +608,9 @@ function MiniCalendarBody() {
             {`${anchor().year}年${anchor().month}月`}
           </Text>
           <View class="flex-row items-center gap-1">
-            <PanelIconButton
-              icon="left"
-              label="上个月"
-              onPress={() => shiftMonth(-1)}
-            />
-            <Button
-              variant="soft"
-              size="sm"
-              label="今天"
-              onPress={jumpToday}
-            />
-            <PanelIconButton
-              icon="right"
-              label="下个月"
-              onPress={() => shiftMonth(1)}
-            />
+            <PanelIconButton icon="left" label="上个月" onPress={() => shiftMonth(-1)} />
+            <Button variant="soft" size="sm" label="今天" onPress={jumpToday} />
+            <PanelIconButton icon="right" label="下个月" onPress={() => shiftMonth(1)} />
           </View>
         </View>
 
@@ -647,7 +618,7 @@ function MiniCalendarBody() {
           <Each of={weekdayHeaders()} key={(label) => label}>
             {(label) => (
               <View class="flex-1 items-center py-1">
-                <Text class="text-[11px] text-fg-muted">{label()}</Text>
+                <Text class="text-xs text-fg-muted">{label()}</Text>
               </View>
             )}
           </Each>

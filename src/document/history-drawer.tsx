@@ -63,7 +63,7 @@ export function HistoryDrawer(props: {
       class="min-h-0 w-[300px] shrink-0 flex-col rounded-(--radius-card) border border-border-subtle bg-panel-subtle"
     >
       <View class="flex-row items-center border-b border-border-subtle px-3 py-2">
-        <Text class="flex-1 text-[13px] font-semibold text-fg-primary">本地历史版本</Text>
+        <Text class="flex-1 text-sm font-semibold text-fg-primary">本地历史版本</Text>
         <PanelIconButton icon="close" label="关闭历史" onPress={props.onClose} />
       </View>
 
@@ -97,9 +97,7 @@ export function HistoryDrawer(props: {
 
       <If
         when={revisions().length > 0}
-        else={
-          <Text class="px-3 py-4 text-xs text-fg-muted">暂无历史版本</Text>
-        }
+        else={<Text class="px-3 py-4 text-xs text-fg-muted">暂无历史版本</Text>}
       >
         <List
           testID="revision-list"
@@ -124,34 +122,23 @@ export function HistoryDrawer(props: {
                   >
                     {label()}
                   </Text>
-                  <Text class="text-[11px] text-fg-muted tabular-nums">
-                    {rev().createdAt}
-                  </Text>
+                  <Text class="text-xs text-fg-muted tabular-nums">{rev().createdAt}</Text>
                 </View>
                 <View class="flex-row items-center gap-1.5">
-                  <Text
-                    style={{ numberOfLines: 1 }}
-                    class="min-w-0 flex-1 text-[11px] text-fg-muted"
-                  >
+                  <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-xs text-fg-muted">
                     {rev().title}
                   </Text>
                   <BareButton
                     testID={`revision-preview-${rev().id}`}
                     accessibilityLabel={`预览 ${label()}`}
-                    onPress={() =>
-                      selectedId.set(isSelected() ? null : rev().id)
-                    }
+                    onPress={() => selectedId.set(isSelected() ? null : rev().id)}
                     class="rounded-(--radius-row) px-1.5 py-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
                   >
-                    <Text class="text-[11px] text-fg-body">
-                      {isSelected() ? "收起" : "预览"}
-                    </Text>
+                    <Text class="text-xs text-fg-body">{isSelected() ? "收起" : "预览"}</Text>
                   </BareButton>
                   <If
                     when={props.canRestore}
-                    else={
-                      <Text class="text-[11px] text-fg-muted">退出编辑后可恢复</Text>
-                    }
+                    else={<Text class="text-xs text-fg-muted">退出编辑后可恢复</Text>}
                   >
                     <Button
                       variant="ghost"
@@ -174,7 +161,10 @@ export function HistoryDrawer(props: {
             class="max-h-56 flex-col gap-1.5 border-t border-border-subtle bg-panel-bg p-3"
           >
             <View class="flex-row items-center justify-between gap-2">
-              <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-xs font-semibold text-fg-primary">
+              <Text
+                style={{ numberOfLines: 1 }}
+                class="min-w-0 flex-1 text-xs font-semibold text-fg-primary"
+              >
                 {rev().name ?? "自动快照"} · {rev().title}
               </Text>
               <If when={props.canRestore}>

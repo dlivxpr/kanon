@@ -3,17 +3,27 @@ import { signal } from "nsh";
 /** Visual density tiers matching `ext/kanon-native/src/ui/theme.rs`. */
 export type DensityMode = "comfortable" | "compact";
 
-const currentDensity = signal<DensityMode>("comfortable");
+const fallbackDensity = signal<DensityMode>("comfortable");
+let externalDensityReader: (() => DensityMode | null) | null = null;
+
+/**
+ * Registers a reactive reader (owned by `src/store/shell.ts`) so `density()`
+ * derives directly from SQLite `PREF_DENSITY` whenever a workspace is open,
+ * eliminating dual-write drift.
+ */
+export function registerDensityReader(reader: (() => DensityMode | null) | null): void {
+  externalDensityReader = reader;
+}
 
 /** Reactive active density mode. */
-export const density = (): DensityMode => currentDensity();
+export const density = (): DensityMode => externalDensityReader?.() ?? fallbackDensity();
 
 /** Whether compact density is active. */
-export const isCompact = (): boolean => currentDensity() === "compact";
+export const isCompact = (): boolean => density() === "compact";
 
-/** Updates the active density mode (called by shell appearance sync). */
+/** Updates the standalone fallback density mode (used when no workspace is open). */
 export function setDensityMode(next: DensityMode): void {
-  currentDensity.set(next);
+  fallbackDensity.set(next);
 }
 
 /** Parses a persisted preference value into a `DensityMode`. */
@@ -22,18 +32,16 @@ export function parseDensityMode(value: string | null | undefined): DensityMode 
 }
 
 /** Control minimum height in points (`32pt` comfortable, `28pt` compact). */
-export const controlMinHeight = (): number => (currentDensity() === "compact" ? 28 : 32);
+export const controlMinHeight = (): number => (density() === "compact" ? 28 : 32);
 
 /** Task/list row minimum height in points (`50pt` comfortable, `42pt` compact). */
-export const rowMinHeight = (): number => (currentDensity() === "compact" ? 42 : 50);
+export const rowMinHeight = (): number => (density() === "compact" ? 42 : 50);
 
 /** Sidebar nav and catalog row minimum height in points (`32pt` comfortable, `28pt` compact). */
-export const sideRowMinHeight = (): number => (currentDensity() === "compact" ? 28 : 32);
+export const sideRowMinHeight = (): number => (density() === "compact" ? 28 : 32);
 
 /** Semantic Tailwind min-height class for buttons and inputs. */
-export const controlMinHClass = (): string =>
-  currentDensity() === "compact" ? "min-h-7" : "min-h-8";
+export const controlMinHClass = (): string => (density() === "compact" ? "min-h-7" : "min-h-8");
 
 /** Semantic Tailwind min-height class for sidebar navigation rows. */
-export const sideRowMinHClass = (): string =>
-  currentDensity() === "compact" ? "min-h-7" : "min-h-8";
+export const sideRowMinHClass = (): string => (density() === "compact" ? "min-h-7" : "min-h-8");

@@ -11,13 +11,13 @@ import {
   openTab,
   PREF_OPEN_IN_NEW_TAB,
   preferenceEnabled,
+  type Route,
   routeEquals,
   routeIcon,
   routeTitle,
   tabs,
   workspaceInstance,
   workspaceRevision,
-  type Route,
 } from "../store";
 import {
   BareButton,
@@ -77,19 +77,15 @@ function Brand(props: { collapsed: boolean }) {
       </View>
       <If when={!props.collapsed}>
         <View>
-          <Text class="text-[21px] font-bold text-shell-fg">Kanon</Text>
-          <Text class="text-[11px] text-shell-muted">个人工作区</Text>
+          <Text class="text-xl font-bold text-shell-fg">Kanon</Text>
+          <Text class="text-xs text-shell-muted">个人工作区</Text>
         </View>
       </If>
     </View>
   );
 }
 
-function SectionToggle(props: {
-  label: string;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
+function SectionToggle(props: { label: string; expanded: boolean; onToggle: () => void }) {
   return (
     <BareButton
       accessibilityLabel={props.label}
@@ -97,12 +93,8 @@ function SectionToggle(props: {
       onPress={props.onToggle}
       class="min-h-6.5 flex-1 flex-row items-center justify-start gap-1 rounded-(--radius-row) py-0.5 hover:bg-shell-surface focus-visible:outline-2 focus-visible:outline-accent-ink"
     >
-      <Icon
-        name={props.expanded ? "down" : "forward"}
-        size={13}
-        color="shell-muted"
-      />
-      <Text class="text-[11px] text-shell-muted">{props.label}</Text>
+      <Icon name={props.expanded ? "down" : "forward"} size={13} color="shell-muted" />
+      <Text class="text-xs text-shell-muted">{props.label}</Text>
     </BareButton>
   );
 }
@@ -137,7 +129,7 @@ function NavRow(props: { route: Route; collapsed: boolean }) {
         <If when={!props.collapsed}>
           <Text
             style={{ numberOfLines: 1 }}
-            class={`text-[13px] ${isOpen() ? "text-shell-fg" : "text-shell-muted"}`}
+            class={`text-sm ${isOpen() ? "text-shell-fg" : "text-shell-muted"}`}
           >
             {label()}
           </Text>
@@ -165,17 +157,14 @@ function ProjectRow(props: { project: ProjectDto; collapsed: boolean }) {
           isActive() ? "bg-shell-surface-active" : "bg-transparent"
         }`}
       >
-        <Text class="w-5 text-center text-[15px]">{props.project.emoji}</Text>
+        <Text class="w-5 text-center text-base">{props.project.emoji}</Text>
         <If when={!props.collapsed}>
-          <Text
-            style={{ numberOfLines: 1 }}
-            class="min-w-0 flex-1 text-[13px] text-shell-fg"
-          >
+          <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-sm text-shell-fg">
             {props.project.name}
           </Text>
         </If>
         <If when={!props.collapsed && openCount() > 0}>
-          <Text class="rounded-full bg-shell-surface-active px-1 text-[10px] text-shell-muted tabular-nums">
+          <Text class="rounded-full bg-shell-surface-active px-1 text-xs text-shell-muted tabular-nums">
             {openCount()}
           </Text>
         </If>
@@ -202,7 +191,7 @@ function BookRow(props: { book: KnowledgeBaseDto }) {
         }`}
       >
         <Icon name="book" size={16} color="info" />
-        <Text style={{ numberOfLines: 1 }} class="text-[13px] text-shell-fg">
+        <Text style={{ numberOfLines: 1 }} class="text-sm text-shell-fg">
           {props.book.name}
         </Text>
       </BareButton>
@@ -238,9 +227,7 @@ function ProjectsSection(props: { collapsed: boolean }) {
       <If when={expanded() || props.collapsed}>
         <View class="gap-0.5">
           <Each of={liveProjects()} key={(project) => project.id}>
-            {(project) => (
-              <ProjectRow project={project()} collapsed={props.collapsed} />
-            )}
+            {(project) => <ProjectRow project={project()} collapsed={props.collapsed} />}
           </Each>
         </View>
       </If>
@@ -318,15 +305,9 @@ export function Sidebar(props: { forceExpanded?: boolean }) {
   };
 
   return (
-    <View
-      style={{ width: width() }}
-      class="h-full min-h-0 shrink-0 flex-col gap-1 px-2"
-    >
+    <View style={{ width: width() }} class="h-full min-h-0 shrink-0 flex-col gap-1 px-2">
       <Brand collapsed={collapsed()} />
-      <Scroll
-        fadingEdgeLength={{ start: 12, end: 0 }}
-        class="min-h-0 flex-1"
-      >
+      <Scroll fadingEdgeLength={{ start: 12, end: 0 }} class="min-h-0 flex-1">
         <View class="gap-2">
           <View class="gap-0.5">
             <Each of={PRIMARY_NAV} key={(entry) => entry.prefKey}>

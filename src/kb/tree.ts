@@ -1,18 +1,14 @@
 import type { CatalogEntryDto, KanonWorkspace } from "kanon-native";
 
 /** Which row of the catalog the open tab points at. */
-export type CatalogFocus =
-  | { kind: "home" }
-  | { kind: "document"; documentId: number };
+export type CatalogFocus = { kind: "home" } | { kind: "document"; documentId: number };
 
 /**
  * How the catalog's host view behaves:
  * - `book`: book shell — 首页 opens Book Home, rows open workbench tabs, root creations land at top of book root.
  * - `project`: Project Linked Documents sub-view — 首页 clears open doc, rows stay scoped in-tab, root creations land under `linkedNode`.
  */
-export type CatalogNav =
-  | { kind: "book" }
-  | { kind: "project"; linkedNode: number | null };
+export type CatalogNav = { kind: "book" } | { kind: "project"; linkedNode: number | null };
 
 /** Where a dragged catalog row lands on its target (top 25% before, center 50% nest, bottom 25% after). */
 export type CatalogDropZone = "before" | "child" | "after";
@@ -67,10 +63,7 @@ export function visibleEntries(
 }
 
 /** Nearest-first ancestor node IDs of `targetId` along the pre-order outline. */
-export function ancestorIds(
-  entries: readonly CatalogEntryDto[],
-  targetId: number,
-): number[] {
+export function ancestorIds(entries: readonly CatalogEntryDto[], targetId: number): number[] {
   const pos = entries.findIndex((entry) => entry.node.id === targetId);
   if (pos < 0) return [];
   const ancestors: number[] = [];
@@ -120,10 +113,7 @@ export function resolveNodeTitle(
 }
 
 /** Collects document IDs belonging to `nodeId` and its descendant subtree. */
-export function subtreeDocumentIds(
-  entries: readonly CatalogEntryDto[],
-  nodeId: number,
-): number[] {
+export function subtreeDocumentIds(entries: readonly CatalogEntryDto[], nodeId: number): number[] {
   const pos = entries.findIndex((entry) => entry.node.id === nodeId);
   if (pos < 0) return [];
   const base = entries[pos].depth;
@@ -183,8 +173,7 @@ export function commitCatalogDrop(
         return false;
       }
       const childCount = outline.filter(
-        (entry) =>
-          entry.node.parentId === target.nodeId && entry.node.id !== draggedId,
+        (entry) => entry.node.parentId === target.nodeId && entry.node.id !== draggedId,
       ).length;
       ws.moveCatalogNode(draggedId, target.nodeId, childCount);
       ws.setCatalogNodeExpanded(target.nodeId, true);
@@ -195,9 +184,7 @@ export function commitCatalogDrop(
     if (!entry) return false;
     const parentId = entry.node.parentId;
     const siblings = outline
-      .filter(
-        (item) => item.node.parentId === parentId && item.node.id !== draggedId,
-      )
+      .filter((item) => item.node.parentId === parentId && item.node.id !== draggedId)
       .map((item) => item.node.id);
     const targetIdx = siblings.indexOf(target.nodeId);
     if (targetIdx < 0) return false;
@@ -210,11 +197,7 @@ export function commitCatalogDrop(
 }
 
 /** Moves a node one sibling slot up (`delta = -1`) or down (`delta = +1`). */
-export function moveCatalogNodeRel(
-  ws: KanonWorkspace,
-  nodeId: number,
-  delta: number,
-): void {
+export function moveCatalogNodeRel(ws: KanonWorkspace, nodeId: number, delta: number): void {
   const node = ws.catalogNode(nodeId);
   if (!node) return;
   const outline = ws.catalogOutline(node.bookId);
