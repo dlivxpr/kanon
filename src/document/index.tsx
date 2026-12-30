@@ -1,17 +1,13 @@
 import {
   DocumentCanvas,
+  type DocumentCanvasRef,
   type DocumentCanvasStateDto,
   type DocumentHeadingDto,
+  KanonRuntime,
 } from "kanon-native";
-import { cleanup, computed, linkedSignal, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, linkedSignal, signal, Text, View } from "nsh";
 
-import {
-  DOCUMENT_FIND,
-  DOCUMENT_REPLACE,
-  onViewAction,
-  TOGGLE_READ_EDIT,
-} from "../shell/keymap";
-import { DOCUMENT_TEMPLATES, templateMarkdown } from "../shell/templates";
+import { DOCUMENT_FIND, DOCUMENT_REPLACE, onViewAction, TOGGLE_READ_EDIT } from "../shell/keymap";
 import { openTaskDetail } from "../shell/task-row";
 import {
   activateTabById,
@@ -19,10 +15,10 @@ import {
   openOrFocus,
   openTab,
   outlineRequest,
-  panelOpen,
   PREF_DOCUMENT_WIDTH,
   PREF_OUTLINE,
   PREF_WORD_COUNT,
+  panelOpen,
   preference,
   preferenceEnabled,
   requestOutlineJump,
@@ -47,7 +43,7 @@ import {
   MenuSeparator,
   PanelIconButton,
 } from "../ui";
-import { exportDocumentFile, type DocumentExportFormat } from "./export";
+import { type DocumentExportFormat, exportDocumentFile } from "./export";
 import { HistoryDrawer } from "./history-drawer";
 import { extractMarkdownOutline, OutlinePopover } from "./outline-popover";
 
@@ -57,7 +53,11 @@ export { extractMarkdownOutline, OutlinePopover } from "./outline-popover";
 
 type DocumentDialogKind = "template" | "trash" | "export" | null;
 
-function defaultCanvasState(title: string, wordCount: number, version: number): DocumentCanvasStateDto {
+function defaultCanvasState(
+  title: string,
+  wordCount: number,
+  version: number,
+): DocumentCanvasStateDto {
   return {
     mode: "read",
     saveState: "saved",
@@ -113,7 +113,6 @@ export function DocumentPage(props: {
     void props.documentId;
     return null;
   });
-  const findTrigger = signal<string | null>(null);
   const canvasState = linkedSignal<DocumentCanvasStateDto | null>(() => {
     void props.documentId;
     return null;
@@ -122,7 +121,8 @@ export function DocumentPage(props: {
     void props.documentId;
     return null;
   });
-  let findNonce = 0;
+  const canvasRef = signal<DocumentCanvasRef | null>(null);
+  let lastHandledOutlineNonce = 0;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   const showNotice = (message: string | null) => {
@@ -192,21 +192,25 @@ export function DocumentPage(props: {
     return doc ? extractMarkdownOutline(doc.body, 3) : [];
   });
 
-  const encodedOutline = computed<string | null>(() => {
+  effect(() => {
     const req = outlineRequest();
-    if (!req || req.tabId !== props.tabId) return null;
-    return `${req.tabId}:${req.ordinal}:${req.nonce}`;
+    const ref = canvasRef();
+    if (!req || !ref || req.tabId !== props.tabId) return;
+    if (req.nonce === lastHandledOutlineNonce) return;
+    lastHandledOutlineNonce = req.nonce;
+    ref.jumpToHeading(req.ordinal);
   });
 
   const paperWidth = computed<"standard" | "wide">(() =>
     preference(PREF_DOCUMENT_WIDTH) === "wide" ? "wide" : "standard",
   );
   const showWordCount = computed<boolean>(() => preferenceEnabled(PREF_WORD_COUNT, true));
-  const showOutline = computed<boolean>(() =>
-    (props.showOutlineRail ?? true) &&
-    !isEditing() &&
-    !panelOpen() &&
-    preferenceEnabled(PREF_OUTLINE, true),
+  const showOutline = computed<boolean>(
+    () =>
+      (props.showOutlineRail ?? true) &&
+      !isEditing() &&
+      !panelOpen() &&
+      preferenceEnabled(PREF_OUTLINE, true),
   );
 
   const requestEdit = () => {
@@ -316,8 +320,7 @@ export function DocumentPage(props: {
   };
 
   const triggerFind = (replace: boolean) => {
-    findNonce += 1;
-    findTrigger.set(`${replace ? "replace" : "find"}:${findNonce}`);
+    canvasRef()?.openFind(replace);
   };
 
   onViewAction((action) => {
@@ -358,12 +361,7 @@ export function DocumentPage(props: {
   return (
     <If
       when={committed() !== null || state().exists}
-      else={
-        <EmptyState
-          title="文档不存在"
-          hint="它可能已被删除；关闭此标签页即可"
-        />
-      }
+      else={<EmptyState title="文档不存在" hint="它可能已被删除；关闭此标签页即可" />}
     >
       <View class={`min-h-0 flex-1 flex-col ${props.class ?? ""}`}>
         <If when={!isEditing() && lockedElsewhereBy() !== null}>
@@ -413,11 +411,7 @@ export function DocumentPage(props: {
                 label="在新标签页打开"
                 onPress={() => openTab({ kind: "document", id: props.documentId })}
               />
-              <PanelIconButton
-                icon="search"
-                label="查找"
-                onPress={() => triggerFind(false)}
-              />
+              <PanelIconButton icon="search" label="查找" onPress={() => triggerFind(false)} />
               <PanelIconButton
                 icon="history"
                 label="本地历史版本"
@@ -435,31 +429,13 @@ export function DocumentPage(props: {
               />
               <Menu
                 popupClass="w-[180px]"
-                trigger={
-                  <PanelIconButton
-                    icon="more"
-                    label="更多"
-                    onPress={() => {}}
-                  />
-                }
+                trigger={<PanelIconButton icon="more" label="更多" onPress={() => {}} />}
               >
-                <MenuItem
-                  label="从模板新建…"
-                  onSelect={() => activeDialog.set("template")}
-                />
-                <MenuItem
-                  label="导出 Markdown"
-                  onSelect={() => runExport("md")}
-                />
-                <MenuItem
-                  label="导出 HTML"
-                  onSelect={() => runExport("html")}
-                />
+                <MenuItem label="从模板新建…" onSelect={() => activeDialog.set("template")} />
+                <MenuItem label="导出 Markdown" onSelect={() => runExport("md")} />
+                <MenuItem label="导出 HTML" onSelect={() => runExport("html")} />
                 <MenuSeparator />
-                <MenuDangerItem
-                  label="移入回收站"
-                  onSelect={() => activeDialog.set("trash")}
-                />
+                <MenuDangerItem label="移入回收站" onSelect={() => activeDialog.set("trash")} />
               </Menu>
               <Button
                 variant="primary"
@@ -474,7 +450,7 @@ export function DocumentPage(props: {
           <View class="flex-row items-center gap-3 border-b border-border-subtle px-4 py-2">
             <View class="min-w-0 flex-1 flex-row items-center gap-2">
               <Icon name="book" size={16} color="fg-muted" />
-              <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-[13px] text-fg-muted">
+              <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-sm text-fg-muted">
                 {bookName()}
               </Text>
             </View>
@@ -514,16 +490,15 @@ export function DocumentPage(props: {
         </If>
 
         <View class="min-h-0 flex-1 flex-row gap-3">
-          <If when={workspaceId() !== null}>
+          {workspaceId() !== null ? (
             <DocumentCanvas
+              ref={(ref) => canvasRef.set(ref)}
               class="min-w-0 flex-1"
               workspaceId={workspaceId()!}
               tabId={props.tabId}
               documentId={props.documentId}
               paperWidth={paperWidth()}
               showWordCount={showWordCount()}
-              outlineJump={encodedOutline()}
-              findTrigger={findTrigger()}
               editOnOpen={props.editOnOpen ?? false}
               autoFocusBody={true}
               onOpenTask={(e) => openTaskDetail(e.taskId)}
@@ -532,14 +507,12 @@ export function DocumentPage(props: {
               onOpenExport={() => activeDialog.set("export")}
               onSaveStateChange={(e) => handleSaveStateChange(e.state)}
               onComposingChange={(e) => {
-                canvasState.update((prev) =>
-                  prev ? { ...prev, composing: e.composing } : prev,
-                );
+                canvasState.update((prev) => (prev ? { ...prev, composing: e.composing } : prev));
               }}
               onHeadingsChange={(e) => handleHeadingsChange(e.headings)}
               onFocusEditingTab={(e) => activateTabById(e.tabId)}
             />
-          </If>
+          ) : null}
 
           <If when={showOutline()}>
             <OutlinePopover
@@ -566,12 +539,10 @@ export function DocumentPage(props: {
           onOpenChange={(open) => {
             if (!open) activeDialog.set(null);
           }}
-          footer={
-            <Button variant="ghost" label="取消" onPress={() => activeDialog.set(null)} />
-          }
+          footer={<Button variant="ghost" label="取消" onPress={() => activeDialog.set(null)} />}
         >
           <View class="gap-2">
-            <Each of={DOCUMENT_TEMPLATES} key={(tpl) => tpl.title}>
+            <Each of={KanonRuntime.documentTemplates()} key={(tpl) => tpl.title}>
               {(tpl) => (
                 <Button
                   variant="soft"
@@ -579,7 +550,7 @@ export function DocumentPage(props: {
                   class="justify-start"
                   onPress={() => {
                     const title = tpl().title;
-                    const body = templateMarkdown(tpl());
+                    const body = tpl().markdown;
                     activeDialog.set(null);
                     createFromTemplate(title, body);
                   }}
@@ -596,9 +567,7 @@ export function DocumentPage(props: {
           onOpenChange={(open) => {
             if (!open) activeDialog.set(null);
           }}
-          footer={
-            <Button variant="ghost" label="取消" onPress={() => activeDialog.set(null)} />
-          }
+          footer={<Button variant="ghost" label="取消" onPress={() => activeDialog.set(null)} />}
         >
           <View class="gap-2">
             <Button

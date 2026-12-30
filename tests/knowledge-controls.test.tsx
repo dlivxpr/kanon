@@ -185,11 +185,20 @@ test("catalog sidebar CRUD, book switcher, expand/collapse, DocumentCanvas openi
 
 test("catalog sidebar virtualizes large tree, filters, locates off-screen doc, and keeps rename draft across scroll/collapse", async () => {
   const ctx = createIsolatedWorkspace("kb-catalog-virtual");
-  const seed = await ctx.openApp("./kb-seed.probe.tsx");
-  await seed.press("id:seed-large-tree");
-  await seed.waitFor("text:large-tree-done");
+  ctx.seed((ws) => {
+    const book = ws.createKnowledgeBase("大型目录");
+    for (let i = 79; i >= 0; i -= 1) {
+      if (i === 75) {
+        const group = ws.createCatalogNode(book.id, null, "分组-075");
+        const doc = ws.createDocument(book.id, group.id, "深层文档-075");
+        ws.saveDocument(doc.id, "深层文档-075", "深层正文");
+      } else {
+        ws.createDocument(book.id, null, `节点-${String(i).padStart(3, "0")}`);
+      }
+    }
+  }, "2026-11-20 09:00");
 
-  const app = await ctx.openApp("..", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1440,
     height: 800,
     platform: "macos",
@@ -238,11 +247,17 @@ test("catalog sidebar virtualizes large tree, filters, locates off-screen doc, a
 
   // Rename draft survives cell recycling and collapse/expand.
   const renameCtx = createIsolatedWorkspace("kb-rename-recycle");
-  const renameSeed = await renameCtx.openApp("./kb-seed.probe.tsx");
-  await renameSeed.press("id:seed-rename-tree");
-  await renameSeed.waitFor("text:rename-tree-done");
+  renameCtx.seed((ws) => {
+    const book = ws.createKnowledgeBase("重命名树");
+    for (let i = 69; i >= 2; i -= 1) {
+      ws.createDocument(book.id, null, `条目-${String(i).padStart(3, "0")}`);
+    }
+    const group = ws.createCatalogNode(book.id, null, "折叠组");
+    ws.createDocument(book.id, group.id, "目标子节点");
+    ws.createDocument(book.id, null, "条目-000");
+  }, "2026-11-20 09:00");
 
-  const renameApp = await renameCtx.openApp("..", {
+  const renameApp = await renameCtx.openApp("../App.tsx", {
     width: 1440,
     height: 800,
     platform: "macos",
@@ -323,11 +338,18 @@ test("catalog sidebar virtualizes large tree, filters, locates off-screen doc, a
 
 test("trash view restores and permanently deletes Catalog Nodes per ADR-0001", async () => {
   const ctx = createIsolatedWorkspace("kb-trash-ops");
-  const seed = await ctx.openApp("./kb-seed.probe.tsx");
-  await seed.press("id:seed-trash-hierarchy");
-  await seed.waitFor("text:trash-hierarchy-done");
+  ctx.seed((ws) => {
+    const book = ws.createKnowledgeBase("回收母库");
+    const group = ws.createCatalogNode(book.id, null, "待删分组");
+    const childDoc = ws.createDocument(book.id, group.id, "组内文稿");
+    ws.saveDocument(childDoc.id, "组内文稿", "仍受知识库归属约束");
+    const looseDoc = ws.createDocument(book.id, null, "独立废稿");
+    const looseNode = ws.catalogNodeOfDocument(looseDoc.id);
+    if (looseNode) ws.trashCatalogNode(looseNode.id);
+    ws.trashCatalogNode(group.id);
+  }, "2026-11-20 09:00");
 
-  const app = await ctx.openApp("..", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1440,
     height: 800,
     platform: "macos",
@@ -347,14 +369,14 @@ test("trash view restores and permanently deletes Catalog Nodes per ADR-0001", a
   await app.press("label:确认删除");
   await app.waitFor("text:独立废稿", { state: "gone" });
 
-  // Verify persisted state via seed probe snapshot.
-  const snap = await ctx.openApp("./kb-seed.probe.tsx");
-  await snap.press("id:dump-snapshot");
-  await snap.waitUntil(() => (snap.texts("id:seed-status")[0] ?? "").startsWith("SNAP:"));
-  const parsed = JSON.parse((snap.texts("id:seed-status")[0] ?? "").slice(5)) as {
-    books: { name: string; outline: { title: string }[] }[];
-    trashedNodes: { title: string }[];
-  };
-  expect(parsed.books[0].outline.map((n) => n.title)).toEqual(["待删分组", "组内文稿"]);
-  expect(parsed.trashedNodes).toEqual([]);
+  // Verify persisted state directly via SQLite.
+  const result = ctx.inspect((ws) => {
+    const book = ws.knowledgeBases()[0];
+    return {
+      outline: ws.catalogOutline(book.id).map((e) => e.node.title),
+      trashedNodes: ws.trashedCatalogNodesAll().map((n) => n.title),
+    };
+  }, "2026-11-20 09:00");
+  expect(result.outline).toEqual(["待删分组", "组内文稿"]);
+  expect(result.trashedNodes).toEqual([]);
 });

@@ -61,7 +61,12 @@ fn rejected_database_opens_return_typed_errors_without_altering_disk_bytes() {
             "expected error starting with {expected_prefix}, got {err:?}"
         );
         let after = fs::read(path).expect("read fixture after open");
-        assert_eq!(before, after, "opening rejected file mutated {}", path.display());
+        assert_eq!(
+            before,
+            after,
+            "opening rejected file mutated {}",
+            path.display()
+        );
     }
 }
 

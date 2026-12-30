@@ -1,20 +1,24 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
 import { createIsolatedWorkspace, floatingLocalTimeMs } from "./support/workspace.ts";
 
-interface ProbeResult {
-  name: string;
-  ok: boolean;
-  detail?: Record<string, unknown>;
-  error?: string;
-}
-
-test("floating local clock updates via fastForward and reminder midnight wrap works", async () => {
+test("live reminders dispatch digest and due notifications on real App, and clock rolls over midnight", async () => {
   const shown: { id?: string; title?: string; body?: string }[] = [];
-  const probe = await open("./shell.probe.tsx", {
-    width: 1280,
-    height: 800,
+  const ctx = createIsolatedWorkspace("kanon-live-clock");
+  ctx.seed((ws) => {
+    ws.setPreference("daily_digest", "true");
+    ws.setPreference("digest_time", "09:00");
+    ws.setPreference("due_reminder", "30m");
+    ws.createTask({
+      title: "到期提醒验证任务",
+      dueDate: "2026-11-20",
+      dueTime: "09:30",
+    });
+  }, "2026-11-20 09:00");
+
+  const startMs = floatingLocalTimeMs("2026-11-20 09:00");
+  const app = await ctx.openApp("../App.tsx", {
     platform: "macos",
-    clock: { time: floatingLocalTimeMs("2026-11-20 09:00") },
+    clockTime: startMs,
     modules: {
       nsh: {
         "Notifications.permission": async () => "granted",
@@ -24,27 +28,10 @@ test("floating local clock updates via fastForward and reminder midnight wrap wo
       },
     },
   });
-  await probe.press("id:btn-reminders");
-  await probe.waitUntil(() => {
-    const raw = probe.texts("id:probe-results")[0] ?? "[]";
-    const list = JSON.parse(raw) as ProbeResult[];
-    return list.some((r) => r.name === "reminders");
-  }, { timeout: 5000 });
-  const results = JSON.parse(probe.texts("id:probe-results")[0] ?? "[]") as ProbeResult[];
-  const reminders = results.find((r) => r.name === "reminders")!;
-  expect(reminders.ok).toBe(true);
-  expect(reminders.detail?.delivered).toBe(true);
-  expect(shown.some((n) => n.title === "晨间概览")).toBe(true);
-  expect(shown.some((n) => n.title === "任务到期提醒")).toBe(true);
-
-  const ctx = createIsolatedWorkspace("kanon-live-clock");
-  const startMs = floatingLocalTimeMs("2026-11-20 09:00");
-  const app = await ctx.openApp("../App.tsx", {
-    platform: "macos",
-    clockTime: startMs,
-  });
   await app.waitFor("id:date-strip");
   expect(app.texts().join(" ")).toContain("2026年11月20日");
+  await app.waitUntil(() => shown.some((n) => n.title === "晨间概览"), { timeout: 3000 });
+  await app.waitUntil(() => shown.some((n) => n.title === "任务到期提醒"), { timeout: 3000 });
 
   // Fast-forward 24 hours across midnight and verify Today's date heading rolled forward.
   await app.clock!.fastForward(24 * 60 * 60 * 1000);

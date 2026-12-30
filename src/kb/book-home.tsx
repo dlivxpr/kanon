@@ -13,12 +13,9 @@ import {
 } from "../store";
 import { BareButton, Button, EmptyState, Icon, PanelIconButton, SectionHeading } from "../ui";
 import { BookEditForm } from "./shelf";
-import { scopeToSubtree, visibleEntries, type CatalogNav } from "./tree";
+import { type CatalogNav, scopeToSubtree, visibleEntries } from "./tree";
 
-function HomeCatalogRow(props: {
-  entry: () => CatalogEntryDto;
-  nav: CatalogNav;
-}) {
+function HomeCatalogRow(props: { entry: () => CatalogEntryDto; nav: CatalogNav }) {
   const title = () => props.entry().node.title;
   const depth = () => props.entry().depth;
   const isDocument = () => props.entry().node.documentId !== null;
@@ -68,7 +65,7 @@ function HomeCatalogRow(props: {
           {title()}
         </Text>
         <View class="min-w-3 flex-1 border-b border-dotted border-border-default" />
-        <Text class="shrink-0 text-[11px] text-fg-muted tabular-nums">{updated()}</Text>
+        <Text class="shrink-0 text-xs text-fg-muted tabular-nums">{updated()}</Text>
       </BareButton>
       <If when={!isDocument()}>
         <PanelIconButton
@@ -89,11 +86,7 @@ function HomeCatalogRow(props: {
  * inline description editor, and dot-leader virtualized catalog.
  * Exported directly so Projects (#69) can reuse it with `scope` and `nav`.
  */
-export function BookHome(props: {
-  bookId: number;
-  scope?: number | null;
-  nav: CatalogNav;
-}) {
+export function BookHome(props: { bookId: number; scope?: number | null; nav: CatalogNav }) {
   const editing = signal(false);
 
   const book = computed(() => {
@@ -176,12 +169,12 @@ export function BookHome(props: {
         <View class="mx-auto w-full max-w-[1000px] flex-col gap-4 p-5">
           <View class="w-full flex-col gap-4 rounded-(--radius-card) border border-border-subtle bg-card p-6">
             <View class="flex-row items-center gap-4">
-              <Text class="text-[44px]">{book()?.icon ?? "📕"}</Text>
+              <Text class="text-4xl">{book()?.icon ?? "📕"}</Text>
               <View class="min-w-0 flex-1 gap-1">
-                <Text role="header" class="text-[28px] font-bold text-fg-primary">
+                <Text role="header" class="text-2xl font-bold text-fg-primary">
                   {title()}
                 </Text>
-                <Text class="text-[13px] text-fg-muted tabular-nums">
+                <Text class="text-sm text-fg-muted tabular-nums">
                   {stats().documents} 篇文档 · {stats().words} 字
                 </Text>
               </View>
@@ -197,7 +190,7 @@ export function BookHome(props: {
                   size={14}
                   color={favorited() ? "warning" : "fg-muted"}
                 />
-                <Text class={`text-[13px] ${favorited() ? "text-warning" : "text-fg-muted"}`}>
+                <Text class={`text-sm ${favorited() ? "text-warning" : "text-fg-muted"}`}>
                   {favorited() ? "已收藏" : "收藏"}
                 </Text>
               </BareButton>
@@ -232,7 +225,7 @@ export function BookHome(props: {
               </View>
 
               <If when={scopeHint().length > 0}>
-                <Text class="px-1 text-[11px] text-fg-muted">{scopeHint()}</Text>
+                <Text class="px-1 text-xs text-fg-muted">{scopeHint()}</Text>
               </If>
 
               <List

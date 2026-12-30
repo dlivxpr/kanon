@@ -29,7 +29,8 @@ pub(crate) const SLASH_KEY: &str = "slash";
 pub(crate) const MENTION_KEY: &str = "mention";
 /// Semantic token highlight classes for in-Document find/replace matches.
 pub(crate) const SEARCH_MATCH_CLASS: &str = "bg-(--warning-soft) rounded-sm";
-pub(crate) const SEARCH_ACTIVE_MATCH_CLASS: &str = "bg-(--accent-soft) text-(--accent-ink) rounded-sm";
+pub(crate) const SEARCH_ACTIVE_MATCH_CLASS: &str =
+    "bg-(--accent-soft) text-(--accent-ink) rounded-sm";
 pub(crate) use kanon::CARD_NODE;
 
 static MARKDOWN: LazyLock<MarkdownFormat> = LazyLock::new(MarkdownFormat::default);
@@ -226,7 +227,10 @@ mod tests {
         let state = session.state();
         let doc = state.doc();
         assert!(has_node(doc, "bulletList"), "bullet lists parse into nodes");
-        assert!(has_node(doc, "orderedList"), "ordered lists parse into nodes");
+        assert!(
+            has_node(doc, "orderedList"),
+            "ordered lists parse into nodes"
+        );
         assert!(has_node(doc, "taskList"), "checklists parse into nodes");
         // The body survives a full parse → serialize → parse cycle, so a
         // restarted editor reopens the same document.
@@ -302,9 +306,10 @@ mod tests {
             .find(None, None)
             .into_iter()
             .filter_map(|deco| match &deco.kind {
-                DecorationKind::Inline { attrs, .. } => {
-                    attrs.get("class").and_then(|v| v.as_str()).map(str::to_owned)
-                }
+                DecorationKind::Inline { attrs, .. } => attrs
+                    .get("class")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned),
                 _ => None,
             })
             .collect();
@@ -326,12 +331,18 @@ mod tests {
 
         assert!(session.run(&find_next()));
         assert_eq!(
-            (session.state().selection().from(), session.state().selection().to()),
+            (
+                session.state().selection().from(),
+                session.state().selection().to()
+            ),
             (highlights[1].from, highlights[1].to)
         );
         assert!(session.run(&find_prev()));
         assert_eq!(
-            (session.state().selection().from(), session.state().selection().to()),
+            (
+                session.state().selection().from(),
+                session.state().selection().to()
+            ),
             (highlights[0].from, highlights[0].to)
         );
 

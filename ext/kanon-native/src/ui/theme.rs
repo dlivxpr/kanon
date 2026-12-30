@@ -220,7 +220,10 @@ fn derive_accent_ink(base: Hsla, against: Hsla, dark: bool) -> Hsla {
         let mut best = None;
         for _ in 0..24 {
             let mid = 0.5 * (lo + hi);
-            let probe = Hsla { l: mid, ..candidate };
+            let probe = Hsla {
+                l: mid,
+                ..candidate
+            };
             if meets_wcag_aa(probe, against) {
                 best = Some(probe);
                 hi = mid;
@@ -231,7 +234,10 @@ fn derive_accent_ink(base: Hsla, against: Hsla, dark: bool) -> Hsla {
         if let Some(found) = best {
             return found;
         }
-        let extreme = Hsla { l: 1.0, ..candidate };
+        let extreme = Hsla {
+            l: 1.0,
+            ..candidate
+        };
         if meets_wcag_aa(extreme, against) {
             extreme
         } else {
@@ -243,7 +249,10 @@ fn derive_accent_ink(base: Hsla, against: Hsla, dark: bool) -> Hsla {
         let mut best = None;
         for _ in 0..24 {
             let mid = 0.5 * (lo + hi);
-            let probe = Hsla { l: mid, ..candidate };
+            let probe = Hsla {
+                l: mid,
+                ..candidate
+            };
             if meets_wcag_aa(probe, against) {
                 best = Some(probe);
                 lo = mid;
@@ -254,7 +263,10 @@ fn derive_accent_ink(base: Hsla, against: Hsla, dark: bool) -> Hsla {
         if let Some(found) = best {
             return found;
         }
-        let extreme = Hsla { l: 0.0, ..candidate };
+        let extreme = Hsla {
+            l: 0.0,
+            ..candidate
+        };
         if meets_wcag_aa(extreme, against) {
             extreme
         } else {
@@ -303,7 +315,10 @@ fn restore_shipped_accent(tokens: &mut nsh_core::element::Tokens) {
     }
 }
 
-fn apply_system_accent_to(tokens: &mut nsh_core::element::Tokens, os_accent: Option<AdaptiveColor>) {
+fn apply_system_accent_to(
+    tokens: &mut nsh_core::element::Tokens,
+    os_accent: Option<AdaptiveColor>,
+) {
     if let Some(os_accent) = os_accent {
         let panel_bg = tokens
             .color("panel-bg")
@@ -590,7 +605,10 @@ mod tests {
 
         for (name, os_accent) in edge_cases {
             let derived = derive_system_accent(os_accent, panel_bg);
-            assert_eq!(derived.accent, os_accent, "{name}: accent preserves OS color");
+            assert_eq!(
+                derived.accent, os_accent,
+                "{name}: accent preserves OS color"
+            );
 
             let light_contrast =
                 quantized(derived.ink.light).contrast_ratio(quantized(derived.soft.light));

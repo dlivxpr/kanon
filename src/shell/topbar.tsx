@@ -1,9 +1,10 @@
-import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, Scroll, signal, View, windowSize } from "nsh";
 import { titleBar } from "nsh/desktop";
 
 import {
   activeRoute,
   activeTab,
+  type ContextChoice,
   canBack,
   canForward,
   closeTab,
@@ -14,6 +15,7 @@ import {
   openTab,
   panelChoice,
   panelOpen,
+  type Route,
   reorderTabRelative,
   routeIcon,
   routeTitle,
@@ -23,6 +25,7 @@ import {
   setPanelChoice,
   setPanelOpen,
   setSearchOpen,
+  type Tab,
   tabs,
   togglePanel,
   togglePinTab,
@@ -30,9 +33,6 @@ import {
   workspaceInstance,
   workspaceRevision,
   wouldReorderTabRelative,
-  type ContextChoice,
-  type Route,
-  type Tab,
 } from "../store";
 import {
   BareButton,
@@ -279,11 +279,7 @@ function TabStrip() {
           </Each>
         </View>
       </Scroll>
-      <ChromeButton
-        icon="plus"
-        label="新建标签页"
-        onPress={() => openTab({ kind: "start" })}
-      />
+      <ChromeButton icon="plus" label="新建标签页" onPress={() => openTab({ kind: "start" })} />
     </View>
   );
 }
@@ -339,15 +335,15 @@ function PanelModes() {
           <ChromeButton
             icon="outline"
             label="大纲"
+            tone="accent"
             selected={isSelected("outline")}
-            class={isSelected("outline") ? "bg-accent-soft" : ""}
             onPress={() => choose("outline")}
           />
           <ChromeButton
             icon="links"
             label="关联与反链"
+            tone="accent"
             selected={isSelected("links")}
-            class={isSelected("links") ? "bg-accent-soft" : ""}
             onPress={() => choose("links")}
           />
         </View>
@@ -356,8 +352,8 @@ function PanelModes() {
         <ChromeButton
           icon="calendar"
           label="迷你日历"
+          tone="accent"
           selected={isSelected("calendar")}
-          class={isSelected("calendar") ? "bg-accent-soft" : ""}
           onPress={() => choose("calendar")}
         />
       </If>
@@ -408,12 +404,7 @@ export function Topbar() {
         label="切换侧栏"
         onPress={() => toggleSidebar(windowSize().width)}
       />
-      <ChromeButton
-        icon="back"
-        label="后退"
-        disabled={!canBack()}
-        onPress={() => goBack()}
-      />
+      <ChromeButton icon="back" label="后退" disabled={!canBack()} onPress={() => goBack()} />
       <ChromeButton
         icon="forward"
         label="前进"
@@ -429,16 +420,8 @@ export function Topbar() {
       </View>
       <TabStrip />
       <View desktop={{ windowDrag: true }} class="h-full min-w-7 flex-1" />
-      <ChromeButton
-        icon="search"
-        label="全局搜索"
-        onPress={() => setSearchOpen(true)}
-      />
-      <ChromeButton
-        icon="plus"
-        label="快速新建"
-        onPress={() => openCreate("menu")}
-      />
+      <ChromeButton icon="search" label="全局搜索" onPress={() => setSearchOpen(true)} />
+      <ChromeButton icon="plus" label="快速新建" onPress={() => openCreate("menu")} />
       <InboxBadge />
       <PanelModes />
       <ChromeButton

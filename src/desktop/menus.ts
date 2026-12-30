@@ -1,20 +1,20 @@
 import { platform } from "nsh";
-import { Menu, type MenuItem, type WindowRef } from "nsh/desktop";
+import { isAvailable, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 
 import {
   CLOSE_TAB,
   CYCLE_TAB,
   DOCUMENT_FIND,
   DOCUMENT_REPLACE,
+  dispatchViewAction,
   NEW_TAB,
   OPEN_SEARCH,
   OPEN_SETTINGS,
+  primaryShortcut,
   REOPEN_TAB,
   TOGGLE_PANEL,
   TOGGLE_READ_EDIT,
   TOGGLE_SIDEBAR,
-  dispatchViewAction,
-  primaryShortcut,
 } from "../shell/keymap";
 import type { CreateMode } from "../store/shell";
 
@@ -153,7 +153,7 @@ export function buildDockMenu(actions: DesktopMenuActions): MenuItem[] {
 
 /** Registers the macOS native application menu and Dock menu (no-op off macOS). */
 export function registerDesktopMenus(actions: DesktopMenuActions): void {
-  if (platform.os !== "macos") {
+  if (!isAvailable || platform.os !== "macos") {
     return;
   }
   Menu.setDockMenu(buildDockMenu(actions));

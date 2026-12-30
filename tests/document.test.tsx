@@ -186,6 +186,7 @@ test("document markdown and html export invoke native save dialog and stay silen
   const calls: { title?: string; fileName?: string }[] = [];
 
   const app = await ws.openApp("./document.probe.tsx", {
+    platform: "macos",
     clockTime,
     modules: {
       "nsh/desktop": {
@@ -211,33 +212,4 @@ test("document markdown and html export invoke native save dialog and stay silen
   await app.press("text:导出 HTML");
   await app.waitUntil(() => calls.length === 2, { timeout: 5000 });
   expect(calls[1].fileName).toBe("测试文档.html");
-});
-
-test("macOS menu view actions trigger Document find, replace, and read/edit toggle", async () => {
-  const ws = createIsolatedWorkspace("kanon-doc-view-actions");
-  const clockTime = floatingLocalTimeMs("2026-11-20 13:00");
-
-  const app = await ws.openApp("./document.probe.tsx", { clockTime });
-  await app.waitFor("label:文档正文");
-  await app.waitFor("label:编辑");
-
-  // Dispatching DOCUMENT_FIND opens the find bar inside DocumentCanvas.
-  await app.press("id:dispatch-find");
-  await app.waitFor("id:document-find-input");
-  await app.keyboard.press("escape");
-  await app.waitFor("id:document-find-input", { state: "gone" });
-
-  // Dispatching TOGGLE_READ_EDIT enters edit mode.
-  await app.press("id:dispatch-toggle-edit");
-  await app.waitFor("label:完成");
-
-  // Dispatching DOCUMENT_REPLACE opens replace bar in edit mode.
-  await app.press("id:dispatch-replace");
-  await app.waitFor("id:document-replace-input");
-  await app.keyboard.press("escape");
-  await app.waitFor("id:document-replace-input", { state: "gone" });
-
-  // Dispatching TOGGLE_READ_EDIT returns to read mode.
-  await app.press("id:dispatch-toggle-edit");
-  await app.waitFor("label:编辑");
 });

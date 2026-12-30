@@ -1,12 +1,5 @@
-import {
-  createAnimatedValue,
-  keymap,
-  reduceMotion,
-  Text,
-  View,
-  type JSX,
-} from "nsh";
-import { Button as BaseButton, Checkbox as BaseCheckbox } from "nsh/base";
+import { createAnimatedValue, type JSX, reduceMotion, Text, View } from "nsh";
+import { Checkbox as BaseCheckbox } from "nsh/base";
 
 import { rowMinHeight } from "./density";
 import { Icon, type IconName } from "./icons";
@@ -150,7 +143,12 @@ export function SectionHeading(props: { label: string; testID?: string; class?: 
 }
 
 /** Centered empty state for lists and views with no items. */
-export function EmptyState(props: { title: string; hint: string; testID?: string; class?: string }) {
+export function EmptyState(props: {
+  title: string;
+  hint: string;
+  testID?: string;
+  class?: string;
+}) {
   return (
     <View
       testID={props.testID}
@@ -165,46 +163,6 @@ export function EmptyState(props: { title: string; hint: string; testID?: string
 /** Subtle 1px horizontal divider using semantic subtle border token. */
 export function Divider(props: { class?: string }) {
   return <View class={`h-px w-full bg-border-subtle ${props.class ?? ""}`} />;
-}
-
-/** Dismissible backdrop covering the area outside a narrow-window drawer. */
-export function DrawerBackdrop(props: {
-  label: string;
-  scrim?: boolean;
-  testID?: string;
-  onPress: () => void;
-}) {
-  return (
-    <BaseButton
-      testID={props.testID}
-      accessibilityLabel={props.label}
-      onPress={props.onPress}
-      class={`flex-1 ${props.scrim ? "bg-shell-bg/35" : "bg-transparent"}`}
-    />
-  );
-}
-
-function EscapeGuard(props: { onEscape: () => void }) {
-  keymap.bind("escape", () => props.onEscape());
-  return <View class="absolute" />;
-}
-
-/** Responsive narrow-window drawer container with gated Escape stacking priority. */
-export function DrawerShell(props: {
-  escapeEnabled: boolean;
-  onEscape: () => void;
-  testID?: string;
-  class?: string;
-  children: JSX.Element;
-}) {
-  return (
-    <View testID={props.testID} class={`absolute inset-0 flex-row ${props.class ?? ""}`}>
-      <If when={props.escapeEnabled}>
-        <EscapeGuard onEscape={props.onEscape} />
-      </If>
-      {props.children}
-    </View>
-  );
 }
 
 /** Compact floating capsule rendered under the pointer while dragging tabs, nodes, or cards. */

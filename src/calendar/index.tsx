@@ -1,5 +1,5 @@
 import type { MilestoneDto, ProjectDto, TaskAggregateDto } from "kanon-native";
-import { computed, Scroll, signal, Text, untracked, View, type InputRef } from "nsh";
+import { computed, type InputRef, Scroll, signal, Text, untracked, View } from "nsh";
 
 import { openTaskDetail } from "../shell/task-row";
 import {
@@ -15,27 +15,20 @@ import {
   workspaceRevision,
   workspaceToday,
 } from "../store";
-import {
-  BareButton,
-  Button,
-  Icon,
-  PanelIconButton,
-  SegmentedControl,
-  SubmitField,
-} from "../ui";
+import { BareButton, Button, Icon, PanelIconButton, SegmentedControl, SubmitField } from "../ui";
 import {
   addDays,
   CALENDAR_RANGE_OPTIONS,
+  type CalendarRange,
+  type CalendarWindow,
   formatIsoDate,
   formatShortDateLabel,
+  type LocalDate,
   parseCalendarRange,
   parseIsoDate,
   rangeWindow,
   stepAnchor,
   weekdayLabel,
-  type CalendarRange,
-  type CalendarWindow,
-  type LocalDate,
 } from "./dates";
 
 interface CalendarMilestone {
@@ -82,9 +75,13 @@ function buildCalendarPlan(): CalendarPlan {
         const task = aggregate.task;
         if (task.status === "cancelled") continue;
         if (task.scheduledDate !== null) {
-          (scheduled[task.scheduledDate] ??= []).push(aggregate);
+          const list = scheduled[task.scheduledDate] ?? [];
+          list.push(aggregate);
+          scheduled[task.scheduledDate] = list;
         } else if (task.dueDate !== null) {
-          (dueOnly[task.dueDate] ??= []).push(aggregate);
+          const list = dueOnly[task.dueDate] ?? [];
+          list.push(aggregate);
+          dueOnly[task.dueDate] = list;
         }
       }
     }
@@ -102,7 +99,9 @@ function buildCalendarPlan(): CalendarPlan {
     for (const project of liveProjects()) {
       for (const milestone of ws.milestones(project.id)) {
         if (milestone.targetDate !== null) {
-          (milestones[milestone.targetDate] ??= []).push({ project, milestone });
+          const list = milestones[milestone.targetDate] ?? [];
+          list.push({ project, milestone });
+          milestones[milestone.targetDate] = list;
         }
       }
     }
@@ -111,10 +110,7 @@ function buildCalendarPlan(): CalendarPlan {
   return { scheduled, dueOnly, milestones };
 }
 
-function RangeSwitch(props: {
-  value: CalendarRange;
-  onChange: (next: CalendarRange) => void;
-}) {
+function RangeSwitch(props: { value: CalendarRange; onChange: (next: CalendarRange) => void }) {
   return (
     <SegmentedControl
       testID="calendar-range"
@@ -127,16 +123,12 @@ function RangeSwitch(props: {
   );
 }
 
-function PeriodBar(props: {
-  label: string;
-  onPrev: () => void;
-  onNext: () => void;
-}) {
+function PeriodBar(props: { label: string; onPrev: () => void; onNext: () => void }) {
   return (
     <View class="flex-row items-center justify-between">
       <Text
         testID="calendar-period-label"
-        class="text-[15px] font-semibold text-fg-primary tabular-nums"
+        class="text-base font-semibold text-fg-primary tabular-nums"
       >
         {props.label}
       </Text>
@@ -169,18 +161,13 @@ function WeekdayRow(props: { window: CalendarWindow }) {
       class="pb-1"
     >
       <Each of={headers()} key={(item) => item.offset}>
-        {(item) => (
-          <Text class="text-center text-xs text-fg-muted">{item().label}</Text>
-        )}
+        {(item) => <Text class="text-center text-xs text-fg-muted">{item().label}</Text>}
       </Each>
     </View>
   );
 }
 
-function TaskEventChip(props: {
-  aggregate: TaskAggregateDto;
-  dueFlag: boolean;
-}) {
+function TaskEventChip(props: { aggregate: TaskAggregateDto; dueFlag: boolean }) {
   const task = () => props.aggregate.task;
   const done = () => task().status === "done";
   const timeText = () => {
@@ -194,35 +181,26 @@ function TaskEventChip(props: {
       onPress={() => openTaskDetail(task().id)}
       activeStyle={{ opacity: 0.8 }}
       class={`w-full flex-row items-center gap-1 rounded px-1 py-0.5 ${
-        props.dueFlag
-          ? "bg-warning-soft"
-          : "bg-control-bg hover:bg-control-hover"
+        props.dueFlag ? "bg-warning-soft" : "bg-control-bg hover:bg-control-hover"
       } focus-visible:outline-2 focus-visible:outline-accent-ink`}
     >
       <If when={props.dueFlag}>
-        <Text class="text-[10px] text-warning">截止 </Text>
+        <Text class="text-xs text-warning">截止 </Text>
       </If>
       <Text
         style={{ numberOfLines: 1 }}
-        class={`min-w-0 flex-1 text-[11px] ${
-          done() ? "text-fg-muted line-through" : "text-fg-body"
-        }`}
+        class={`min-w-0 flex-1 text-xs ${done() ? "text-fg-muted line-through" : "text-fg-body"}`}
       >
         {task().title}
       </Text>
       <If when={timeText()}>
-        {(time) => (
-          <Text class="text-[10px] text-fg-muted tabular-nums">{time()}</Text>
-        )}
+        {(time) => <Text class="text-xs text-fg-muted tabular-nums">{time()}</Text>}
       </If>
     </BareButton>
   );
 }
 
-function MilestoneEventChip(props: {
-  project: ProjectDto;
-  milestone: MilestoneDto;
-}) {
+function MilestoneEventChip(props: { project: ProjectDto; milestone: MilestoneDto }) {
   return (
     <BareButton
       accessibilityLabel={`里程碑 ${props.milestone.title} · ${props.project.name}`}
@@ -231,21 +209,14 @@ function MilestoneEventChip(props: {
       class="w-full flex-row items-center gap-1 rounded bg-info-soft px-1 py-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
     >
       <Icon name="diamond" size={10} color="info" />
-      <Text
-        style={{ numberOfLines: 1 }}
-        class="min-w-0 flex-1 text-[11px] text-fg-body"
-      >
+      <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-xs text-fg-body">
         {props.milestone.title}
       </Text>
     </BareButton>
   );
 }
 
-function DayQuickAddRow(props: {
-  date: string;
-  onDone: () => void;
-  onCancel: () => void;
-}) {
+function DayQuickAddRow(props: { date: string; onDone: () => void; onCancel: () => void }) {
   const draft = signal("");
   let fieldRef: InputRef | undefined;
 
@@ -261,10 +232,7 @@ function DayQuickAddRow(props: {
   };
 
   return (
-    <View
-      testID={`calendar-add-${props.date}`}
-      class="flex-row items-center gap-1 pt-1"
-    >
+    <View testID={`calendar-add-${props.date}`} class="flex-row items-center gap-1 pt-1">
       <SubmitField
         ref={(node) => (fieldRef = node)}
         placeholder="添加任务，回车保存"
@@ -343,20 +311,11 @@ function DayCell(props: {
       </Each>
 
       <Each of={milestones()} key={(item) => item.milestone.id}>
-        {(item) => (
-          <MilestoneEventChip
-            project={item().project}
-            milestone={item().milestone}
-          />
-        )}
+        {(item) => <MilestoneEventChip project={item().project} milestone={item().milestone} />}
       </Each>
 
       <If when={isSelected()}>
-        <DayQuickAddRow
-          date={date()}
-          onDone={props.onClearSelect}
-          onCancel={props.onClearSelect}
-        />
+        <DayQuickAddRow date={date()} onDone={props.onClearSelect} onCancel={props.onClearSelect} />
       </If>
     </View>
   );
@@ -368,20 +327,14 @@ export function CalendarView() {
     const todayStr = workspaceToday() ?? "2026-01-01";
     return parseIsoDate(todayStr) ?? { year: 2026, month: 1, day: 1 };
   });
-  const initialRange = untracked(() =>
-    parseCalendarRange(preference(PREF_CALENDAR_RANGE)),
-  );
+  const initialRange = untracked(() => parseCalendarRange(preference(PREF_CALENDAR_RANGE)));
 
   const range = signal<CalendarRange>(initialRange);
   const anchor = signal<LocalDate>(initialDate);
   const quickAddDay = signal<string | null>(null);
 
-  const firstWeekday = computed(() =>
-    preference(PREF_WEEK_START) === "sunday" ? 6 : 0,
-  );
-  const windowInfo = computed<CalendarWindow>(() =>
-    rangeWindow(range(), anchor(), firstWeekday()),
-  );
+  const firstWeekday = computed(() => (preference(PREF_WEEK_START) === "sunday" ? 6 : 0));
+  const windowInfo = computed<CalendarWindow>(() => rangeWindow(range(), anchor(), firstWeekday()));
   const todayDate = () => workspaceToday() ?? "2026-01-01";
 
   const plan = computed<CalendarPlan>(() => {
@@ -396,9 +349,7 @@ export function CalendarView() {
       return `${currentAnchor.year}年${currentAnchor.month}月`;
     }
     const { start, days } = windowInfo();
-    return `${formatShortDateLabel(start)} — ${formatShortDateLabel(
-      addDays(start, days - 1),
-    )}`;
+    return `${formatShortDateLabel(start)} — ${formatShortDateLabel(addDays(start, days - 1))}`;
   });
 
   const dayDescriptors = computed<DayDescriptor[]>(() => {
@@ -427,10 +378,7 @@ export function CalendarView() {
     <View testID="calendar" class="min-h-0 flex-1 flex-col">
       {/* Persistent header: only period label text and active tab bindings update. */}
       <View class="w-full max-w-[860px] self-center flex-row items-center justify-between px-5 pt-5 pb-2">
-        <Text
-          role="header"
-          class="text-[28px] font-bold text-fg-primary"
-        >
+        <Text role="header" class="text-2xl font-bold text-fg-primary">
           日历
         </Text>
         <RangeSwitch value={range()} onChange={range.set} />

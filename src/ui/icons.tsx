@@ -1,4 +1,4 @@
-import { Image, token, type Tokens } from "nsh";
+import { Image, type Tokens, token } from "nsh";
 
 /** Complete 60-variant SVG icon family ported verbatim from `ext/kanon-native/src/ui/chrome.rs`. */
 export const ICON_NAMES = [
@@ -105,7 +105,9 @@ export const ICON_MARKUP: Record<IconName, string> = {
   locate: svgDoc(
     '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   ),
-  home: svgDoc('<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/>'),
+  home: svgDoc(
+    '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/>',
+  ),
   diamond: svgDoc('<path d="M12 3 21 12 12 21 3 12Z"/>'),
   warning: svgDoc(
     '<path d="m10.3 3.9-8.1 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
@@ -120,9 +122,7 @@ export const ICON_MARKUP: Record<IconName, string> = {
     '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 13h18m-14 3h.01m4 0h.01"/>',
   ),
   plus: svgDoc('<path d="M12 5v14M5 12h14"/>'),
-  inbox: svgDoc(
-    '<path d="M5 4h14l3 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5Zm-3 10h6l2 3h4l2-3h6"/>',
-  ),
+  inbox: svgDoc('<path d="M5 4h14l3 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5Zm-3 10h6l2 3h4l2-3h6"/>'),
   panel: svgDoc('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>'),
   pin: svgDoc('<path d="M15 4l5 5-3 1-2 4v3l-8-8h3l4-2ZM11 13l-7 7"/>'),
   close: svgDoc('<path d="m6 6 12 12M18 6 6 18"/>'),
@@ -134,19 +134,23 @@ export const ICON_MARKUP: Record<IconName, string> = {
     '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   ),
   clock: svgDoc('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
-  history: svgDoc('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'),
-  tasks: svgDoc('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 12 3 3 7-7"/>'),
-  calendar: svgDoc('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>'),
-  note: svgDoc('<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>'),
-  star: svgDoc(
-    '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>',
+  history: svgDoc(
+    '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
   ),
+  tasks: svgDoc('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 12 3 3 7-7"/>'),
+  calendar: svgDoc(
+    '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>',
+  ),
+  note: svgDoc('<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>'),
+  star: svgDoc('<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>'),
   starFilled: svgDoc(
     '<path fill="currentColor" d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>',
   ),
   tag: svgDoc('<path d="M3 4h8l10 10-7 7L3 10Z"/><circle cx="7.5" cy="8" r=".8"/>'),
   books: svgDoc('<path d="M4 5h4v15H4zm4 0h5v15H8zm6 2 4-1 3 13-4 1Z"/>'),
-  book: svgDoc('<path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 15a2 2 0 0 1 2-2h13M8 7h7"/>'),
+  book: svgDoc(
+    '<path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 15a2 2 0 0 1 2-2h13M8 7h7"/>',
+  ),
   document: svgDoc('<path d="M5 3h9l5 5v13H5Zm9 0v6h5M8 13h8m-8 4h6"/>'),
   folder: svgDoc(FOLDER_SHAPES),
   project: svgDoc(FOLDER_SHAPES),
@@ -172,7 +176,9 @@ export const ICON_MARKUP: Record<IconName, string> = {
   quote: svgDoc(
     '<path d="M10 6H5a2 2 0 0 0-2 2v5h5c0 2-1 4-3 5m16-12h-5a2 2 0 0 0-2 2v5h5c0 2-1 4-3 5"/>',
   ),
-  table: svgDoc('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 4v16"/>'),
+  table: svgDoc(
+    '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 4v16"/>',
+  ),
   divider: svgDoc('<path d="M3 12h18"/>'),
   clearFormat: svgDoc('<path d="M4 5h15M12 5 8 16m-4 4h5m6-5 5 5m0-5-5 5"/>'),
   more: svgDoc('<path d="M5 12h.01M12 12h.01M19 12h.01"/>'),

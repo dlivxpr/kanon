@@ -7,8 +7,8 @@ import {
   EmptyState,
   FieldError,
   Icon,
-  SectionHeading,
   type IconName,
+  SectionHeading,
 } from "../ui";
 
 type TrashSectionKind = "book" | "project" | "task" | "note" | "node";
@@ -136,10 +136,7 @@ function TrashItemRow(props: {
         <If when={props.item().icon !== null}>
           <Icon name={props.item().icon ?? "document"} size={16} color="fg-muted" />
         </If>
-        <Text
-          style={{ numberOfLines: 1 }}
-          class="min-w-0 flex-1 text-sm text-fg-primary"
-        >
+        <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-sm text-fg-primary">
           {props.item().title}
         </Text>
         <View class="shrink-0 flex-row items-center gap-3">
@@ -319,7 +316,7 @@ export function TrashView() {
         class="min-h-0 flex-1"
         header={
           <View class="mx-auto w-full max-w-[860px] pb-2">
-            <Text role="header" class="text-[28px] font-bold text-fg-primary">
+            <Text role="header" class="text-2xl font-bold text-fg-primary">
               回收站
             </Text>
           </View>
@@ -350,7 +347,7 @@ export function TrashView() {
                   (row() as Extract<TrashRow, { rowKind: "section" }>).note !== null
                 }
               >
-                <Text class="text-[11px] text-fg-muted">
+                <Text class="text-xs text-fg-muted">
                   {row().rowKind === "section"
                     ? ((row() as Extract<TrashRow, { rowKind: "section" }>).note ?? "")
                     : ""}
@@ -399,9 +396,7 @@ export function TrashView() {
                 </>
               }
             >
-              <FieldError
-                message={purgeFailed() ? "删除未完成。内容仍在回收站中。" : null}
-              />
+              <FieldError message={purgeFailed() ? "删除未完成。内容仍在回收站中。" : null} />
             </DialogCard>
           );
         }}

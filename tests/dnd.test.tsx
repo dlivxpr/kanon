@@ -83,11 +83,15 @@ test("tab-bar native DnD shows preview capsule and bars, cancels on Escape, and 
 
 test("catalog 3-zone native DnD reorders before/after, nests inside, rejects cycles, cancels on Escape, and persists", async () => {
   const ctx = createIsolatedWorkspace("dnd-catalog");
-  const seed = await ctx.openApp("./kb-seed.probe.tsx");
-  await seed.press("id:seed-dnd-tree");
-  await seed.waitFor("text:dnd-tree-done");
+  ctx.seed((ws) => {
+    const book = ws.createKnowledgeBase("技术手册");
+    ws.createDocument(book.id, null, "附录");
+    const group = ws.createCatalogNode(book.id, null, "模块");
+    ws.createDocument(book.id, group.id, "子文档");
+    ws.createDocument(book.id, null, "概述");
+  }, "2026-11-20 09:00");
 
-  const app = await ctx.openApp("..", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -164,16 +168,15 @@ test("catalog 3-zone native DnD reorders before/after, nests inside, rejects cyc
   expect(groupStyle.backgroundColor).toBeDefined();
   await app.drop();
 
-  // Reopen SQLite workspace and verify persisted parentId and sibling order.
-  const snap = await ctx.openApp("./kb-seed.probe.tsx");
-  await snap.press("id:dump-snapshot");
-  await snap.waitUntil(() => (snap.texts("id:seed-status")[0] ?? "").startsWith("SNAP:"));
-  const parsed = JSON.parse((snap.texts("id:seed-status")[0] ?? "").slice(5)) as {
-    books: {
-      outline: { id: number; title: string; parentId: number | null }[];
-    }[];
-  };
-  const outline = parsed.books[0].outline;
+  // Verify persisted parentId and sibling order directly via SQLite.
+  const outline = ctx.inspect((ws) => {
+    const book = ws.knowledgeBases()[0];
+    return ws.catalogOutline(book.id).map((entry) => ({
+      id: entry.node.id,
+      title: entry.node.title,
+      parentId: entry.node.parentId,
+    }));
+  }, "2026-11-20 09:00");
   const groupNode = outline.find((n) => n.title === "模块")!;
   expect(outline.map((n) => [n.title, n.parentId])).toEqual([
     ["概述", null],
@@ -185,11 +188,14 @@ test("catalog 3-zone native DnD reorders before/after, nests inside, rejects cyc
 
 test("catalog virtualized tree edge auto-scrolls during drag and cancels cleanly on Escape", async () => {
   const ctx = createIsolatedWorkspace("dnd-autoscroll");
-  const seed = await ctx.openApp("./kb-seed.probe.tsx");
-  await seed.press("id:seed-autoscroll-tree");
-  await seed.waitFor("text:autoscroll-tree-done");
+  ctx.seed((ws) => {
+    const book = ws.createKnowledgeBase("长目录");
+    for (let i = 59; i >= 0; i -= 1) {
+      ws.createDocument(book.id, null, `条目-${String(i).padStart(3, "0")}`);
+    }
+  }, "2026-11-20 09:00");
 
-  const app = await ctx.openApp("..", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -214,13 +220,11 @@ test("catalog virtualized tree edge auto-scrolls during drag and cancels cleanly
   await app.drop();
 
   // Verify persisted tree order remained intact.
-  const snap = await ctx.openApp("./kb-seed.probe.tsx");
-  await snap.press("id:dump-snapshot");
-  await snap.waitUntil(() => (snap.texts("id:seed-status")[0] ?? "").startsWith("SNAP:"));
-  const parsed = JSON.parse((snap.texts("id:seed-status")[0] ?? "").slice(5)) as {
-    books: { outline: { title: string }[] }[];
-  };
-  expect(parsed.books[0].outline.length).toBe(60);
-  expect(parsed.books[0].outline[0].title).toBe("条目-000");
-  expect(parsed.books[0].outline[59].title).toBe("条目-059");
+  const outline = ctx.inspect((ws) => {
+    const book = ws.knowledgeBases()[0];
+    return ws.catalogOutline(book.id).map((entry) => entry.node.title);
+  }, "2026-11-20 09:00");
+  expect(outline.length).toBe(60);
+  expect(outline[0]).toBe("条目-000");
+  expect(outline[59]).toBe("条目-059");
 });

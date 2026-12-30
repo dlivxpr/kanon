@@ -1,4 +1,4 @@
-import { type JSX } from "nsh";
+import type { JSX } from "nsh";
 
 import { CalendarView } from "../calendar";
 import { FavoritesView, TagsView, TrashView } from "../collections";
@@ -6,7 +6,7 @@ import { BookShell, DocumentBookShell, KbShelfView } from "../kb";
 import { ProjectEditorView, ProjectView } from "../projects";
 import { QuickNotesView } from "../quick-notes";
 import { SettingsView } from "../settings";
-import { type Route } from "../store";
+import type { Route } from "../store";
 import { TasksView } from "../tasks";
 import { TodayView } from "../today";
 import { UpcomingView } from "../upcoming";

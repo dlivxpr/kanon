@@ -214,7 +214,9 @@ test("Calendar: range switching, period navigation, scheduled/due tasks, quick-a
   await app.press("id:calendar-add-submit");
   await app.waitFor("任务详情");
   await app.press("label:清除排期");
-  await app.type("label:截止日", "2026-11-22");
+  await app.press("label:截止日");
+  await app.waitFor("label:2026-11-22");
+  await app.press("label:2026-11-22");
   await app.press("关闭任务详情");
   await app.waitFor("id:calendar-day-2026-11-22 >> text:截止 ");
   await app.waitFor("id:calendar-day-2026-11-22 >> text:提交季度报告");
@@ -297,4 +299,3 @@ test("Calendar: respects persisted week_start=sunday and calendar_range=week pre
   await reopened.waitFor("text:11月15日 — 11月21日");
   expect(reopened.texts("id:calendar-weekdays")[0]).toBe("周日周一周二周三周四周五周六");
 });
-

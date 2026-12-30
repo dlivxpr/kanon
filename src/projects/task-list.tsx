@@ -1,5 +1,5 @@
 import type { MilestoneDto, TaskAggregateDto, TaskStatusDto } from "kanon-native";
-import { computed, List, signal, Text, View, type InputRef } from "nsh";
+import { computed, type InputRef, List, signal, Text, View } from "nsh";
 
 import { TaskRow } from "../shell/task-row";
 import { requireWorkspace, workspaceInstance, workspaceRevision } from "../store";
@@ -8,14 +8,14 @@ import {
   EmptyState,
   SectionHeading,
   SegmentedControl,
-  SubmitField,
   type SegmentedOption,
+  SubmitField,
 } from "../ui";
 import {
   buildProjectTaskRows,
   PROJECT_STATUSES,
-  statusLabel,
   type ProjectTaskRow,
+  statusLabel,
 } from "./helpers";
 
 type FilterValue = "all" | TaskStatusDto;
@@ -48,7 +48,7 @@ function TaskListHeaderRow(props: { row: () => ProjectTaskRow }) {
   return (
     <View class="flex-row items-center justify-between pt-2">
       <SectionHeading label={title()} />
-      <Text class="text-[11px] text-fg-muted tabular-nums">{count()}</Text>
+      <Text class="text-xs text-fg-muted tabular-nums">{count()}</Text>
     </View>
   );
 }

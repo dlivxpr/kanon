@@ -13,15 +13,7 @@ import {
   workspaceInstance,
   workspaceRevision,
 } from "../store";
-import {
-  BareButton,
-  Button,
-  Chip,
-  isCompact,
-  ListRow,
-  OverdueBadge,
-  TaskCircle,
-} from "../ui";
+import { BareButton, Button, Chip, isCompact, ListRow, OverdueBadge, TaskCircle } from "../ui";
 
 /** Checks whether a floating local Task is overdue at `now` (`YYYY-MM-DD HH:MM`). */
 export function isTaskOverdueAt(task: TaskDto, nowDate: string, nowHhMm: string): boolean {
@@ -135,16 +127,9 @@ export function TaskRow(props: TaskRowProps) {
   };
 
   return (
-    <ListRow
-      testID={props.testID}
-      class={`items-start ${isCompact() ? "pt-2" : "pt-3"}`}
-    >
+    <ListRow testID={props.testID} class={`items-start ${isCompact() ? "pt-2" : "pt-3"}`}>
       <View class="pt-0.5">
-        <TaskCircle
-          checked={done()}
-          label={`完成 ${title()}`}
-          onToggle={handleToggle}
-        />
+        <TaskCircle checked={done()} label={`完成 ${title()}`} onToggle={handleToggle} />
       </View>
       <View class="min-w-0 flex-1 gap-1">
         <View class="flex-row items-center gap-2">
@@ -170,9 +155,7 @@ export function TaskRow(props: TaskRowProps) {
         <View class="flex-row flex-wrap items-center gap-2">
           <If when={dueText()}>
             {(label) => (
-              <Text
-                class={`text-[11px] tabular-nums ${overdue() ? "text-danger" : "text-fg-muted"}`}
-              >
+              <Text class={`text-xs tabular-nums ${overdue() ? "text-danger" : "text-fg-muted"}`}>
                 {label()}
               </Text>
             )}
@@ -180,11 +163,8 @@ export function TaskRow(props: TaskRowProps) {
           <If when={live()?.project}>
             {(proj) => (
               <View class="flex-row items-center gap-1">
-                <View
-                  style={{ backgroundColor: proj().color }}
-                  class="size-1.75 rounded-full"
-                />
-                <Text class="text-[11px] text-fg-muted">{proj().name}</Text>
+                <View style={{ backgroundColor: proj().color }} class="size-1.75 rounded-full" />
+                <Text class="text-xs text-fg-muted">{proj().name}</Text>
               </View>
             )}
           </If>
@@ -201,10 +181,10 @@ export function TaskRow(props: TaskRowProps) {
             )}
           </If>
           <If when={subtaskText()}>
-            {(label) => <Text class="text-[11px] text-fg-muted tabular-nums">{label()}</Text>}
+            {(label) => <Text class="text-xs text-fg-muted tabular-nums">{label()}</Text>}
           </If>
           <If when={live()?.task.priority === "high"}>
-            <Text class="text-[11px] text-warning">高优先级</Text>
+            <Text class="text-xs text-warning">高优先级</Text>
           </If>
           <Each of={live()?.tags ?? []} key={(tag) => tag.id}>
             {(tag) => <Chip label={`#${tag().name}`} tone="info" />}
@@ -212,9 +192,7 @@ export function TaskRow(props: TaskRowProps) {
         </View>
       </View>
       <If when={scheduledTimeText()}>
-        {(time) => (
-          <Text class="text-xs text-fg-muted tabular-nums">{time()}</Text>
-        )}
+        {(time) => <Text class="text-xs text-fg-muted tabular-nums">{time()}</Text>}
       </If>
     </ListRow>
   );
@@ -259,7 +237,7 @@ export function MiniTaskRow(props: MiniTaskRowProps) {
       >
         <Text
           style={{ numberOfLines: 1 }}
-          class={`text-[13px] ${done() ? "text-fg-muted line-through" : "text-fg-primary"}`}
+          class={`text-sm ${done() ? "text-fg-muted line-through" : "text-fg-primary"}`}
         >
           {title()}
         </Text>

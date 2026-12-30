@@ -3,17 +3,17 @@ import { computed, signal, View, windowSize } from "nsh";
 import { DocumentPage } from "../document";
 import {
   activeTab,
-  PANEL_DRAWER_BREAKPOINT,
-  setTabCatalogHidden,
-  SIDEBAR_DRAWER_BREAKPOINT,
   isSidebarDrawerOpen,
+  PANEL_DRAWER_BREAKPOINT,
   panelDrawerOpen,
+  SIDEBAR_DRAWER_BREAKPOINT,
+  setTabCatalogHidden,
   tabEditingDocument,
   topModalOpen,
   workspaceInstance,
   workspaceRevision,
 } from "../store";
-import { Button, DrawerBackdrop, DrawerShell } from "../ui";
+import { Button, Sheet } from "../ui";
 import { BookHome } from "./book-home";
 import { CatalogSidebar } from "./catalog-sidebar";
 import type { CatalogFocus, CatalogNav } from "./tree";
@@ -113,23 +113,28 @@ export function BookShell(props: {
           )}
         </If>
 
-        <If when={narrow() && drawer()}>
-          <DrawerShell
-            escapeEnabled={!outerOverlayOpen()}
-            onEscape={() => drawer.set(false)}
-          >
-            <DrawerBackdrop label="关闭目录" scrim={true} onPress={closeCatalog} />
-            <CatalogSidebar
-              testID="catalog-overlay"
-              bookId={props.bookId}
-              focus={props.focus}
-              nav={props.nav}
-              overlay={true}
-              class="w-[252px] shrink-0 shadow-lg"
-              onClose={closeCatalog}
-            />
-          </DrawerShell>
-        </If>
+        <Sheet
+          side="left"
+          open={narrow() && drawer()}
+          title="目录"
+          autoFocus={false}
+          scrim={true}
+          closeOnEscape={!outerOverlayOpen()}
+          popupClass="w-[252px] bg-panel-bg"
+          onOpenChange={(open) => {
+            if (!open) drawer.set(false);
+          }}
+        >
+          <CatalogSidebar
+            testID="catalog-overlay"
+            bookId={props.bookId}
+            focus={props.focus}
+            nav={props.nav}
+            overlay={true}
+            class="min-h-0 w-[252px] flex-1"
+            onClose={closeCatalog}
+          />
+        </Sheet>
       </View>
     </View>
   );

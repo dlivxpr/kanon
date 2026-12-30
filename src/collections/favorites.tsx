@@ -6,18 +6,18 @@ import {
   allTagUsages,
   openOrFocus,
   openTab,
+  type Route,
   requireWorkspace,
   workspaceInstance,
   workspaceRevision,
-  type Route,
 } from "../store";
 import {
   BareButton,
   Chip,
   EmptyState,
   Icon,
-  SegmentedControl,
   type IconName,
+  SegmentedControl,
   type SegmentedOption,
 } from "../ui";
 import { CollectionRow } from "./shared";
@@ -88,9 +88,7 @@ export function FavoritesView() {
   const typeFilter = signal<FavoriteFilter>("all");
   const selectedTagId = signal<number | null>(null);
 
-  const documentTags = computed(() =>
-    allTagUsages().filter((usage) => usage.documents > 0),
-  );
+  const documentTags = computed(() => allTagUsages().filter((usage) => usage.documents > 0));
 
   // If the selected tag disappears (renamed/merged/removed), clear filter purely via derived state.
   const activeTagId = computed<number | null>(() => {
@@ -136,7 +134,7 @@ export function FavoritesView() {
             <Text
               role="header"
               testID="favorites-heading"
-              class="text-[28px] font-bold text-fg-primary"
+              class="text-2xl font-bold text-fg-primary"
             >
               收藏
             </Text>

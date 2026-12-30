@@ -261,8 +261,7 @@ impl Task {
     /// Whether Carryover moves this task: still active and scheduled
     /// strictly before `today`.
     pub fn is_carryover_candidate(&self, today: LocalDate) -> bool {
-        self.status.is_active()
-            && self.scheduled_date.is_some_and(|date| date < today)
+        self.status.is_active() && self.scheduled_date.is_some_and(|date| date < today)
     }
 
     /// Subtask progress as `done/total`.
@@ -300,8 +299,14 @@ mod tests {
         let task = task_with_due(LocalDate::parse("2026-11-20"), None);
         let same_day = LocalDateTime::parse("2026-11-20 23:59").unwrap();
         let next_midnight = LocalDateTime::parse("2026-11-21 00:00").unwrap();
-        assert!(!task.is_overdue_at(same_day), "date-only due date is not overdue on its day");
-        assert!(task.is_overdue_at(next_midnight), "date-only due date is overdue the next local midnight");
+        assert!(
+            !task.is_overdue_at(same_day),
+            "date-only due date is not overdue on its day"
+        );
+        assert!(
+            task.is_overdue_at(next_midnight),
+            "date-only due date is overdue the next local midnight"
+        );
     }
 
     #[test]
@@ -309,8 +314,14 @@ mod tests {
         let task = task_with_due(LocalDate::parse("2026-11-20"), LocalTime::parse("09:30"));
         let before = LocalDateTime::parse("2026-11-20 09:30").unwrap();
         let after = LocalDateTime::parse("2026-11-20 09:31").unwrap();
-        assert!(!task.is_overdue_at(before), "exactly at the cutoff is not yet overdue");
-        assert!(task.is_overdue_at(after), "one minute past the cutoff is overdue");
+        assert!(
+            !task.is_overdue_at(before),
+            "exactly at the cutoff is not yet overdue"
+        );
+        assert!(
+            task.is_overdue_at(after),
+            "one minute past the cutoff is overdue"
+        );
     }
 
     #[test]
@@ -353,12 +364,18 @@ mod tests {
     fn carryover_candidate_is_active_and_scheduled_before_today() {
         let today = LocalDate::parse("2026-11-20").unwrap();
         let mut task = task_with_due(None, None);
-        assert!(!task.is_carryover_candidate(today), "unscheduled tasks are not carried over");
+        assert!(
+            !task.is_carryover_candidate(today),
+            "unscheduled tasks are not carried over"
+        );
         task.scheduled_date = LocalDate::parse("2026-11-20");
         assert!(!task.is_carryover_candidate(today), "today's tasks stay");
         task.scheduled_date = LocalDate::parse("2026-11-19");
         assert!(task.is_carryover_candidate(today));
         task.status = TaskStatus::Done;
-        assert!(!task.is_carryover_candidate(today), "done tasks are not carried over");
+        assert!(
+            !task.is_carryover_candidate(today),
+            "done tasks are not carried over"
+        );
     }
 }

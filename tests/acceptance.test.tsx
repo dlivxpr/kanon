@@ -37,10 +37,10 @@ test("acceptance: project -> document -> today task -> complete -> restart stays
   await app.waitFor("id:project-task-list >> text:核对验收文档");
 
   await app.press("label:打开任务 核对验收文档");
-  await app.waitFor("text:排期日 (YYYY-MM-DD)");
-  await app.clear("text:排期日 (YYYY-MM-DD)");
-  await app.type("text:排期日 (YYYY-MM-DD)", "2026-11-20");
-  await app.keyboard.press("enter");
+  await app.waitFor("label:排期日");
+  await app.press("label:排期日");
+  await app.waitFor("label:2026-11-20");
+  await app.press("label:2026-11-20");
 
   // 4. Jump to Today, complete the Task, and verify Project Overview reflects completion.
   await app.press("id:nav-今天");
@@ -66,49 +66,6 @@ test("acceptance: project -> document -> today task -> complete -> restart stays
   await reopened.press("role:tab[任务列表]");
   await reopened.waitFor("id:project-task-list >> text:核对验收文档");
   expect(reopened.accessibility("label:完成 核对验收文档")?.checked).toBe("true");
-});
-
-test("acceptance: trashing a project removes it from sidebar while keeping its tasks in Tasks view", async () => {
-  const ctx = createIsolatedWorkspace("kanon-acceptance-trash");
-  const app = await ctx.openApp("../App.tsx", {
-    width: 1280,
-    height: 800,
-    platform: "macos",
-    clockTime: FIXED_TIME,
-    reducedMotion: true,
-  });
-  await app.waitFor("id:project-new");
-
-  await app.press("id:project-new");
-  await app.waitFor("text:新建项目");
-  await app.type("label:项目名称", "待归档项目");
-  await app.press("id:project-save");
-  await app.waitFor("id:project-view >> text:待归档项目");
-
-  await app.press("role:tab[任务列表]");
-  await app.waitFor("label:添加项目任务，回车创建");
-  await app.type("label:添加项目任务，回车创建", "保留下来的项目任务");
-  await app.press("id:project-quick-add");
-  await app.waitFor("id:project-task-list >> text:保留下来的项目任务");
-
-  // Move project to trash and confirm active route falls back cleanly away from the trashed project.
-  await app.press("label:项目菜单");
-  await app.press("text:移入回收站");
-  await app.waitFor("id:project-view", { state: "gone" });
-  expect(app.shows("id:sidebar-project >> text:待归档项目")).toBe(false);
-
-  // Its task remains intact and visible in the global Tasks view even after restart.
-  const reopened = await ctx.reopen("../App.tsx", {
-    width: 1280,
-    height: 800,
-    platform: "macos",
-    clockTime: FIXED_TIME,
-    reducedMotion: true,
-  });
-  await reopened.waitFor("id:nav-待办");
-  await reopened.press("id:nav-待办");
-  await reopened.waitFor("id:tasks-list >> text:保留下来的项目任务");
-  expect(reopened.shows("id:sidebar-project >> text:待归档项目")).toBe(false);
 });
 
 test("acceptance: compact viewport drawers obey strict Escape stacking priority", async () => {

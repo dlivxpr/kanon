@@ -1,5 +1,7 @@
-import { platform, Text, View, type JSX, type ViewRef } from "nsh";
+import { type JSX, platform, Text, View, type ViewRef } from "nsh";
 import {
+  type AlertDialogOptions,
+  type AlertDialogResult,
   AlertDialog as BaseAlertDialog,
   Command as BaseCommand,
   ContextMenu as BaseContextMenu,
@@ -12,20 +14,18 @@ import {
   Submenu as BaseSubmenu,
   Tab as BaseTab,
   Tabs as BaseTabs,
-  type AlertDialogOptions,
-  type AlertDialogResult,
   type CommandItem,
   type OpenChangeReason,
 } from "nsh/base";
 
 import { Icon, type IconName } from "./icons";
 import {
-  dialogEnterMotion,
   DURATION_FAST_CLASS,
   DURATION_INSTANT_CLASS,
+  dialogEnterMotion,
   modalAnimation,
-  popupFadeOpacity,
   PRESS_SCALE_BUTTON,
+  popupFadeOpacity,
   pressScale,
 } from "./motion";
 
@@ -169,9 +169,7 @@ export function MenuItem(props: MenuItemProps) {
       class={MENU_ITEM_CLASS}
     >
       <If when={props.icon}>
-        {(name) => (
-          <Icon name={name()} size={14} color={props.danger ? "danger" : "fg-muted"} />
-        )}
+        {(name) => <Icon name={name()} size={14} color={props.danger ? "danger" : "fg-muted"} />}
       </If>
       <If when={props.label}>
         {(label) => (
@@ -212,9 +210,7 @@ export function Submenu(props: SubmenuProps) {
       trigger={
         <View class={`${MENU_ITEM_CLASS} justify-between`}>
           <View class="flex-row items-center gap-2">
-            <If when={props.icon}>
-              {(name) => <Icon name={name()} size={14} color="fg-muted" />}
-            </If>
+            <If when={props.icon}>{(name) => <Icon name={name()} size={14} color="fg-muted" />}</If>
             <Text class="text-sm text-fg-primary">{props.label}</Text>
           </View>
           <Icon name="right" size={13} color="fg-muted" />
@@ -264,7 +260,7 @@ export function Dialog(props: DialogProps) {
       closeOnBackdropPress={props.closeOnBackdropPress}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
       onCancel={props.onCancel}
-      backdropClass={platform.desktop ? "bg-shell-bg/45" : "bg-shell-bg/60"}
+      backdropClass={platform.desktop ? "bg-transparent" : "bg-shell-bg/60"}
       class={`m-auto w-full ${props.maxWidthClass ?? "max-w-[460px]"} gap-3 rounded-(--radius-panel) border border-border-default bg-panel-raised p-5 shadow-lg`}
       style={enter.style}
     >
@@ -326,6 +322,8 @@ export interface SheetProps {
   open: boolean;
   title: string;
   side?: "left" | "right" | "top" | "bottom";
+  autoFocus?: boolean;
+  scrim?: boolean;
   closeOnEscape?: boolean;
   closeOnBackdropPress?: boolean;
   popupClass?: string;
@@ -343,10 +341,11 @@ export function Sheet(props: SheetProps) {
       open={props.open}
       side={props.side ?? "right"}
       accessibilityLabel={props.title}
+      autoFocus={props.autoFocus}
       closeOnEscape={props.closeOnEscape}
       closeOnBackdropPress={props.closeOnBackdropPress}
       onOpenChange={(e) => props.onOpenChange(e.open)}
-      backdropClass="bg-shell-bg/35"
+      backdropClass={props.scrim === false ? "bg-transparent" : "bg-shell-bg/35"}
       popupClass={`border-border-subtle bg-panel-bg shadow-lg ${
         props.side === "bottom" || props.side === "top" ? "w-full" : "w-[320px] max-w-full"
       } ${props.popupClass ?? ""}`}
@@ -384,7 +383,7 @@ export function SearchDialog(props: SearchDialogProps) {
         if (!e.open) props.onClose();
       }}
       onCancel={props.onClose}
-      backdropClass="bg-shell-bg/45"
+      backdropClass={platform.desktop ? "bg-transparent" : "bg-shell-bg/60"}
       class="m-auto w-full max-w-[520px] rounded-(--radius-card) border border-border-default bg-popover p-3 shadow-lg"
       style={enter.style}
     >
@@ -509,11 +508,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
                     name={glyph()}
                     size={14}
                     color={
-                      isSelected()
-                        ? kind() === "pills"
-                          ? "accent-ink"
-                          : "fg-primary"
-                        : "fg-muted"
+                      isSelected() ? (kind() === "pills" ? "accent-ink" : "fg-primary") : "fg-muted"
                     }
                   />
                 )}
@@ -613,15 +608,11 @@ export function SectionTab(props: {
       activeStyle={{ opacity: 0.8, scale: pressScale(PRESS_SCALE_BUTTON) }}
       class={`min-h-8 items-center justify-center rounded-(--radius-row) px-3 py-1 hover:bg-control-hover transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink`}
     >
-      <Text
-        class={`text-sm ${
-          props.selected ? "font-semibold text-fg-primary" : "text-fg-muted"
-        }`}
-      >
+      <Text class={`text-sm ${props.selected ? "font-semibold text-fg-primary" : "text-fg-muted"}`}>
         {props.label}
       </Text>
     </BaseTab>
   );
 }
 
-export { BaseTabs as Tabs, BaseTab as Tab };
+export { BaseTab as Tab, BaseTabs as Tabs };

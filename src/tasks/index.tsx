@@ -9,13 +9,7 @@ import { computed, List, signal, Text, View } from "nsh";
 
 import { TaskRow } from "../shell/task-row";
 import { liveProjects, openCreate, taskGroups } from "../store";
-import {
-  Button,
-  EmptyState,
-  SectionHeading,
-  SegmentedControl,
-  type SegmentedOption,
-} from "../ui";
+import { Button, EmptyState, SectionHeading, SegmentedControl, type SegmentedOption } from "../ui";
 
 type StatusFilterValue = "all" | TaskStatusDto;
 type PriorityFilterValue = "all" | PriorityDto;
@@ -156,21 +150,15 @@ function TasksHeader(props: {
   onSortChange: (next: TaskSortDto) => void;
 }) {
   const summaryText = () =>
-    props.activeCount === 0
-      ? "没有未完成的任务"
-      : `${props.activeCount} 项未完成任务`;
+    props.activeCount === 0 ? "没有未完成的任务" : `${props.activeCount} 项未完成任务`;
 
   return (
     <View class="mx-auto w-full max-w-[860px] gap-4 pb-4">
       <View class="flex-row items-center gap-2">
-        <Text class="text-[28px] font-bold text-fg-primary">待办</Text>
-        <Text class="text-[13px] text-fg-muted tabular-nums">{summaryText()}</Text>
+        <Text class="text-2xl font-bold text-fg-primary">待办</Text>
+        <Text class="text-sm text-fg-muted tabular-nums">{summaryText()}</Text>
         <View class="flex-1" />
-        <Button
-          variant="primary"
-          label="新建任务"
-          onPress={() => openCreate("task")}
-        />
+        <Button variant="primary" label="新建任务" onPress={() => openCreate("task")} />
       </View>
       <View class="gap-2 rounded-(--radius-card) bg-panel-subtle p-3">
         <FilterRow

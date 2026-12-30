@@ -1,4 +1,4 @@
-import { FileDialog } from "nsh/desktop";
+import { FileDialog, isAvailable } from "nsh/desktop";
 
 import { requireWorkspace } from "../store";
 
@@ -23,6 +23,10 @@ export async function exportDocumentFile(
   onNotice: (message: string | null) => void,
 ): Promise<boolean> {
   onNotice(null);
+  if (!isAvailable) {
+    onNotice("当前平台不支持文件保存对话框。");
+    return false;
+  }
   const suggested = sanitizeDocumentFileName(title, format);
   const filters =
     format === "md"

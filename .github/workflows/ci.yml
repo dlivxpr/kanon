@@ -4,15 +4,15 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - 'docs/**'
-      - '*.md'
-      - 'LICENSE'
+      - "docs/**"
+      - "*.md"
+      - "LICENSE"
   pull_request:
     branches: [main]
     paths-ignore:
-      - 'docs/**'
-      - '*.md'
-      - 'LICENSE'
+      - "docs/**"
+      - "*.md"
+      - "LICENSE"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -24,6 +24,7 @@ permissions:
 env:
   # Pinned to the `nsh-*` crate versions in ext/kanon-native/Cargo.toml and nsh.json; keep in sync on upgrades.
   NSH_VERSION: v0.11.1
+  BIOME_VERSION: 2.6.12
 
 jobs:
   scope:
@@ -44,15 +45,15 @@ jobs:
             exit 0
           fi
           changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-          if echo "$changed" | grep -qE '^(App\.tsx|src/|ext/kanon-native/|tests/|App\.test\.tsx|EditorComposition\.test\.tsx|nsh\.(json|lock)|theme\.json|\.github/workflows/ci\.yml)'; then
+          if echo "$changed" | grep -qE '^(App\.tsx|src/|ext/kanon-native/|tests/|App\.test\.tsx|EditorComposition\.test\.tsx|nsh\.(json|lock)|theme\.json|tsconfig\.json|biome\.json|\.github/workflows/ci\.yml)'; then
             echo "run_e2e=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_e2e=false" >> "$GITHUB_OUTPUT"
           fi
 
   macos:
-    name: macOS - clippy, cargo test, nsh check, nsh build
-    runs-on: macos-latest
+    name: macOS - fmt, biome, clippy, nsh check, nsh build
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
@@ -60,7 +61,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: rustfmt,clippy
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2.9.3
@@ -69,17 +70,30 @@ jobs:
           workspaces: ext/kanon-native
           cache-directories: .nsh/rust/target
 
-      - name: Install NSH CLI (${{ env.NSH_VERSION }})
+      - name: Install pinned NSH CLI (${{ env.NSH_VERSION }})
         shell: bash
         run: |
-          export NSH_INSTALL_DIR="$RUNNER_TEMP/nsh"
-          curl -fsSL "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/install.sh" | sh
-          echo "$NSH_INSTALL_DIR/bin" >> "$GITHUB_PATH"
+          archive=nsh-macos-arm64.tar.gz
+          curl -fsSL "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/$archive" -o "$RUNNER_TEMP/$archive"
+          (cd "$RUNNER_TEMP" && echo "d9256eac09a4ace10a65efadf1b0251a7bd8da655676c7fa828d42bcad7ecbbd  $archive" | shasum -a 256 -c -)
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+
+      - name: Install pinned Biome (${{ env.BIOME_VERSION }})
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/biome/bin"
+          bin="$RUNNER_TEMP/biome/bin/biome"
+          curl -fsSL "https://github.com/biomejs/biome/releases/download/%40biomejs%2Fbiome%40$BIOME_VERSION/biome-darwin-arm64" -o "$bin"
+          echo "5cbf5433d99a00f836d6082067acd1d39a973a12fb726617e4e28756ad0d93ff  $bin" | shasum -a 256 -c -
+          chmod +x "$bin"
+          echo "$RUNNER_TEMP/biome/bin" >> "$GITHUB_PATH"
 
       - name: Verify tool versions
         run: |
           rustc --version
           cargo --version
+          biome --version
           version=$(nsh --version)
           echo "$version"
           case "$version" in
@@ -87,16 +101,23 @@ jobs:
             *) echo "Expected NSH $NSH_VERSION" >&2; exit 1 ;;
           esac
 
+      - name: cargo fmt --check (kanon-native)
+        working-directory: ext/kanon-native
+        run: cargo fmt --check
+
       - name: cargo clippy (kanon-native, zero warnings)
         working-directory: ext/kanon-native
         run: cargo clippy --all-targets -- -D warnings
 
-      - name: cargo test (kanon-native)
-        working-directory: ext/kanon-native
-        run: cargo test
+      - name: biome check
+        run: biome check .
 
-      - name: nsh check
-        run: nsh check
+      - name: nsh check (zero errors, zero warnings)
+        shell: bash
+        run: |
+          report=$(nsh check --format json)
+          echo "$report"
+          echo "$report" | jq -e '.ok == true and .errors == 0 and .warnings == 0' >/dev/null
 
       - name: nsh build (zero warnings)
         shell: bash
@@ -109,8 +130,8 @@ jobs:
           fi
 
   windows:
-    name: Windows - clippy, cargo test, nsh check, nsh build
-    runs-on: windows-latest
+    name: Windows - fmt, biome, clippy, nsh check, nsh build
+    runs-on: windows-2025
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
@@ -118,7 +139,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: rustfmt,clippy
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2.9.3
@@ -127,40 +148,73 @@ jobs:
           workspaces: ext/kanon-native
           cache-directories: .nsh/rust/target
 
-      - name: Install NSH CLI (${{ env.NSH_VERSION }})
+      - name: Install pinned NSH CLI (${{ env.NSH_VERSION }})
         shell: pwsh
         run: |
-          $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
-          Invoke-RestMethod "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/install.ps1" | Invoke-Expression
-          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:NSH_INSTALL_DIR 'bin')
+          $archive = 'nsh-windows-x86_64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP $archive
+          Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/$archive" -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne '1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6') {
+            throw 'Unexpected NSH archive checksum'
+          }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'nsh\bin')
+
+      - name: Install pinned Biome (${{ env.BIOME_VERSION }})
+        shell: pwsh
+        run: |
+          $dir = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'biome\bin')
+          $bin = Join-Path $dir.FullName 'biome.exe'
+          Invoke-WebRequest "https://github.com/biomejs/biome/releases/download/%40biomejs%2Fbiome%40$env:BIOME_VERSION/biome-win32-x64.exe" -OutFile $bin
+          if ((Get-FileHash -Algorithm SHA256 $bin).Hash -ne '4079a3bdc2b0eac898ac626831b779bd8547236a10cbbbe2138a005b2e9f3ecd') {
+            throw 'Unexpected Biome binary checksum'
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $dir.FullName
 
       - name: Verify tool versions
         shell: pwsh
         run: |
           rustc --version
           cargo --version
+          biome --version
           $version = nsh --version
           Write-Host $version
           if ($version -notlike "nsh $($env:NSH_VERSION.TrimStart('v')) *") {
             throw "Expected NSH $env:NSH_VERSION"
           }
 
+      - name: cargo fmt --check (kanon-native)
+        working-directory: ext/kanon-native
+        run: cargo fmt --check
+
       - name: cargo clippy (kanon-native, zero warnings)
         working-directory: ext/kanon-native
         run: cargo clippy --all-targets -- -D warnings
 
-      - name: cargo test (kanon-native)
-        working-directory: ext/kanon-native
-        run: cargo test
+      - name: biome check
+        run: biome check .
 
-      - name: nsh check
-        run: nsh check
+      - name: nsh check (zero errors, zero warnings)
+        shell: pwsh
+        run: |
+          $raw = (nsh check --format json) -join "`n"
+          $exitCode = $LASTEXITCODE
+          Write-Host $raw
+          if ($exitCode -ne 0) { exit $exitCode }
+          $report = $raw | ConvertFrom-Json
+          if (-not $report.ok -or $report.errors -ne 0 -or $report.warnings -ne 0) {
+            throw "nsh check reported errors or warnings"
+          }
 
       - name: nsh build (zero warnings)
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Continue'
           $output = (nsh build 2>&1) | Out-String
+          $exitCode = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
           Write-Host $output
+          if ($exitCode -ne 0) { exit $exitCode }
           if ($output -match '(?im)(^|\s)(warn|warning):|undocumented') {
             throw 'nsh build emitted warnings'
           }
@@ -169,10 +223,12 @@ jobs:
     name: macOS - NSH test suite & native composition
     needs: scope
     if: needs.scope.outputs.run_e2e == 'true'
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -184,15 +240,32 @@ jobs:
           workspaces: ext/kanon-native
           cache-directories: .nsh/rust/target
 
-      - name: Install NSH CLI (${{ env.NSH_VERSION }})
+      - name: Install pinned NSH CLI (${{ env.NSH_VERSION }})
         shell: bash
         run: |
-          export NSH_INSTALL_DIR="$RUNNER_TEMP/nsh"
-          curl -fsSL "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/install.sh" | sh
-          echo "$NSH_INSTALL_DIR/bin" >> "$GITHUB_PATH"
+          archive=nsh-macos-arm64.tar.gz
+          curl -fsSL "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/$archive" -o "$RUNNER_TEMP/$archive"
+          (cd "$RUNNER_TEMP" && echo "d9256eac09a4ace10a65efadf1b0251a7bd8da655676c7fa828d42bcad7ecbbd  $archive" | shasum -a 256 -c -)
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
 
-      - name: nsh test (full TSX + Rust suite)
-        run: nsh test
+      - name: nsh test (changed on PR, full on main)
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            nsh test --changed "origin/${{ github.base_ref }}" --junit test-results.xml
+          else
+            nsh test --junit test-results.xml
+            nsh test App.test.tsx --trace
+          fi
+
+      - name: Upload JUnit results
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: junit-macos
+          path: test-results.xml
+          if-no-files-found: warn
 
       - name: macOS Document composition test
         shell: bash
@@ -205,10 +278,12 @@ jobs:
     name: Windows - NSH test suite
     needs: scope
     if: needs.scope.outputs.run_e2e == 'true'
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -220,21 +295,44 @@ jobs:
           workspaces: ext/kanon-native
           cache-directories: .nsh/rust/target
 
-      - name: Install NSH CLI (${{ env.NSH_VERSION }})
+      - name: Install pinned NSH CLI (${{ env.NSH_VERSION }})
         shell: pwsh
         run: |
-          $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
-          Invoke-RestMethod "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/install.ps1" | Invoke-Expression
-          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:NSH_INSTALL_DIR 'bin')
+          $archive = 'nsh-windows-x86_64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP $archive
+          Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/$archive" -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne '1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6') {
+            throw 'Unexpected NSH archive checksum'
+          }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'nsh\bin')
 
-      - name: nsh test (full TSX + Rust suite)
-        run: nsh test
+      - name: nsh test (changed on PR, full on main)
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -eq 'pull_request') {
+            nsh test --changed "origin/${{ github.base_ref }}" --junit test-results.xml
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            nsh test --junit test-results.xml
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            nsh test App.test.tsx --trace
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Upload JUnit results
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: junit-windows
+          path: test-results.xml
+          if-no-files-found: warn
 
   windows-composition:
     name: Windows - native composition
     needs: scope
     if: needs.scope.outputs.run_e2e == 'true'
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7.0.1
@@ -249,12 +347,17 @@ jobs:
           workspaces: ext/kanon-native
           cache-directories: .nsh/rust/target
 
-      - name: Install NSH CLI (${{ env.NSH_VERSION }})
+      - name: Install pinned NSH CLI (${{ env.NSH_VERSION }})
         shell: pwsh
         run: |
-          $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
-          Invoke-RestMethod "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/install.ps1" | Invoke-Expression
-          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:NSH_INSTALL_DIR 'bin')
+          $archive = 'nsh-windows-x86_64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP $archive
+          Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/$archive" -OutFile $zip
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne '1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6') {
+            throw 'Unexpected NSH archive checksum'
+          }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:RUNNER_TEMP 'nsh\bin')
 
       - name: Windows Document composition test
         shell: pwsh

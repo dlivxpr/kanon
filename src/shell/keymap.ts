@@ -115,10 +115,7 @@ export function bindingsForPlatform(apple = isApplePlatform()): ShortcutBinding[
 }
 
 /** Returns every keystroke bound to `action` on the current/target platform. */
-export function keystrokesForAction(
-  action: ShortcutActionId,
-  apple = isApplePlatform(),
-): string[] {
+export function keystrokesForAction(action: ShortcutActionId, apple = isApplePlatform()): string[] {
   return bindingsForPlatform(apple)
     .filter((entry) => entry.action === action)
     .map((entry) => entry.keystroke);
@@ -145,9 +142,7 @@ export function shortcutLabelsForAction(
   return keystrokesForAction(action, apple).map((stroke) => formatShortcutLabel(stroke));
 }
 
-export interface ShortcutDispatch {
-  (action: ShortcutActionId, binding: ShortcutBinding): void;
-}
+export type ShortcutDispatch = (action: ShortcutActionId, binding: ShortcutBinding) => void;
 
 /**
  * Registers all global workbench shortcuts from `WORKBENCH_SHORTCUTS`.
@@ -158,11 +153,9 @@ export function registerWorkbenchShortcuts(dispatch: ShortcutDispatch): () => vo
   const allowed = new Set<ShortcutActionId>(GLOBAL_ACTIONS);
   for (const binding of bindingsForPlatform()) {
     if (!allowed.has(binding.action)) continue;
-    const stop = keymap.bind(
-      binding.keystroke,
-      () => dispatch(binding.action, binding),
-      { when: "always" },
-    );
+    const stop = keymap.bind(binding.keystroke, () => dispatch(binding.action, binding), {
+      when: "always",
+    });
     stops.push(stop);
   }
   const dispose = () => {

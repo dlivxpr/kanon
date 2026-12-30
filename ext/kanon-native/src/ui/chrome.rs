@@ -96,10 +96,12 @@ impl Icon {
 }
 
 pub fn icon(glyph: impl IntoReactive<Icon>, size: Points) -> Svg {
-    svg(glyph.into_reactive().map(|g| ImageSrc::svg_markup(g.markup())))
-        .size(size)
-        .flex_shrink(0.0)
-        .pointer_events(PointerEvents::None)
+    svg(glyph
+        .into_reactive()
+        .map(|g| ImageSrc::svg_markup(g.markup())))
+    .size(size)
+    .flex_shrink(0.0)
+    .pointer_events(PointerEvents::None)
 }
 
 pub fn hint(label: impl IntoReactive<SharedString>) -> nsh_base::TooltipElement {

@@ -1,8 +1,11 @@
-import { open, type App, type OpenOptions } from "nsh/test";
+import { KanonWorkspace } from "kanon-native";
+import { type App, type OpenOptions, open } from "nsh/test";
+import path from "path";
+import process from "process";
 
 export interface KanonTestOptions extends OpenOptions {
   /** Override the SQLite workspace path reported by `KanonRuntime.defaultWorkspacePath()`. */
-  workspacePath?: string;
+  workspacePath?: string | null;
   /** Deterministic floating local wall time (`Date` or Unix epoch ms) driving `HostClock`. */
   clockTime?: Date | number;
 }
@@ -16,52 +19,84 @@ export interface TempWorkspaceContext {
   openApp(entry: string, options?: Omit<KanonTestOptions, "workspacePath">): Promise<App>;
   /** Reopens the same SQLite workspace path to verify persistence across restarts. */
   reopen(entry: string, options?: Omit<KanonTestOptions, "workspacePath">): Promise<App>;
+  /** Seeds or mutates this workspace directly via `KanonWorkspace` (headless tests only). */
+  seed<T>(fn: (ws: KanonWorkspace) => T, fixedNow?: string | null): T;
+  /** Reads persisted SQLite state directly via `KanonWorkspace` (headless tests only). */
+  inspect<T>(fn: (ws: KanonWorkspace) => T, fixedNow?: string | null): T;
 }
 
 let workspaceCounter = 0;
 
 /**
+ * Resolves the OS temporary directory across macOS and Windows using NSH's
+ * standard `process.env` metadata keys (NSH's `os` module omits `tmpdir()`).
+ */
+export function tempRootDir(): string {
+  const env = process.env;
+  return env.TMPDIR || env.TEMP || env.TMP || "/tmp";
+}
+
+/**
  * Generates a unique temporary directory path under the OS temp root without
- * touching the user's real `~/.kanon/workspace.sqlite3`.
+ * touching the user's real workspace.
  */
 export function makeTempWorkspaceDir(prefix = "kanon-test"): string {
   workspaceCounter += 1;
   const stamp = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}-${workspaceCounter}`;
-  return `/tmp/${prefix}-${stamp}`;
+  return path.join(tempRootDir(), `${prefix}-${stamp}`);
 }
 
 /**
- * Opens a Kanon TSX entry with an isolated `KanonRuntime.defaultWorkspacePath`
- * stand-in and optional deterministic manual clock driving `HostClock`.
+ * Opens a Kanon TSX entry with isolated workspace path resolution: when
+ * `workspacePath` is omitted, defaults `KanonRuntime.defaultWorkspacePath` to
+ * `null` (in-memory) so ambient `KANON_WORKSPACE_PATH` never pollutes headless tests.
  */
 export async function openKanon(entry: string, options: KanonTestOptions = {}): Promise<App> {
   const { workspacePath, clockTime, modules, clock, ...rest } = options;
-  const nativeOverrides = {
+  const effectivePath = workspacePath === undefined ? null : workspacePath;
+  const nativeOverrides: NonNullable<OpenOptions["modules"]>[string] = {
     ...(modules?.["kanon-native"] ?? {}),
-    ...(workspacePath !== undefined ? { "KanonRuntime.defaultWorkspacePath": workspacePath } : {}),
+    "KanonRuntime.defaultWorkspacePath": effectivePath,
   };
-  const mergedModules =
-    Object.keys(nativeOverrides).length > 0
-      ? { ...(modules ?? {}), "kanon-native": nativeOverrides }
-      : modules;
+  const mergedModules = { ...(modules ?? {}), "kanon-native": nativeOverrides };
   const mergedClock = clockTime !== undefined ? { time: clockTime } : clock;
 
   return open(entry, {
     width: 1280,
     height: 800,
     ...rest,
-    ...(mergedModules ? { modules: mergedModules } : {}),
+    modules: mergedModules,
     ...(mergedClock ? { clock: mergedClock } : {}),
   });
 }
 
 /**
+ * Opens `dbPath` directly via `KanonWorkspace` inside a headless test, executes
+ * `fn(ws)`, and disposes the handle synchronously in `finally`.
+ */
+export function seedWorkspace<T>(
+  dbPath: string,
+  fixedNow: string | null,
+  fn: (ws: KanonWorkspace) => T,
+): T {
+  const ws = KanonWorkspace.open(dbPath, fixedNow);
+  try {
+    return fn(ws);
+  } finally {
+    ws.dispose();
+  }
+}
+
+/** Alias for `seedWorkspace` expressing read-only post-UI SQLite verification intent. */
+export const inspectWorkspace = seedWorkspace;
+
+/**
  * Creates a scoped isolated workspace descriptor that can open and reopen the
- * same SQLite database path across simulated restarts.
+ * same SQLite database path across simulated restarts, with automatic cleanup.
  */
 export function createIsolatedWorkspace(prefix = "kanon-bridge"): TempWorkspaceContext {
   const dir = makeTempWorkspaceDir(prefix);
-  const dbPath = `${dir}/workspace.sqlite3`;
+  const dbPath = path.join(dir, "workspace.sqlite3");
   const openApp = (entry: string, options: Omit<KanonTestOptions, "workspacePath"> = {}) =>
     openKanon(entry, { ...options, workspacePath: dbPath });
   return {
@@ -69,6 +104,10 @@ export function createIsolatedWorkspace(prefix = "kanon-bridge"): TempWorkspaceC
     dbPath,
     openApp,
     reopen: openApp,
+    seed: <T>(fn: (ws: KanonWorkspace) => T, fixedNow: string | null = null) =>
+      seedWorkspace(dbPath, fixedNow, fn),
+    inspect: <T>(fn: (ws: KanonWorkspace) => T, fixedNow: string | null = null) =>
+      inspectWorkspace(dbPath, fixedNow, fn),
   };
 }
 

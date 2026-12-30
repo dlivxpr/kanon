@@ -2,6 +2,7 @@ import type { QuickNoteRowDto } from "kanon-native";
 import {
   cleanup,
   computed,
+  type InputRef,
   keymap,
   List,
   Scroll,
@@ -9,7 +10,6 @@ import {
   Text,
   View,
   windowSize,
-  type InputRef,
 } from "nsh";
 
 import { keystrokesForAction, PUBLISH_QUICK_NOTE } from "../shell/keymap";
@@ -17,8 +17,8 @@ import { openTaskDetail } from "../shell/task-row";
 import {
   liveKnowledgeBases,
   openOrFocus,
-  panelOpen,
   PREF_QUICK_NOTES_LAYOUT,
+  panelOpen,
   preference,
   requireWorkspace,
   setPreference,
@@ -45,11 +45,11 @@ import {
 import {
   formatShortNoteDate,
   NOTES_LAYOUT_OPTIONS,
+  type NoteLine,
+  type NoteSegment,
   parseNoteContent,
   parseNotesLayout,
   parseTagNames,
-  type NoteLine,
-  type NoteSegment,
 } from "./parse";
 
 type NoteStreamRow =
@@ -66,17 +66,11 @@ function StreamHeader(props: {
   focused: boolean;
   onToggleArchived: () => void;
 }) {
-  const layout = computed(() =>
-    parseNotesLayout(preference(PREF_QUICK_NOTES_LAYOUT)),
-  );
+  const layout = computed(() => parseNotesLayout(preference(PREF_QUICK_NOTES_LAYOUT)));
 
   return (
     <View class="flex-row flex-wrap items-center justify-between gap-2">
-      <Text
-        role="header"
-        testID="quick-notes-heading"
-        class="text-2xl font-bold text-fg-primary"
-      >
+      <Text role="header" testID="quick-notes-heading" class="text-2xl font-bold text-fg-primary">
         小记
       </Text>
       <If
@@ -94,7 +88,6 @@ function StreamHeader(props: {
             variant="ghost"
             label="已归档"
             selected={props.archived}
-            class={props.archived ? "bg-accent-soft" : ""}
             onPress={props.onToggleArchived}
           />
           <SegmentedControl
@@ -176,7 +169,7 @@ function QuickNoteComposer() {
         onChange={(e) => tags.set(e.value)}
       />
       <View class="flex-row items-center justify-between">
-        <Text class="text-[11px] text-fg-muted">Ctrl / ⌘ ↵</Text>
+        <Text class="text-xs text-fg-muted">Ctrl / ⌘ ↵</Text>
         <Button
           testID="publish-note"
           variant="primary"
@@ -195,10 +188,8 @@ function SegmentRow(props: { segments: NoteSegment[]; heading: boolean }) {
       <Each of={props.segments} key={(_, index) => index}>
         {(segment) => (
           <Text
-            class={`${props.heading ? "text-sm" : "text-[13px]"} ${
-              props.heading || segment().bold
-                ? "font-semibold text-fg-primary"
-                : "text-fg-body"
+            class={`${props.heading ? "text-sm" : "text-sm"} ${
+              props.heading || segment().bold ? "font-semibold text-fg-primary" : "text-fg-body"
             } ${segment().code ? "rounded bg-control-bg px-1" : ""}`}
           >
             {segment().text}
@@ -209,20 +200,13 @@ function SegmentRow(props: { segments: NoteSegment[]; heading: boolean }) {
   );
 }
 
-function NoteLineView(props: {
-  noteId: number;
-  index: number;
-  line: NoteLine;
-  archived: boolean;
-}) {
+function NoteLineView(props: { noteId: number; index: number; line: NoteLine; archived: boolean }) {
   return (
     <If
       when={props.line.kind === "check"}
       else={
         <SegmentRow
-          segments={
-            props.line.kind !== "check" ? props.line.segments : []
-          }
+          segments={props.line.kind !== "check" ? props.line.segments : []}
           heading={props.line.kind === "heading"}
         />
       }
@@ -252,16 +236,12 @@ function NoteLineView(props: {
               <TaskCircle
                 checked={done()}
                 label={label()}
-                onToggle={() =>
-                  requireWorkspace().toggleQuickNoteCheck(props.noteId, props.index)
-                }
+                onToggle={() => requireWorkspace().toggleQuickNoteCheck(props.noteId, props.index)}
               />
             </If>
             <Text
-              class={`min-w-0 flex-1 text-[13px] ${
-                props.archived && done()
-                  ? "text-fg-muted line-through"
-                  : "text-fg-body"
+              class={`min-w-0 flex-1 text-sm ${
+                props.archived && done() ? "text-fg-muted line-through" : "text-fg-body"
               }`}
             >
               {label()}
@@ -280,10 +260,7 @@ function NoteMenu(props: {
 }) {
   const menuLabel = () => `小记操作 ${props.noteId ?? 0}`;
   return (
-    <Menu
-      popupClass="w-45"
-      trigger={<PanelIconButton icon="more" label={menuLabel()} />}
-    >
+    <Menu popupClass="w-45" trigger={<PanelIconButton icon="more" label={menuLabel()} />}>
       <MenuItem
         label={props.pinned ? "取消置顶" : "置顶"}
         onSelect={() => {
@@ -356,17 +333,13 @@ function NoteCard(props: {
         <If when={pinned()}>
           <View class="flex-row items-center gap-1">
             <Icon name="pin" size={12} color="accent-ink" />
-            <Text class="text-[11px] text-accent-ink">已置顶</Text>
+            <Text class="text-xs text-accent-ink">已置顶</Text>
           </View>
         </If>
-        <Text class="text-[11px] text-fg-muted tabular-nums">{shortDate()}</Text>
+        <Text class="text-xs text-fg-muted tabular-nums">{shortDate()}</Text>
         <View class="flex-1" />
         <If when={!archived() && live() !== null}>
-          <NoteMenu
-            noteId={props.noteId}
-            pinned={pinned()}
-            onConvert={props.onConvert}
-          />
+          <NoteMenu noteId={props.noteId} pinned={pinned()} onConvert={props.onConvert} />
         </If>
       </View>
 
@@ -398,10 +371,7 @@ function NoteCard(props: {
   );
 }
 
-function FocusedNote(props: {
-  noteId: number;
-  onConvert: (noteId: number) => void;
-}) {
+function FocusedNote(props: { noteId: number; onConvert: (noteId: number) => void }) {
   const exists = computed(() => {
     workspaceRevision();
     return workspaceInstance()?.liveQuickNote(props.noteId) !== null;
@@ -411,27 +381,15 @@ function FocusedNote(props: {
     <View class="min-w-0 flex-1">
       <If
         when={exists()}
-        else={
-          <EmptyState
-            title="小记不可用"
-            hint="这条小记可能已移入回收站或删除。"
-          />
-        }
+        else={<EmptyState title="小记不可用" hint="这条小记可能已移入回收站或删除。" />}
       >
-        <NoteCard
-          noteId={props.noteId}
-          highlighted={true}
-          onConvert={props.onConvert}
-        />
+        <NoteCard noteId={props.noteId} highlighted={true} onConvert={props.onConvert} />
       </If>
     </View>
   );
 }
 
-function NoteStream(props: {
-  archived: boolean;
-  onConvert: (noteId: number) => void;
-}) {
+function NoteStream(props: { archived: boolean; onConvert: (noteId: number) => void }) {
   const query = signal("");
 
   const notes = computed<QuickNoteRowDto[]>(() => {
@@ -491,12 +449,7 @@ function NoteStream(props: {
         empty={
           <If
             when={query().trim().length === 0}
-            else={
-              <EmptyState
-                title="没有匹配的小记"
-                hint="换个关键词，或清空搜索框。"
-              />
-            }
+            else={<EmptyState title="没有匹配的小记" hint="换个关键词，或清空搜索框。" />}
           >
             <If
               when={props.archived}
@@ -507,10 +460,7 @@ function NoteStream(props: {
                 />
               }
             >
-              <EmptyState
-                title="暂无归档小记"
-                hint="转为知识库文档的小记会保留在这里。"
-              />
+              <EmptyState title="暂无归档小记" hint="转为知识库文档的小记会保留在这里。" />
             </If>
           </If>
         }
@@ -532,26 +482,15 @@ function NoteStream(props: {
           return (
             <If
               when={kind() === "pair"}
-              else={
-                <NoteCard
-                  noteId={singleId()}
-                  onConvert={props.onConvert}
-                />
-              }
+              else={<NoteCard noteId={singleId()} onConvert={props.onConvert} />}
             >
               <View class="w-full min-w-0 flex-row items-start gap-3">
                 <View class="min-w-0 flex-1">
-                  <NoteCard
-                    noteId={leftId()}
-                    onConvert={props.onConvert}
-                  />
+                  <NoteCard noteId={leftId()} onConvert={props.onConvert} />
                 </View>
                 <View class="min-w-0 flex-1">
                   <If when={rightId() !== null}>
-                    <NoteCard
-                      noteId={rightId()}
-                      onConvert={props.onConvert}
-                    />
+                    <NoteCard noteId={rightId()} onConvert={props.onConvert} />
                   </If>
                 </View>
               </View>
@@ -563,10 +502,7 @@ function NoteStream(props: {
   );
 }
 
-function ConvertNoteDialog(props: {
-  noteId: number | null;
-  onClose: () => void;
-}) {
+function ConvertNoteDialog(props: { noteId: number | null; onClose: () => void }) {
   const books = liveKnowledgeBases;
 
   return (
@@ -577,18 +513,11 @@ function ConvertNoteDialog(props: {
       onOpenChange={(open) => {
         if (!open) props.onClose();
       }}
-      footer={
-        <Button variant="ghost" label="取消" onPress={props.onClose} />
-      }
+      footer={<Button variant="ghost" label="取消" onPress={props.onClose} />}
     >
       <If
         when={books().length > 0}
-        else={
-          <EmptyState
-            title="还没有知识库"
-            hint="先在「知识库」标签页创建一本。"
-          />
-        }
+        else={<EmptyState title="还没有知识库" hint="先在「知识库」标签页创建一本。" />}
       >
         <View class="gap-1">
           <Each of={books()} key={(book) => book.id}>
@@ -599,16 +528,13 @@ function ConvertNoteDialog(props: {
                   const noteId = props.noteId;
                   if (noteId === null) return;
                   props.onClose();
-                  const docId = requireWorkspace().convertQuickNoteToDocument(
-                    noteId,
-                    book().id,
-                  );
+                  const docId = requireWorkspace().convertQuickNoteToDocument(noteId, book().id);
                   openOrFocus({ kind: "document", id: docId });
                 }}
                 class="w-full min-w-0 flex-row items-center justify-start gap-2 rounded-(--radius-row) bg-transparent px-3 py-2 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
               >
                 <Icon name="book" size={15} color="fg-muted" />
-                <Text class="text-[13px] text-fg-primary">{book().name}</Text>
+                <Text class="text-sm text-fg-primary">{book().name}</Text>
               </BareButton>
             )}
           </Each>
@@ -640,34 +566,21 @@ export function QuickNotesView(props: QuickNotesViewProps) {
             onToggleArchived={() => showArchived.update((value) => !value)}
           />
           <View
-            class={`min-w-0 gap-5 ${
-              compact() ? "flex-col items-stretch" : "flex-row items-start"
-            }`}
+            class={`min-w-0 gap-5 ${compact() ? "flex-col items-stretch" : "flex-row items-start"}`}
           >
             <QuickNoteComposer />
             <If
               when={focusedId() !== null}
               else={
-                <NoteStream
-                  archived={showArchived()}
-                  onConvert={(id) => convertingId.set(id)}
-                />
+                <NoteStream archived={showArchived()} onConvert={(id) => convertingId.set(id)} />
               }
             >
-              {() => (
-                <FocusedNote
-                  noteId={focusedId()!}
-                  onConvert={(id) => convertingId.set(id)}
-                />
-              )}
+              {() => <FocusedNote noteId={focusedId()!} onConvert={(id) => convertingId.set(id)} />}
             </If>
           </View>
         </View>
       </Scroll>
-      <ConvertNoteDialog
-        noteId={convertingId()}
-        onClose={() => convertingId.set(null)}
-      />
+      <ConvertNoteDialog noteId={convertingId()} onClose={() => convertingId.set(null)} />
     </View>
   );
 }

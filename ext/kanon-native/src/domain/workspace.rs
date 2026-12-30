@@ -15,7 +15,8 @@ use super::clock::{Clock, SystemClock};
 use super::date::{LocalDate, LocalDateTime, LocalTime};
 use super::schema::{APPLICATION_ID, SCHEMA, SCHEMA_VERSION};
 use super::task::{
-    NewTask, Priority, ProjectRef, Subtask, Tag, Task, TaskAggregate, TaskGroup, TaskPatch, TaskStatus,
+    NewTask, Priority, ProjectRef, Subtask, Tag, Task, TaskAggregate, TaskGroup, TaskPatch,
+    TaskStatus,
 };
 
 mod backup;
@@ -1766,7 +1767,9 @@ impl Workspace {
         let now = self.stamp();
         let tx = self.conn.transaction()?;
         let document = edit
-            .map(|(title, body)| write_document_body(&tx, id, title, body, Some(base_version), &now))
+            .map(|(title, body)| {
+                write_document_body(&tx, id, title, body, Some(base_version), &now)
+            })
             .transpose()?;
         let version = document.as_ref().map_or(base_version, |doc| doc.version);
         let changed = tx.execute(
@@ -2814,7 +2817,8 @@ fn active_project(conn: &Connection, id: i64) -> Result<Option<Project>> {
 }
 
 fn require_active_project(conn: &Connection, id: i64) -> Result<Project> {
-    active_project(conn, id)?.ok_or_else(|| WorkspaceError::NotFound(format!("active project {id}")))
+    active_project(conn, id)?
+        .ok_or_else(|| WorkspaceError::NotFound(format!("active project {id}")))
 }
 
 fn validate_date(date: Option<LocalDate>) -> Result<()> {

@@ -1,6 +1,6 @@
 import type { TagUsageDto } from "kanon-native";
-import { computed, List, signal, Text, View, type InputRef } from "nsh";
-
+import { computed, type InputRef, List, signal, Text, View } from "nsh";
+import { openTaskDetail } from "../shell/task-row";
 import {
   activeRoute,
   allTagUsages,
@@ -16,11 +16,9 @@ import {
   DialogCard,
   EmptyState,
   Field,
-  FieldError,
-  SectionHeading,
   type IconName,
+  SectionHeading,
 } from "../ui";
-import { openTaskDetail } from "../shell/task-row";
 import { CollectionRow } from "./shared";
 
 type RelatedKind = "task" | "document" | "note";
@@ -116,6 +114,7 @@ function RenameTagDialog(props: {
           label="新名称"
           value={draft()}
           placeholder="新名称"
+          error={failed() ? "标签未能保存，请重试。" : null}
           autoCorrect={false}
           returnKeyType="done"
           onChange={(value) => {
@@ -124,16 +123,12 @@ function RenameTagDialog(props: {
           }}
           onSubmit={save}
         />
-        <FieldError message={failed() ? "标签未能保存，请重试。" : null} />
       </View>
     </DialogCard>
   );
 }
 
-function TagChip(props: {
-  usage: TagUsageDto;
-  selectedId: number | null;
-}) {
+function TagChip(props: { usage: TagUsageDto; selectedId: number | null }) {
   const isSelected = () => props.selectedId === props.usage.tag.id;
   return (
     <BareButton
@@ -145,10 +140,7 @@ function TagChip(props: {
       }}
       class="rounded-md focus-visible:outline-2 focus-visible:outline-accent-ink"
     >
-      <Chip
-        label={`#${props.usage.tag.name}`}
-        tone={isSelected() ? "accent" : "info"}
-      />
+      <Chip label={`#${props.usage.tag.name}`} tone={isSelected() ? "accent" : "info"} />
     </BareButton>
   );
 }
@@ -222,32 +214,19 @@ export function TagsView(props: { selectedTagId?: number | null }) {
         header={
           <View class="mx-auto w-full max-w-[860px] flex-col gap-4 pb-2">
             <View class="flex-row items-center gap-2">
-              <Text
-                role="header"
-                testID="tags-heading"
-                class="text-[28px] font-bold text-fg-primary"
-              >
+              <Text role="header" testID="tags-heading" class="text-2xl font-bold text-fg-primary">
                 {selectedName() ? `#${selectedName()}` : "标签"}
               </Text>
               <If when={selectedName() !== null}>
-                <Button
-                  variant="soft"
-                  label="重命名标签"
-                  onPress={() => renaming.set(true)}
-                />
+                <Button variant="soft" label="重命名标签" onPress={() => renaming.set(true)} />
               </If>
             </View>
             <If when={usages().length === 0}>
-              <EmptyState
-                title="暂无标签"
-                hint="在任务、文档或小记上添加标签后会显示在这里。"
-              />
+              <EmptyState title="暂无标签" hint="在任务、文档或小记上添加标签后会显示在这里。" />
             </If>
             <View class="flex-row flex-wrap items-center gap-2">
               <Each of={usages()} key={(usage) => usage.tag.id}>
-                {(usage) => (
-                  <TagChip usage={usage()} selectedId={selectedTagId()} />
-                )}
+                {(usage) => <TagChip usage={usage()} selectedId={selectedTagId()} />}
               </Each>
             </View>
             <If when={selectedName() !== null}>
@@ -258,10 +237,7 @@ export function TagsView(props: { selectedTagId?: number | null }) {
         empty={
           <If when={selectedName() !== null}>
             <View class="mx-auto w-full max-w-[860px] pt-10">
-              <EmptyState
-                title="暂无内容"
-                hint="该标签下没有未移入回收站的内容。"
-              />
+              <EmptyState title="暂无内容" hint="该标签下没有未移入回收站的内容。" />
             </View>
           </If>
         }

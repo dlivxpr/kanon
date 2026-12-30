@@ -62,7 +62,7 @@ Workspace（本地工作区）
 | `project/:id` | 项目名（如 `Kanon`） | 项目色标 | 仅在「关联文档」子视图展开 | 延续任务类场景（点击任务切 `任务详情`） |
 | `kb` | 全部知识库 | 书架 | 隐藏 | 默认收起 |
 | `kb/:bookId` | 知识库名（如 `AI`） | 书本图标 | **展开**（语雀目录树） | 默认收起 |
-| `doc/:docId` | 文档标题 | 文档图标 | **展开**（语雀目录树） | 默认收起（露悬浮大纲短线 rail）；展开可看 `大纲 / 关联任务与反链 / AI` |
+| `doc/:docId` | 文档标题 | 文档图标 | **展开**（语雀目录树） | 默认收起（露悬浮大纲短线 rail）；展开可看 `大纲 / 关联任务与反链` |
 | `trash` | 回收站 | 回收站 | 隐藏 | 默认收起 |
 | `settings` | 设置 | 齿轮 | 隐藏 | 默认收起 |
 
@@ -180,13 +180,13 @@ Workspace（本地工作区）
 - **迷你日历（Mini Calendar）**：月历小组件，有任务的日期带红点提示，点击日期联动筛选或跳转。
 - **文档大纲（Outline）**：文档视图专属，展示完整可点击跳转的 H1–H3 标题树。
 - **关联与反链（Links & Tasks）**：文档视图专属，分两节展示「本文档关联的任务卡片（可直接勾选/改状态）」与「引用本文档的反向链接（文档与项目）」。任务进入回收站后，正文卡片保留原位并显示「任务已移除」，不可勾选。恢复任务即恢复卡片；永久删除后保留失效标记。
-- **AI 助手（预留槽位）**：保留 Woday 顶部星芒入口与右侧面板空态占位，后续接入本地/自定义 API 模型。
+- 恢复前选择备份和一个新文件名；验证备份后创建独立的工作区副本并给出完成提示（当前单窗口策略 `windows.max: 1`，不会打开第二个窗口），不修改原工作区或备份文件。
 
 ### 4.7 设置中的本地数据
 
 - 文档页面宽度：标准纸面最多 `860pt`，宽屏画布最多 `1120pt`，同时应用于阅读与编辑；窗口较窄时随容器收缩。
 - 数据与备份：完整备份导出为独立的 SQLite 工作区快照，包含关联、历史版本、回收站和工作区偏好。目标必须是新文件，不覆盖当前工作区或其他文件。工作区路径与导出成功提示旁提供「在访达中显示」（macOS）/「在文件资源管理器中显示」（Windows）操作（`reveal_path`）。
-- 恢复前选择备份和一个新文件名；验证备份后创建独立的工作区副本，在另一个 Kanon 窗口打开，不修改原工作区或备份文件。
+- 恢复备份时可单独复制或通过 `KANON_WORKSPACE_PATH` 启动副本。
 - 导入 Markdown 或 UTF-8 文本前显式选择归属知识库；创建独立文档，不覆盖现有文档，也不按外部文件中的本地 ID 建立关联。
 - 设置按「通用、外观、编辑与文档、通知与提醒、数据与备份、快捷键、关于」分组，宽屏左侧导航、窄屏顶部换行。设置项显示名称、说明和当前值；数据页展示本地有效对象计数；关于页显示实际版本与构建标识。
 - 「通用」设置时间显示格式、侧栏项目和知识库是否使用新标签页、任务完成音效和登录系统时启动 Kanon。登录启动仅在用户操作开关时更新系统登录项；「外观」即时应用字体、字号和密度。日期与时间输入格式不随显示偏好改变。
@@ -197,7 +197,7 @@ Workspace（本地工作区）
 
 ## 5. 视觉设计系统与语义 Token
 
-所有组件颜色必须通过语义 Token 引用（对应后续 NSH `src/ui/theme.rs`），禁止在页面或业务组件中硬编码色值。
+所有组件颜色必须通过语义 Token 引用（由根目录 `theme.json` 定义，并由 `ext/kanon-native/src/ui/theme.rs` 的 `set_tokens` 动态推导覆盖），禁止在页面或业务组件中硬编码色值。
 
 ### 5.1 语义色彩 Token
 
@@ -239,12 +239,12 @@ Workspace（本地工作区）
 - **桌面控件密度**：标准按钮/输入框高 `32px`，紧凑工具条按钮 `28px`，导航/目录行高 `32–34px`，标准任务行最小高 `50px`（紧凑 `42px`），图标标准 `16px`（小 `14px` / 极小 `12px`）。所有 GUI 图标统一出自单一 SVG 图标家族并通过 `currentColor` 着色，禁用 Unicode 符号或 Emoji 充当界面图标。
 - **滚动边缘**：无硬分割线的滚动区（如顶栏横向标签条、今天页横向日期条、无边框侧栏/目录滚动区）在溢出边使用 `fading_edge_length`（`12pt`）柔和渐隐，已有 `border` 分隔线的滚动容器不加渐隐。
 
-### 5.3 NSH `src/ui/` 组件层规范
+### 5.3 NSH 混合模式 `src/ui/` 组件层规范
 
-按 NSH Design Guides，先在 `src/ui/` 沉淀共享层，业务模块仅组合复用：
-- `src/ui/theme.rs` + `src/ui/motion.rs`：语义色、圆角、字阶、动效 Token 定义；所有色值引用均使用响应式闭包或函数引用，禁止构建期急切求值快照。
-- `src/ui/chrome.rs` + `src/ui/controls.rs` + `src/ui/editor.rs` + `src/ui/settings.rs`：核心控件涵盖 `Icon`（统一 SVG 家族）、`Button`（`primary / positive / soft / ghost / danger`）、`IconButton`、`Input`、`Textarea`、`Checkbox`（含任务圆圈变体）、`Switch`、`Select`、`SegmentedControl`、`Badge / Chip`、`ListRow`、`Popover`、`Menu`、`Dialog`、`EmptyState` 及富文本工具条。
-- **窄窗响应式抽屉与 `Sheet` 的取舍**：窄窗下的右侧上下文面板（`< 960px`）、左侧主导航抽屉（`< 680px`）以及知识库与项目关联文档目录抽屉（`< 960px`）均复用 `src/ui/controls.rs` 的共享 `drawer_shell` / `drawer_backdrop`；其中知识库与项目目录抽屉启用 `tokens::drawer_scrim` 遮罩（`scrim = true`），主壳层的右侧上下文面板与左侧主导航抽屉使用透明点击外部关闭遮罩（`scrim = false`），而不迁入模态 `Sheet`。原因有三：① 跨宽度断点切换时保持同一子树存活，避免重新挂载导致草稿输入、滚动位置与过滤词丢失；② 保持确定的 `Escape` 叠层优先级（顶层 `search_dialog` / 新建弹窗优先于左侧主导航抽屉，左侧主导航抽屉优先于右侧上下文面板抽屉，外层弹窗与主壳层抽屉均优先于目录抽屉）；③ 与宽屏停靠面板共用同一套语义结构与焦点语义。
+按 NSH Design Guides，先在 TSX `src/ui/` 沉淀共享层，业务模块仅组合复用（仅 `src/ui/` 导入 `nsh/base`）：
+- `src/ui/density.ts` + `src/ui/motion.ts` + `theme.json`：语义色、圆角、密度与动效 Token 定义；`ext/kanon-native/src/ui/theme.rs` 负责动态主题与 WCAG AA 系统强调色推导，`set_tokens` 一次写入同时生效于 TSX 与 `<DocumentCanvas />`。
+- `src/ui/chrome.tsx` + `src/ui/controls.tsx` + `src/ui/overlays.tsx` + `src/ui/icons.tsx`：核心控件涵盖 `Icon`（60 个 SVG 变体）、`Button`（`primary / positive / soft / ghost / danger`）、`ChromeButton`、`PanelIconButton`、`BareButton`、`Field`、`Input`、`Textarea`、`SubmitField`、`DatePicker`、`TimeField`、`Checkbox`（含 `TaskCircle`）、`Switch`、`Select`、`SegmentedControl`、`OptionChip`、`ActionRow`、`Chip`、`ListRow`、`Popover`、`Menu`、`ContextMenu`、`Dialog`、`AlertDialog`、`Sheet`、`Command`、`SearchDialog` 与 `EmptyState`。
+- **窄窗响应式抽屉**：窄窗下的右侧上下文面板（`< 960px`）、左侧主导航抽屉（`< 680px`）以及知识库与项目关联文档目录抽屉（`< 960px`）统一使用 `src/ui/` 封装的 `nsh/base` `Sheet`（分别通过 `scrim` 与 `closeOnEscape` 控制遮罩及叠层 `Escape` 优先级）。
 - 无限增长集合（待办、今天、即将到来、小记、收藏、标签相关内容、知识库目录树、书目首页、回收站、项目任务/里程碑、文档修订历史、右侧上下文列表）采用虚拟化 `list()`，严格遵守 cell 回收约束；小而有界、网格或表单视图保留 `scroll() + each()`。
 
 ---
@@ -272,7 +272,7 @@ Workspace（本地工作区）
 | 标签页拖拽重排 | 源标签半透明留位，紧凑胶囊预览跟随光标；目标标签左右显示 2pt `accent_ink` 插入线，拖到无效区或按 `Esc` 即时取消；当前激活标签不变 | 原生 DnD（`drag_value` + `drag_preview` + `on_drop`） | 无额外动画，保留状态反馈 |
 | 目录拖放排序与调级 | 源节点半透明留位，紧凑胶囊预览跟随光标；目标行按纵向 `25% / 50% / 25%` 呈现同级前后插入线或成为子节点高亮；靠近虚拟列表边缘自动滚动，`Esc` 或无效落点即时取消 | 原生 DnD（`drag_value` + `drag_preview` + `on_drop`） | 无额外动画，保留状态反馈 |
 | 外层主侧栏 / 内层目录栏 / 右侧上下文面板展开与折叠 | 平滑布局过渡，`<1440px` 自动收折时触发一次，`base` | `LayoutAnimation` | 即时切换 |
-| 阅读态 ↔ 编辑态切换 | 顶部格式工具条向下展开淡入（`base` `ease-out`）；「编辑」↔「完成」按钮色彩与文案平滑过渡 | `src/ui/motion.rs` `entering()`（`reduce_motion()` 下返回空闲 `motion()`，无首帧闪烁） | 即时切换 |
+| 阅读态 ↔ 编辑态切换 | 工具条与文档画布状态平滑切换；「编辑」↔「完成」按钮色彩与文案过渡 | `ext/kanon-native/src/ui/motion.rs` + `src/ui/motion.ts`（`reduceMotion()` 下即时切换） | 即时切换 |
 | 格式工具条的选中、按压和展开 | 悬停、活动格式以 `instant` 切换洗色；插入／标题／更多菜单锚定按钮，以 `fast` 淡入淡出；窄窗仅重新归组 | 样式过渡 + 原生 `Menu` | 即时切换 |
 | 标题输入、模板套用与自动保存 | 保持原生光标；输入正文后直接收起模板，无行级动画；状态回执就地更新 | 编辑器事务与响应式绑定 | 无动画 |
 | 文档保存失败或版本冲突 | 状态与重试入口就地更新；按钮沿用 `instant` / `fast`，冲突选择沿用系统对话框 | 响应式绑定 + 原生 `AlertDialog` | 状态即时更新，按钮禁用缩放 |
@@ -288,7 +288,7 @@ Workspace（本地工作区）
 | Toast 反馈条 | 底部上移 `8pt` 淡入（`fast`），2.2s 后下移淡出 | `motion()` | 即时显隐 |
 | 单条小记 ↔ 全部小记 | 复用工作标签页导航，列表过滤不加位移动效 | 标签页导航 + 内容绑定 | 即时切换 |
 | 导出工作区备份 | 系统保存对话框；操作期间禁用导出，完成或失败以行内文字回执 | NSH `file_dialog()` + 按钮状态 | 不新增位移 |
-| 恢复工作区备份 | 系统对话框先选来源再选新路径；成功在独立窗口打开副本，失败留在设置显示原因 | NSH `file_dialog()` | 不新增位移 |
+| 恢复工作区备份 | 系统对话框先选来源再选新路径；成功写入独立副本文件并保留原工作区不变（单窗口策略 `windows.max: 1`，不打开第二个窗口），失败留在设置显示原因 | NSH `FileDialog` + `KanonWorkspace.restoreBackupCopy` | 不新增位移 |
 | 导入 Markdown 或文本 | 选择知识库后打开系统文件对话框；成功打开新文档，失败在设置页内显示原因 | 选择菜单 + NSH `file_dialog()` + 工作标签页导航 | 复用既有控件动效 |
 | 列表首次进入与数据实时刷新 | 页面切入轻淡入（`fast`）；复用列表行与实时打字计数**无动画** | `motion()` | 无动画 |
 | 设置分组切换 | 导航选中洗色（`instant`）；内容轻淡入（`fast`），不重播其他分组 | 样式过渡 + `motion()` | 即时切换 |

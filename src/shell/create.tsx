@@ -1,4 +1,5 @@
-import { batch, Scroll, signal, Text, View, type InputRef } from "nsh";
+import { type DocumentTemplateDto, KanonRuntime } from "kanon-native";
+import { batch, computed, type InputRef, linkedSignal, Scroll, signal, Text, View } from "nsh";
 
 import {
   activeTab,
@@ -10,13 +11,12 @@ import {
   requireWorkspace,
   setTabEditingDocument,
 } from "../store";
-import { BareButton, Button, Dialog, Icon, Input } from "../ui";
+import { BareButton, Button, Dialog, Field, Icon } from "../ui";
 import { openTaskDetail } from "./task-row";
-import { DOCUMENT_TEMPLATES, templateMarkdown, type DocumentTemplate } from "./templates";
 
-const pendingTemplateSignal = signal<DocumentTemplate | null>(null);
+const pendingTemplateSignal = signal<DocumentTemplateDto | null>(null);
 
-export function openDocumentCreateWithTemplate(template: DocumentTemplate): void {
+export function openDocumentCreateWithTemplate(template: DocumentTemplateDto): void {
   pendingTemplateSignal.set(template);
   openCreate("document");
 }
@@ -41,10 +41,12 @@ function CreateChoice(props: {
 }
 
 function CreationForm(props: { mode: "task" | "book" | "document" }) {
-  const books = liveKnowledgeBases();
-  const initialTemplate = props.mode === "document" ? pendingTemplateSignal() : null;
-  const draft = signal(initialTemplate ? initialTemplate.title : "");
-  const selectedBookId = signal<number | null>(books[0]?.id ?? null);
+  const books = computed(() => liveKnowledgeBases());
+  const activeTemplate = computed(() =>
+    props.mode === "document" ? pendingTemplateSignal() : null,
+  );
+  const draft = linkedSignal<string>(() => activeTemplate()?.title ?? "");
+  const selectedBookId = linkedSignal<number | null>(() => books()[0]?.id ?? null);
   const failed = signal(false);
   let nameRef: InputRef | undefined;
 
@@ -62,7 +64,7 @@ function CreationForm(props: { mode: "task" | "book" | "document" }) {
       } else {
         const bookId = selectedBookId();
         if (bookId === null) return;
-        const body = initialTemplate ? templateMarkdown(initialTemplate) : "";
+        const body = activeTemplate()?.markdown ?? "";
         const doc = ws.createDocumentWithBody(bookId, null, trimmed, body);
         pendingTemplateSignal.set(null);
         batch(() => {
@@ -86,25 +88,24 @@ function CreationForm(props: { mode: "task" | "book" | "document" }) {
 
   return (
     <View class="gap-3">
-      <Text class="text-sm text-fg-muted">名称</Text>
-      <Input
+      <Field
         ref={(node) => (nameRef = node)}
-        accessibilityLabel="名称"
+        label="名称"
         placeholder="输入名称…"
         autoFocus={true}
         value={draft()}
-        onChange={(e) => draft.set(e.value)}
+        error={failed() ? "无法创建，请检查工作区后重试。" : null}
+        onChange={(value) => {
+          draft.set(value);
+          failed.set(false);
+        }}
         onSubmit={commitAndSubmit}
       />
       <If when={props.mode === "document"}>
         <View class="gap-2">
           <Text class="text-sm text-fg-muted">归属知识库</Text>
           <If when={liveKnowledgeBases().length === 0}>
-            <Button
-              variant="soft"
-              label="先创建知识库…"
-              onPress={() => openCreate("book")}
-            />
+            <Button variant="soft" label="先创建知识库…" onPress={() => openCreate("book")} />
           </If>
           <Scroll class="max-h-35">
             <View class="gap-1">
@@ -122,16 +123,8 @@ function CreationForm(props: { mode: "task" | "book" | "document" }) {
           </Scroll>
         </View>
       </If>
-      <If when={failed()}>
-        <Text class="text-sm text-danger">无法创建，请检查工作区后重试。</Text>
-      </If>
       <View class="flex-row justify-end">
-        <Button
-          variant="primary"
-          label="创建"
-          disabled={isDisabled()}
-          onPress={commitAndSubmit}
-        />
+        <Button variant="primary" label="创建" disabled={isDisabled()} onPress={commitAndSubmit} />
       </View>
     </View>
   );
@@ -186,11 +179,7 @@ function CreateDialogBody(props: { mode: "menu" | "task" | "book" | "document" |
               openOrFocus({ kind: "projectEditor", id: null });
             }}
           />
-          <CreateChoice
-            icon="books"
-            label="新建知识库"
-            onPress={() => openCreate("book")}
-          />
+          <CreateChoice icon="books" label="新建知识库" onPress={() => openCreate("book")} />
           <CreateChoice
             icon="document"
             label="新建文档"
@@ -211,7 +200,7 @@ function CreateDialogBody(props: { mode: "menu" | "task" | "book" | "document" |
       </If>
       <If when={props.mode === "templates"}>
         <View class="gap-1">
-          <Each of={DOCUMENT_TEMPLATES} key={(tpl) => tpl.title}>
+          <Each of={KanonRuntime.documentTemplates()} key={(tpl) => tpl.title}>
             {(tpl) => (
               <CreateChoice
                 icon="document"
@@ -222,14 +211,8 @@ function CreateDialogBody(props: { mode: "menu" | "task" | "book" | "document" |
           </Each>
         </View>
       </If>
-      <If
-        when={
-          props.mode === "task" || props.mode === "book" || props.mode === "document"
-        }
-      >
-        <CreationForm
-          mode={props.mode as "task" | "book" | "document"}
-        />
+      <If when={props.mode === "task" || props.mode === "book" || props.mode === "document"}>
+        <CreationForm mode={props.mode as "task" | "book" | "document"} />
       </If>
     </Dialog>
   );
@@ -237,9 +220,5 @@ function CreateDialogBody(props: { mode: "menu" | "task" | "book" | "document" |
 
 /** Modal Quick Create dialog supporting Menu, Task, Book, Document, and Templates. */
 export function CreateDialogHost() {
-  return (
-    <If when={createMode()}>
-      {(mode) => <CreateDialogBody mode={mode()} />}
-    </If>
-  );
+  return <If when={createMode()}>{(mode) => <CreateDialogBody mode={mode()} />}</If>;
 }

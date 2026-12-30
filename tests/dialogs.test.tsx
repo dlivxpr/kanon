@@ -1,7 +1,10 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import path from "path";
+
+import { openKanon, tempRootDir } from "./support/workspace.ts";
 
 test("quick-create dialog dismisses with Escape while input is focused", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos" });
+  const app = await openKanon("../App.tsx", { width: 1280, height: 800, platform: "macos" });
   await app.waitFor("label:快速新建");
 
   await app.press("label:快速新建");
@@ -14,7 +17,7 @@ test("quick-create dialog dismisses with Escape while input is focused", async (
 });
 
 test("command palette Escape clears non-empty query first, then closes on second Escape", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos" });
+  const app = await openKanon("../App.tsx", { width: 1280, height: 800, platform: "macos" });
   await app.waitFor("label:全局搜索");
 
   await app.press("label:全局搜索");
@@ -33,29 +36,29 @@ test("command palette Escape clears non-empty query first, then closes on second
 test("localized error panels render cleanly for ForeignDatabase, UnknownWorkspace, and NewerWorkspace", async () => {
   const cases = [
     {
-      path: "/tmp/kanon-missing-foreign.sqlite3",
+      path: path.join(tempRootDir(), "kanon-missing-foreign.sqlite3"),
       error: "[ForeignDatabase] other app",
       expected: "此数据库属于其他应用。请选择 Kanon 工作区文件。",
     },
     {
-      path: "/tmp/kanon-missing-unknown.sqlite3",
+      path: path.join(tempRootDir(), "kanon-missing-unknown.sqlite3"),
       error: "[UnknownWorkspace] unrecognized",
       expected: "无法识别此文件的工作区格式。请选择 Kanon 工作区文件。",
     },
     {
-      path: "/tmp/kanon-missing-newer.sqlite3",
+      path: path.join(tempRootDir(), "kanon-missing-newer.sqlite3"),
       error: "[NewerWorkspace:99] too new",
       expected: "此工作区需要更新版本的 Kanon（文件格式 99）。请更新 Kanon 后重试。",
     },
   ];
 
   for (const item of cases) {
-    const app = await open("../App.tsx", {
+    const app = await openKanon("../App.tsx", {
       width: 1280,
       height: 800,
+      workspacePath: item.path,
       modules: {
         "kanon-native": {
-          "KanonRuntime.defaultWorkspacePath": item.path,
           "KanonWorkspace.open": () => {
             throw new Error(item.error);
           },

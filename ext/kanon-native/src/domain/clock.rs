@@ -18,8 +18,8 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now(&self) -> LocalDateTime {
-        let now = time::OffsetDateTime::now_local()
-            .unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+        let now =
+            time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
         LocalDateTime::new(
             super::date::LocalDate::new(now.year(), now.month() as u8, now.day()),
             LocalTime::new(now.hour(), now.minute()),
@@ -34,7 +34,9 @@ pub struct FixedClock {
 
 impl FixedClock {
     pub fn at(now: LocalDateTime) -> Arc<Self> {
-        Arc::new(Self { now: std::sync::Mutex::new(now) })
+        Arc::new(Self {
+            now: std::sync::Mutex::new(now),
+        })
     }
 
     /// Moves the fixed instant (a test simulates the next day, and so on).

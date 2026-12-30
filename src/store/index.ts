@@ -1,20 +1,20 @@
 export * from "./shell";
 export {
-  MAX_CLOSED_TABS,
   activeTabOf,
   createTabStrip,
+  MAX_CLOSED_TABS,
   makeTab,
+  type ProjectSection,
   panelScene,
   projectSectionLabel,
+  type Route,
   routeEquals,
   routeIcon,
   routeProjectId,
   routeTitle,
-  tabCanBack,
-  tabCanForward,
-  type ProjectSection,
-  type Route,
   type Tab,
   type TabStripState,
+  tabCanBack,
+  tabCanForward,
 } from "./tabs";
 export * from "./workspace";

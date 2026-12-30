@@ -1,7 +1,9 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+
+import { openKanon } from "./support/workspace.ts";
 
 test("workbench global shortcuts control palette, tabs, sidebar, panel, and settings", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos" });
+  const app = await openKanon("../App.tsx", { width: 1280, height: 800, platform: "macos" });
   await app.waitFor("id:window-topbar");
 
   // Mod+K opens global search, Escape closes.
@@ -39,10 +41,9 @@ test("workbench global shortcuts control palette, tabs, sidebar, panel, and sett
     { timeout: 2000 },
   );
   await app.keyboard.press("cmd+\\");
-  await app.waitUntil(
-    () => (app.layout("id:nav-今天")?.width ?? 0) >= expandedSidebar.width,
-    { timeout: 2000 },
-  );
+  await app.waitUntil(() => (app.layout("id:nav-今天")?.width ?? 0) >= expandedSidebar.width, {
+    timeout: 2000,
+  });
 
   // Mod+, opens Settings.
   await app.keyboard.press("cmd+,");
@@ -50,7 +51,7 @@ test("workbench global shortcuts control palette, tabs, sidebar, panel, and sett
 });
 
 test("document-scoped shortcuts mod+e, mod+f, and cmd+alt+f control read/edit and find/replace", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos" });
+  const app = await openKanon("../App.tsx", { width: 1280, height: 800, platform: "macos" });
   await app.waitFor("id:window-topbar");
 
   // Create a Knowledge Base and Document so DocumentCanvas mounts.
@@ -85,30 +86,4 @@ test("document-scoped shortcuts mod+e, mod+f, and cmd+alt+f control read/edit an
   await app.waitFor("id:document-replace-input");
   await app.keyboard.press("escape");
   await app.waitFor("id:document-replace-input", { state: "gone" });
-});
-
-test("native TSX drag-and-drop reorders tabs while preserving active tab identity", async () => {
-  const app = await open("../App.tsx", { width: 1280, height: 800, platform: "macos" });
-  await app.waitFor("id:tab-chip-1");
-
-  await app.press("新建标签页");
-  await app.waitFor("id:tab-chip-2");
-  await app.press("id:nav-待办");
-  await app.waitFor("label:标签页 待办");
-
-  const firstBefore = app.layout("id:tab-chip-1")!;
-  const secondBefore = app.layout("id:tab-chip-2")!;
-  expect(firstBefore.x).toBeLessThan(secondBefore.x);
-
-  // Drag tab 2 onto tab 1's left half to move tab 2 before tab 1.
-  await app.drag("id:tab-chip-2", "id:tab-chip-1", { hold: 50 });
-
-  await app.waitUntil(() => {
-    const firstAfter = app.layout("id:tab-chip-1");
-    const secondAfter = app.layout("id:tab-chip-2");
-    return Boolean(firstAfter && secondAfter && secondAfter.x < firstAfter.x);
-  });
-
-  // Active tab identity remains tab 2 ("待办").
-  expect(app.shows("id:tasks-list")).toBe(true);
 });

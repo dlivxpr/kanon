@@ -20,10 +20,10 @@ use super::dto::{
     DocumentRevisionDto, EditorLockInfoDto, EditorLockOutcomeDto, FavoriteEntryDto,
     FlushAllResultDto, GlobalSearchResultDto, KnowledgeBaseDto, KnowledgeBasePatchDto,
     LeaveTabCheckDto, MilestoneDto, NewTaskDto, PriorityDto, ProjectBindingDto,
-    ProjectDocsTargetDto, ProjectDto, ProjectPatchDto, PromotionDto, QuickNoteDto,
-    QuickNoteRowDto, RecentDocumentDto, RecentScopeDto, SearchHitDto, SubtaskDto, TagDto,
-    TagUsageDto, TaskAggregateDto, TaskDto, TaskGroupsDto, TaskPatchDto, TaskQueryDto,
-    WorkspaceStatusDto, parse_date, parse_datetime,
+    ProjectDocsTargetDto, ProjectDto, ProjectPatchDto, PromotionDto, QuickNoteDto, QuickNoteRowDto,
+    RecentDocumentDto, RecentScopeDto, SearchHitDto, SubtaskDto, TagDto, TagUsageDto,
+    TaskAggregateDto, TaskDto, TaskGroupsDto, TaskPatchDto, TaskQueryDto, WorkspaceStatusDto,
+    parse_date, parse_datetime,
 };
 use super::registry::{
     format_workspace_error, register_workspace, unregister_workspace, with_workspace,
@@ -95,7 +95,7 @@ impl KanonWorkspace {
     // inside the reactive runtime on the engine thread)
     // -----------------------------------------------------------------
 
-    /// Returns a read-only tracked accessor that increments on every write mutation.
+    /// Returns a read-only tracked accessor that increments on every domain write mutation.
     ///
     /// # Rust
     ///
@@ -104,7 +104,19 @@ impl KanonWorkspace {
     /// same `Promise<Accessor<number>>` contract to TSX.
     pub async fn revision(this: Instance<Self>) -> Result<Signal<u64>, String> {
         let id = this.with(|ws| ws.id);
-        with_workspace_mut(id, |entry| entry.ensure_reactive().0)
+        with_workspace_mut(id, |entry| entry.ensure_reactive().revision)
+    }
+
+    /// Returns a read-only tracked accessor that increments when workspace
+    /// preferences change, decoupled from domain entity mutations.
+    ///
+    /// # Rust
+    ///
+    /// Runs asynchronously inside Rust's reactive runtime because `#[class]`
+    /// members cannot take `ModuleCx`.
+    pub async fn preferences_revision(this: Instance<Self>) -> Result<Signal<u64>, String> {
+        let id = this.with(|ws| ws.id);
+        with_workspace_mut(id, |entry| entry.ensure_reactive().preferences_revision)
     }
 
     /// Returns a read-only tracked accessor exposing the floating local clock snapshot.
@@ -116,7 +128,7 @@ impl KanonWorkspace {
     pub async fn clock_now(this: Instance<Self>) -> Result<Signal<ClockSnapshotDto>, String> {
         let id = this.with(|ws| ws.id);
         with_workspace_mut(id, |entry| {
-            let (_, _, clock_sig) = entry.ensure_reactive();
+            let clock_sig = entry.ensure_reactive().clock;
             entry.sync_clock_signal();
             clock_sig
         })
@@ -130,7 +142,7 @@ impl KanonWorkspace {
     /// members cannot take `ModuleCx`.
     pub async fn editor_revision(this: Instance<Self>) -> Result<Signal<u64>, String> {
         let id = this.with(|ws| ws.id);
-        with_workspace_mut(id, |entry| entry.ensure_reactive().1)
+        with_workspace_mut(id, |entry| entry.ensure_reactive().editor_revision)
     }
 
     // -----------------------------------------------------------------
@@ -1256,10 +1268,7 @@ impl KanonWorkspace {
     }
 
     /// Lists saved revisions for a Document, newest first.
-    pub fn document_revisions(
-        &self,
-        document_id: i64,
-    ) -> Result<Vec<DocumentRevisionDto>, String> {
+    pub fn document_revisions(&self, document_id: i64) -> Result<Vec<DocumentRevisionDto>, String> {
         with_workspace(self.id, |entry| {
             entry
                 .workspace
@@ -1664,14 +1673,14 @@ impl KanonWorkspace {
         })?
     }
 
-    /// Persists a workspace preference key/value pair and bumps `revision`.
+    /// Persists a workspace preference key/value pair and bumps `preferencesRevision`.
     pub fn set_preference(&mut self, key: String, value: String) -> Result<(), String> {
         with_workspace_mut(self.id, |entry| {
             entry
                 .workspace
                 .set_preference(&key, &value)
                 .map_err(format_workspace_error)?;
-            entry.bump_revision();
+            entry.bump_preferences_revision();
             Ok(())
         })?
     }
@@ -1881,8 +1890,7 @@ impl KanonWorkspace {
         let backup_path = PathBuf::from(backup);
         let dest_path = PathBuf::from(destination);
         blocking(move || {
-            Workspace::restore_backup_copy(&backup_path, &dest_path)
-                .map_err(format_workspace_error)
+            Workspace::restore_backup_copy(&backup_path, &dest_path).map_err(format_workspace_error)
         })
         .await
         .map_err(|err| format!("[Internal] backup restore task failed: {err}"))?
@@ -2222,7 +2230,10 @@ fn inspect_backup_blocking(path: &Path) -> BackupInspectionDto {
     }
 }
 
-fn read_import_file(path: &Path, title_override: Option<String>) -> Result<(String, String), String> {
+fn read_import_file(
+    path: &Path,
+    title_override: Option<String>,
+) -> Result<(String, String), String> {
     const EXTENSIONS: [&str; 3] = ["md", "markdown", "txt"];
     let ext_ok = path
         .extension()

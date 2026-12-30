@@ -1,11 +1,12 @@
 import { expect, test } from "nsh/test";
+import path from "path";
 
 import { SHORTCUT_ROWS, shortcutLabelsForAction } from "../src/shell/keymap";
 import { createIsolatedWorkspace, openKanon } from "./support/workspace";
 
 test("appearance settings switch scheme, accents, font, text size, density, editor width, and persist across restart", async () => {
   const ctx = createIsolatedWorkspace("settings-appearance");
-  const app = await ctx.openApp("./collections.harness.tsx", {
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     colorScheme: "light",
@@ -93,10 +94,9 @@ test("appearance settings switch scheme, accents, font, text size, density, edit
   const comfyHeight = app.layout("id:nav-设置")?.height ?? 32;
   await app.press("label:信息密度");
   await app.press("role:listbox >> text:紧凑");
-  await app.waitUntil(
-    () => (app.layout("id:nav-设置")?.height ?? 99) < comfyHeight,
-    { timeout: 2000 },
-  );
+  await app.waitUntil(() => (app.layout("id:nav-设置")?.height ?? 99) < comfyHeight, {
+    timeout: 2000,
+  });
 
   // Sidebar nav visibility toggle hides/restores nav item live.
   await app.press("label:显示收藏");
@@ -110,7 +110,7 @@ test("appearance settings switch scheme, accents, font, text size, density, edit
   await app.press("role:listbox >> text:宽屏画布");
 
   // Reopen workspace: start page, accent, density, font, text size all persist.
-  const reopened = await ctx.reopen("./collections.harness.tsx", {
+  const reopened = await ctx.reopen("../App.tsx", {
     width: 1280,
     height: 800,
     colorScheme: "light",
@@ -121,14 +121,16 @@ test("appearance settings switch scheme, accents, font, text size, density, edit
   await reopened.press("id:nav-设置");
   await reopened.press("label:外观");
   await reopened.waitFor("id:accent-system");
-  expect(reopened.viewStyle("id:accent-system >> id:accent-dot")?.backgroundColor).toBe("#3b82f6ff");
-  expect((reopened.layout("id:nav-设置")?.height ?? 99)).toBeLessThan(comfyHeight);
+  expect(reopened.viewStyle("id:accent-system >> id:accent-dot")?.backgroundColor).toBe(
+    "#3b82f6ff",
+  );
+  expect(reopened.layout("id:nav-设置")?.height ?? 99).toBeLessThan(comfyHeight);
 });
 
 test("settings shortcuts renders directly from SHORTCUT_ROWS and about opens external https release link", async () => {
   const openedUrls: string[] = [];
   const copiedTexts: string[] = [];
-  const app = await openKanon("./collections.harness.tsx", {
+  const app = await openKanon("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -181,14 +183,27 @@ test("settings shortcuts renders directly from SHORTCUT_ROWS and about opens ext
 
 test("settings data page drives async backup export, inspect/restore copy, and text import", async () => {
   const ctx = createIsolatedWorkspace("settings-data");
-  const backupPath = `${ctx.dir}/kanon-export.sqlite3`;
-  const restoredPath = `${ctx.dir}/kanon-restored.sqlite3`;
+  const backupPath = path.join(ctx.dir, "kanon-export.sqlite3");
+  const restoredPath = path.join(ctx.dir, "kanon-restored.sqlite3");
+  const mdPath = path.join(ctx.dir, "import-sample.md");
   const revealedPaths: string[] = [];
 
   let nextSavePath: string | null = backupPath;
   let nextOpenPath: string | null = backupPath;
 
-  const app = await ctx.openApp("./collections.harness.tsx", {
+  const sourceDocId = ctx.seed((ws) => {
+    const book = ws.createKnowledgeBase("产品手册");
+    ws.setKnowledgeBaseFavorite(book.id, true);
+    const sourceDoc = ws.createDocumentWithBody(
+      book.id,
+      null,
+      "导入源",
+      "## 导入小节\n\n@task(99)\n@m{task:7}",
+    );
+    return sourceDoc.id;
+  });
+
+  const app = await ctx.openApp("../App.tsx", {
     width: 1280,
     height: 800,
     platform: "macos",
@@ -197,18 +212,14 @@ test("settings data page drives async backup export, inspect/restore copy, and t
       "nsh/desktop": {
         "FileDialog.saveFile": async () => nextSavePath,
         "FileDialog.openFile": async () => nextOpenPath,
-        revealPath: async (path: string) => {
-          revealedPaths.push(path);
+        revealPath: async (p: string) => {
+          revealedPaths.push(p);
         },
       },
     },
   });
 
-  // Seed one Knowledge Base & Task so backup has content.
-  await app.waitFor("id:seed-favorites");
-  await app.press("id:seed-favorites");
-  await app.waitFor("text:favorites-seeded");
-
+  await app.waitFor("id:nav-设置");
   await app.press("id:nav-设置");
   await app.press("label:数据与备份");
   await app.waitFor("role:header[本地工作区状态]");
@@ -237,17 +248,22 @@ test("settings data page drives async backup export, inspect/restore copy, and t
   await app.waitFor(`text:已恢复到 ${restoredPath}，原工作区未更改。`);
 
   // Invalid backup path fails inspection cleanly without altering live workspace.
-  nextOpenPath = `${ctx.dir}/nonexistent.sqlite3`;
+  nextOpenPath = path.join(ctx.dir, "nonexistent.sqlite3");
   await app.press("label:恢复到新副本…");
   await app.waitFor("role:status");
 
-  // Import text document (.md) into chosen Knowledge Base asynchronously.
-  await app.press("id:seed-make-md");
-  await app.waitUntil(() => (app.texts("id:seed-status")[0] ?? "").startsWith("md-fixture:"));
-  const mdPath = (app.texts("id:seed-status")[0] ?? "").slice("md-fixture:".length);
+  // Write an importable Markdown fixture directly using `KanonWorkspace`.
+  const wsFixture = await import("kanon-native").then((m) =>
+    m.KanonWorkspace.open(ctx.dbPath, null),
+  );
+  try {
+    await wsFixture.exportDocumentMarkdown(sourceDocId, mdPath);
+  } finally {
+    wsFixture.dispose();
+  }
 
   // Unsupported extension rejects cleanly.
-  nextOpenPath = `${ctx.dir}/invalid.html`;
+  nextOpenPath = path.join(ctx.dir, "invalid.html");
   await app.press("label:导入到知识库…");
   await app.press("role:menu >> text:产品手册");
   await app.waitFor("text:请选择 Markdown 或 UTF-8 文本文件。");
@@ -263,16 +279,17 @@ test("settings data page drives async backup export, inspect/restore copy, and t
 
 test("live DocumentCanvas reacts to appearance, accent, and paper width changes", async () => {
   const ctx = createIsolatedWorkspace("settings-canvas-live");
-  const app = await ctx.openApp("./collections.harness.tsx", {
+  ctx.seed((ws) => {
+    ws.createKnowledgeBase("产品手册");
+  });
+  const app = await ctx.openApp("../App.tsx", {
     width: 1440,
     height: 800,
     colorScheme: "light",
     reducedMotion: true,
     platform: "macos",
   });
-  await app.waitFor("id:seed-favorites");
-  await app.press("id:seed-favorites");
-  await app.waitFor("text:favorites-seeded");
+  await app.waitFor("label:快速新建");
 
   // Create a Document via Quick Create and open it in a dedicated tab.
   await app.press("label:快速新建");
@@ -302,8 +319,7 @@ test("live DocumentCanvas reacts to appearance, accent, and paper width changes"
   await app.press("label:标签页 外观联动文档");
   await app.waitFor("id:document-paper");
   expect(app.viewStyle("id:window-topbar")?.backgroundColor).toBe("#11120fff");
-  await app.waitUntil(
-    () => (app.layout("id:document-paper")?.width ?? 0) > standardWidth,
-    { timeout: 2000 },
-  );
+  await app.waitUntil(() => (app.layout("id:document-paper")?.width ?? 0) > standardWidth, {
+    timeout: 2000,
+  });
 });

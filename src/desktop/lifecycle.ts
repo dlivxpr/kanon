@@ -1,5 +1,5 @@
 import { cleanup, platform } from "nsh";
-import { Application, Tray, type WindowRef } from "nsh/desktop";
+import { Application, isAvailable, Tray, type WindowRef } from "nsh/desktop";
 
 import { workspaceInstance } from "../store/workspace";
 
@@ -47,7 +47,7 @@ export interface DesktopLifecycleOptions {
  * quit-guard editor flush coordination for macOS and Windows.
  */
 export function installDesktopLifecycle(options: DesktopLifecycleOptions): () => void {
-  const desktopHost = platform.os === "macos" || platform.os === "windows";
+  const desktopHost = isAvailable && (platform.os === "macos" || platform.os === "windows");
   const flush = options.flushBeforeQuit ?? evaluateQuitFlush;
 
   const restoreWindow = () => {

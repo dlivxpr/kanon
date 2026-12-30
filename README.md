@@ -22,9 +22,10 @@ Windows 安装后可在新的终端运行 `nsh --version`，确认版本为 `0.1
 
 ```sh
 nsh run                      # 在当前平台运行桌面应用（TSX 热更新，Rust 改动自动重编重启）
-nsh check                    # 检查 ext/kanon-native 并对 TSX 代码和测试做类型检查
+nsh check --format json      # 检查 ext/kanon-native 并对 TSX 代码和测试做类型检查（CI 强制零错误零警告）
 nsh build                    # 编译 native crate 并打包 App.tsx 到 .nsh/out/
-nsh test                     # 运行 ext/kanon-native 的 cargo test 与全部 *.test.tsx 套件
+biome check .                # 检查 TSX/TS/JSON 代码格式与 lint（Biome 2.6.12）
+nsh test                     # 运行 ext/kanon-native 的 cargo test、src/**/*.test.ts 与 tests/*.test.tsx
 nsh package --target windows # 在 macOS 上改用 --target macos --arch universal --sign -
 ```
 
@@ -44,18 +45,22 @@ NSH 生成的文件位于 `.nsh/`（包括 `.nsh/types/kanon-native.d.ts`、runn
 
 ## 按改动选择测试
 
-| 改动 | 从哪里开始 |
-| --- | --- |
-| 工作区规则、SQLite 读写、迁移或备份恢复 | [ext/kanon-native/tests/workspace.rs](ext/kanon-native/tests/workspace.rs) 通过公开的 `Workspace` 接口操作隔离的 SQLite 文件。 |
-| `kanon-native` 原生桥接与 `.d.ts` 导出契约 | [ext/kanon-native/tests/bridge.rs](ext/kanon-native/tests/bridge.rs) 与 [ext/kanon-native/tests/declarations.rs](ext/kanon-native/tests/declarations.rs) 验证实例生命周期、零未文档化导出及最终三项导出符号（`DocumentCanvas`、`KanonRuntime`、`KanonWorkspace`）。 |
-| 工作台交互、视图、拖拽、快捷键与时钟 | `tests/*.test.tsx` 模块化测试套件（经 `nsh test` 运行）：如 [acceptance](tests/acceptance.test.tsx)、[planning-controls](tests/planning-controls.test.tsx)、[virtualized-lists](tests/virtualized-lists.test.tsx)、[quick-notes-calendar](tests/quick-notes-calendar.test.tsx)、[collections-controls](tests/collections-controls.test.tsx)、[knowledge-controls](tests/knowledge-controls.test.tsx)、[projects](tests/projects.test.tsx)、[document](tests/document.test.tsx)、[appearance](tests/appearance.test.tsx)、[dnd](tests/dnd.test.tsx)、[dialogs](tests/dialogs.test.tsx)、[palette-search](tests/palette-search.test.tsx)、[workbench-shortcuts](tests/workbench-shortcuts.test.tsx)、[desktop-integration](tests/desktop-integration.test.tsx)、[live-clock](tests/live-clock.test.tsx)、[ui-controls](tests/ui-controls.test.tsx) 与 [App.test.tsx](App.test.tsx)。 |
-| 原生输入法组合与焦点 | [EditorComposition.test.tsx](EditorComposition.test.tsx) 覆盖文档输入法确认和返回编辑器后的焦点，[CI 的 macOS 与 Windows 步骤](.github/workflows/ci.yml)分别通过 `--target macos` 与 `--target windows` 在原生窗口中运行它。 |
+Kanon 采用 4 层测试金字塔：
+
+| 层级 / 改动                                        | 从哪里开始                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. 纯 TS 状态、路由、快捷键、日期与解析逻辑        | 与源码同目录的 `src/**/*.test.ts`（`tabs`、`shell`、`keymap`、`menus`、`reminders`、`date`、`quick-notes/parse`、`kb/tree`）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 2. 工作区规则、SQLite 读写、编辑锁、迁移或备份恢复 | [ext/kanon-native/tests/workspace.rs](ext/kanon-native/tests/workspace.rs)、[ext/kanon-native/tests/bridge.rs](ext/kanon-native/tests/bridge.rs)、[ext/kanon-native/tests/declarations.rs](ext/kanon-native/tests/declarations.rs) 与 `src/` 内 Rust 单测（含 `bridge/editor_locks.rs`）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 3. 工作台交互、视图、拖拽、快捷键、时钟与桥接契约  | `tests/*.test.tsx` 模块化测试套件（经 `nsh test` 运行，默认通过 `KanonWorkspace.open` 直接造数）：[planning-controls](tests/planning-controls.test.tsx)、[virtualized-lists](tests/virtualized-lists.test.tsx)、[quick-notes-calendar](tests/quick-notes-calendar.test.tsx)、[collections-controls](tests/collections-controls.test.tsx)、[knowledge-controls](tests/knowledge-controls.test.tsx)、[projects](tests/projects.test.tsx)、[document](tests/document.test.tsx)、[bridge](tests/bridge.test.tsx)、[appearance](tests/appearance.test.tsx)、[dnd](tests/dnd.test.tsx)、[dialogs](tests/dialogs.test.tsx)、[palette-search](tests/palette-search.test.tsx)、[workbench-shortcuts](tests/workbench-shortcuts.test.tsx)、[desktop-integration](tests/desktop-integration.test.tsx)、[live-clock](tests/live-clock.test.tsx)、[ui-controls](tests/ui-controls.test.tsx) 与 [App.test.tsx](App.test.tsx)。 |
+| 4. 端到端验收旅程与原生输入法组合                  | [tests/acceptance.test.tsx](tests/acceptance.test.tsx) 覆盖跨模块持久化旅程与窄窗 Escape 叠层；[EditorComposition.test.tsx](EditorComposition.test.tsx) 通过 `--target macos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | windows` 在原生窗口验证输入法确认与焦点。 |
 
 从仓库根目录运行以下示例：
 
 ```sh
-(cd ext/kanon-native && cargo clippy --all-targets -- -D warnings && cargo test)
+(cd ext/kanon-native && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test --test workspace)
+biome check .
 nsh test tests/acceptance.test.tsx
+nsh test App.test.tsx --trace                        # 检查首屏挂载批次数与无多余 set_tokens 刷新
 nsh test EditorComposition.test.tsx --target macos   # 先设 KANON_WORKSPACE_PATH 指向临时 SQLite 文件
 ```
 

@@ -58,11 +58,7 @@ export function OutlinePopover(props: {
       >
         <If
           when={props.headings.length > 0}
-          else={
-            <Text class="px-2 py-1 text-xs text-fg-muted">
-              添加标题后会显示大纲。
-            </Text>
-          }
+          else={<Text class="px-2 py-1 text-xs text-fg-muted">添加标题后会显示大纲。</Text>}
         >
           <View testID="document-outline-menu" class="flex-col gap-1">
             <Each of={props.headings} key={(item) => item.ordinal}>

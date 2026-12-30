@@ -24,12 +24,7 @@ export const PROJECT_COLORS: readonly { value: string; name: string }[] = [
 export const PROJECT_EMOJIS: readonly string[] = ["📌", "🚀", "🎯", "🛠", "🌱", "📦"];
 
 /** Ordered workflow statuses displayed in Project Task list and Kanban board. */
-export const PROJECT_STATUSES: readonly TaskStatusDto[] = [
-  "todo",
-  "doing",
-  "done",
-  "cancelled",
-];
+export const PROJECT_STATUSES: readonly TaskStatusDto[] = ["todo", "doing", "done", "cancelled"];
 
 /** Localized label for a Task workflow status. */
 export function statusLabel(status: TaskStatusDto): string {
@@ -180,8 +175,7 @@ export function resolveProjectLinkStatus(
   if (!target) return { kind: "unbound" };
 
   const bookInTrash = ws.trashedKnowledgeBases().some((book) => book.id === target.bookId);
-  const nodeInTrash =
-    target.groupNodeId !== null && ws.catalogNodeIsTrashed(target.groupNodeId);
+  const nodeInTrash = target.groupNodeId !== null && ws.catalogNodeIsTrashed(target.groupNodeId);
 
   if (bookInTrash) {
     const bookName = ws.knowledgeBase(target.bookId)?.name ?? "";
@@ -218,8 +212,6 @@ export function visibleProjectDocument(
 }
 
 /** Filters a Knowledge Base outline to pure grouping Catalog Nodes eligible for Project binding. */
-export function groupingCatalogEntries(
-  outline: readonly CatalogEntryDto[],
-): CatalogEntryDto[] {
+export function groupingCatalogEntries(outline: readonly CatalogEntryDto[]): CatalogEntryDto[] {
   return outline.filter((entry) => entry.node.documentId === null);
 }

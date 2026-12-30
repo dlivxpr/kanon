@@ -1,5 +1,6 @@
 import { cleanup, effect, Notifications } from "nsh";
 
+import { addDaysIso, parseHhMm } from "../shared/date";
 import { PREF_DAILY_DIGEST, PREF_DIGEST_TIME, PREF_DUE_REMINDER } from "../store/shell";
 import { workspaceClock, workspaceInstance } from "../store/workspace";
 
@@ -18,26 +19,6 @@ function parseLeadMinutes(value: string | null): number | null {
     default:
       return null;
   }
-}
-
-function parseHhMm(value: string | null): string | null {
-  if (!value) return null;
-  const match = /^(\d{2}):(\d{2})$/.exec(value.trim());
-  if (!match) return null;
-  const hour = Number(match[1]);
-  const minute = Number(match[2]);
-  if (hour > 23 || minute > 59) return null;
-  return `${match[1]}:${match[2]}`;
-}
-
-function addDaysIso(dateStr: string, days: number): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
-  if (!match) return dateStr;
-  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days));
-  const y = String(date.getUTCFullYear()).padStart(4, "0");
-  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(date.getUTCDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
 }
 
 /**
@@ -65,7 +46,9 @@ export function dueAtReminder(
  * Evaluates and dispatches due morning digest and Task due-time notifications
  * against the active workspace's current floating local clock.
  */
-export async function checkAndSendReminders(lastSentKey?: { value: string | null }): Promise<boolean> {
+export async function checkAndSendReminders(lastSentKey?: {
+  value: string | null;
+}): Promise<boolean> {
   const ws = workspaceInstance();
   if (!ws) return false;
 
@@ -101,7 +84,13 @@ export async function checkAndSendReminders(lastSentKey?: { value: string | null
   }
 
   const groups = ws.taskGroups(null);
-  const activeTasks = [...groups.overdue, ...groups.today, ...groups.upcoming, ...groups.inbox, ...groups.unscheduled];
+  const activeTasks = [
+    ...groups.overdue,
+    ...groups.today,
+    ...groups.upcoming,
+    ...groups.inbox,
+    ...groups.unscheduled,
+  ];
 
   let delivered = false;
   if (sendDigest) {

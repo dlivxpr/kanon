@@ -3,12 +3,11 @@ import { computed, mount, signal, Text, View } from "nsh";
 import { DocumentPage } from "../src/document";
 import { ContextPanel } from "../src/shell/context";
 import {
-  dispatchViewAction,
   DOCUMENT_FIND,
   DOCUMENT_REPLACE,
+  dispatchViewAction,
   TOGGLE_READ_EDIT,
 } from "../src/shell/keymap";
-import { TodayView } from "../src/today";
 import {
   activeTab,
   disposeWorkspaceStore,
@@ -26,6 +25,7 @@ import {
   workspaceRevision,
   workspaceToday,
 } from "../src/store";
+import { TodayView } from "../src/today";
 
 export interface DocumentProbeState {
   bookId: number;
@@ -53,8 +53,12 @@ async function bootstrapProbe(): Promise<void> {
   if (existingBooks.length > 0) {
     bookId = existingBooks[0].id;
     const outline = ws.catalogOutline(bookId);
-    docId = outline.find((e) => e.node.documentId !== null && e.node.title === "测试文档")?.node.documentId ?? 0;
-    otherDocId = outline.find((e) => e.node.documentId !== null && e.node.title === "关联目标文档")?.node.documentId ?? 0;
+    docId =
+      outline.find((e) => e.node.documentId !== null && e.node.title === "测试文档")?.node
+        .documentId ?? 0;
+    otherDocId =
+      outline.find((e) => e.node.documentId !== null && e.node.title === "关联目标文档")?.node
+        .documentId ?? 0;
     taskId = ws.tasksForDate(ws.clockSnapshot().today)[0]?.task.id ?? 0;
   } else {
     const book = ws.createKnowledgeBase("技术手册");
@@ -129,9 +133,7 @@ function DocumentProbeApp() {
       <Text testID="probe-snapshot" class="text-[1px] opacity-0">
         {probeSnapshot()}
       </Text>
-      <If when={probeError()}>
-        {(err) => <Text testID="probe-error">{err()}</Text>}
-      </If>
+      <If when={probeError()}>{(err) => <Text testID="probe-error">{err()}</Text>}</If>
 
       <View class="flex-row items-center gap-1 border-b border-border-subtle px-2 py-1">
         <Text
@@ -292,12 +294,11 @@ function DocumentProbeApp() {
 
       <If when={workspaceReady() && seedSignal() !== null}>
         <View class="min-h-0 flex-1 flex-row">
-          <DocumentPage
-            tabId={activeTab().id}
-            documentId={activeDocId()}
-            class="min-w-0 flex-1"
-          />
-          <View testID="mounted-today-sync" class="w-[340px] shrink-0 border-l border-border-subtle">
+          <DocumentPage tabId={activeTab().id} documentId={activeDocId()} class="min-w-0 flex-1" />
+          <View
+            testID="mounted-today-sync"
+            class="w-[340px] shrink-0 border-l border-border-subtle"
+          >
             <TodayView />
           </View>
           <If when={panelOpen()}>

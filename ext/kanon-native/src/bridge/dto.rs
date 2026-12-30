@@ -1370,6 +1370,17 @@ pub enum ColorSchemeMode {
     Dark,
 }
 
+/// Metadata for one starter Document template shared by Rust and TSX.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct DocumentTemplateDto {
+    /// Localized template title.
+    pub title: String,
+    /// Ordered top-level section headings inserted into a blank Document.
+    pub sections: Vec<String>,
+    /// Pre-rendered Markdown body produced from `sections`.
+    pub markdown: String,
+}
+
 /// Metadata for one curated main accent preset.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct AccentPresetDto {
@@ -1464,7 +1475,9 @@ fn parse_opt_time(value: Option<String>) -> Result<Option<LocalTime>, String> {
     value.as_deref().map(parse_time).transpose()
 }
 
-fn parse_date_patch(patch: Option<NullableStringPatch>) -> Result<Option<Option<LocalDate>>, String> {
+fn parse_date_patch(
+    patch: Option<NullableStringPatch>,
+) -> Result<Option<Option<LocalDate>>, String> {
     match patch {
         None => Ok(None),
         Some(NullableStringPatch::Clear) => Ok(Some(None)),
@@ -1472,7 +1485,9 @@ fn parse_date_patch(patch: Option<NullableStringPatch>) -> Result<Option<Option<
     }
 }
 
-fn parse_time_patch(patch: Option<NullableStringPatch>) -> Result<Option<Option<LocalTime>>, String> {
+fn parse_time_patch(
+    patch: Option<NullableStringPatch>,
+) -> Result<Option<Option<LocalTime>>, String> {
     match patch {
         None => Ok(None),
         Some(NullableStringPatch::Clear) => Ok(Some(None)),

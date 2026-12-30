@@ -1,8 +1,5 @@
 import { expect, test } from "nsh/test";
-import {
-  createIsolatedWorkspace,
-  floatingLocalTimeMs,
-} from "./support/workspace.ts";
+import { createIsolatedWorkspace, floatingLocalTimeMs } from "./support/workspace.ts";
 
 const QUICK_ADD = "text:添加任务，回车保存到所选日期";
 
@@ -59,12 +56,22 @@ test("Today date strip, quick-add to selected date, completion toggle, and resta
 
 test("Today Carryover preview and one-click Carryover preserve Due Date and Due Time across restart", async () => {
   const ctx = createIsolatedWorkspace("kanon-today-carryover");
-
-  const seed = await ctx.openApp("./planning-seed.probe.tsx", {
-    platform: "macos",
-  });
-  await seed.press("id:seed-carryover");
-  await seed.waitFor("text:carryover-done");
+  ctx.seed((ws) => {
+    ws.createTask({
+      title: "结转检查",
+      priority: "high",
+      scheduledDate: "2026-11-19",
+      scheduledTime: "08:30",
+      dueDate: "2026-11-22",
+      dueTime: "17:00",
+    });
+    ws.createTask({
+      title: "已完成昨日任务",
+      status: "done",
+      scheduledDate: "2026-11-19",
+      scheduledTime: "11:00",
+    });
+  }, "2026-11-19 08:30");
 
   const clockMs = floatingLocalTimeMs("2026-11-20 09:00");
   const app = await ctx.openApp("../App.tsx", {
@@ -106,12 +113,26 @@ test("Today Carryover preview and one-click Carryover preserve Due Date and Due 
 
 test("Upcoming multi-day stream switches list/board and updates live on workspace clock midnight", async () => {
   const ctx = createIsolatedWorkspace("kanon-upcoming-clock");
-
-  const seed = await ctx.openApp("./planning-seed.probe.tsx", {
-    platform: "macos",
-  });
-  await seed.press("id:seed-upcoming");
-  await seed.waitFor("text:upcoming-done");
+  ctx.seed((ws) => {
+    ws.createTask({
+      title: "明日规划",
+      priority: "high",
+      scheduledDate: "2026-11-21",
+      scheduledTime: "10:00",
+      dueDate: "2026-11-21",
+      dueTime: "18:00",
+    });
+    ws.createTask({
+      title: "周日复盘",
+      priority: "medium",
+      scheduledDate: "2026-11-22",
+    });
+    ws.createTask({
+      title: "下周发布",
+      priority: "low",
+      scheduledDate: "2026-11-25",
+    });
+  }, "2026-11-20 09:00");
 
   const app = await ctx.openApp("../App.tsx", {
     platform: "macos",
@@ -142,10 +163,9 @@ test("Upcoming multi-day stream switches list/board and updates live on workspac
   await app.clock!.fastForward(24 * 60 * 60 * 1000);
 
   // Now today is 2026-11-21, so 明日规划 drops out of Upcoming while later days remain.
-  await app.waitUntil(
-    () => !app.texts("id:upcoming-list").join(" ").includes("明日规划"),
-    { timeout: 3000 },
-  );
+  await app.waitUntil(() => !app.texts("id:upcoming-list").join(" ").includes("明日规划"), {
+    timeout: 3000,
+  });
   const afterMidnight = app.texts("id:upcoming-list").join(" ");
   expect(afterMidnight).toContain("周日复盘");
   expect(afterMidnight).toContain("下周发布");

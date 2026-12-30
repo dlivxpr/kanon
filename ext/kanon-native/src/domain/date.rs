@@ -73,11 +73,16 @@ impl LocalDate {
 
     /// Days since 1970-01-01 (Howard Hinnant's `days_from_civil`).
     pub fn days_from_civil(self) -> i64 {
-        let y = if self.month <= 2 { self.year - 1 } else { self.year } as i64;
+        let y = if self.month <= 2 {
+            self.year - 1
+        } else {
+            self.year
+        } as i64;
         let era = if y >= 0 { y } else { y - 399 } / 400;
         let yoe = y - era * 400;
         let month = self.month as i64;
-        let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + self.day as i64 - 1;
+        let doy =
+            (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + self.day as i64 - 1;
         let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
         era * 146097 + doe - 719468
     }
@@ -95,7 +100,11 @@ impl LocalDate {
         let mp = (5 * doy + 2) / 153;
         let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
         let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u8;
-        Self { year: if month <= 2 { y + 1 } else { y } as i32, month, day }
+        Self {
+            year: if month <= 2 { y + 1 } else { y } as i32,
+            month,
+            day,
+        }
     }
 
     /// 0 = Monday, 6 = Sunday.
@@ -110,7 +119,13 @@ impl LocalDate {
 
     /// `2026年11月20日 周五`.
     pub fn long_label(self) -> String {
-        format!("{}年{}月{}日 {}", self.year, self.month, self.day, self.weekday_label())
+        format!(
+            "{}年{}月{}日 {}",
+            self.year,
+            self.month,
+            self.day,
+            self.weekday_label()
+        )
     }
 }
 
@@ -162,7 +177,10 @@ impl LocalDateTime {
     /// Parses `YYYY-MM-DD HH:MM`.
     pub fn parse(text: &str) -> Option<Self> {
         let (date, time) = text.split_once(' ')?;
-        Some(Self { date: LocalDate::parse(date)?, time: LocalTime::parse(time)? })
+        Some(Self {
+            date: LocalDate::parse(date)?,
+            time: LocalTime::parse(time)?,
+        })
     }
 }
 
@@ -214,9 +232,18 @@ mod tests {
     #[test]
     fn computes_weekdays() {
         // 2026-11-20 is a Friday.
-        assert_eq!(LocalDate::parse("2026-11-20").unwrap().weekday_label(), "周五");
-        assert_eq!(LocalDate::parse("2026-11-16").unwrap().weekday_label(), "周一");
-        assert_eq!(LocalDate::parse("2026-11-22").unwrap().weekday_label(), "周日");
+        assert_eq!(
+            LocalDate::parse("2026-11-20").unwrap().weekday_label(),
+            "周五"
+        );
+        assert_eq!(
+            LocalDate::parse("2026-11-16").unwrap().weekday_label(),
+            "周一"
+        );
+        assert_eq!(
+            LocalDate::parse("2026-11-22").unwrap().weekday_label(),
+            "周日"
+        );
     }
 
     #[test]
@@ -226,7 +253,10 @@ mod tests {
         let a = LocalDateTime::parse("2026-11-20 09:30").unwrap();
         let b = LocalDateTime::parse("2026-11-20 09:31").unwrap();
         assert!(a < b);
-        assert!(LocalDateTime::parse("2026-11-20 23:59").unwrap() < LocalDateTime::parse("2026-11-21 00:00").unwrap());
+        assert!(
+            LocalDateTime::parse("2026-11-20 23:59").unwrap()
+                < LocalDateTime::parse("2026-11-21 00:00").unwrap()
+        );
     }
 
     #[test]

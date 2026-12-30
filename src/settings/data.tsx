@@ -1,6 +1,6 @@
 import { KanonWorkspace } from "kanon-native";
 import { platform, signal, Text, View } from "nsh";
-import { FileDialog, revealPath } from "nsh/desktop";
+import { FileDialog, isAvailable, revealPath } from "nsh/desktop";
 
 import {
   liveKnowledgeBases,
@@ -92,9 +92,7 @@ function WorkspaceStatusCard() {
   return (
     <SettingsCard>
       <SectionHeading label="本地工作区状态" />
-      <Text class="text-sm text-fg-muted">
-        数据不会上传。备份可单独打开，不会覆盖当前工作区。
-      </Text>
+      <Text class="text-sm text-fg-muted">数据不会上传。备份可单独打开，不会覆盖当前工作区。</Text>
       <If when={dbPath()}>
         {(path) => (
           <View class="flex-row items-center gap-2">
@@ -132,7 +130,7 @@ export function DataPage() {
   const notice = signal<DataNotice | null>(null);
 
   const runExport = () => {
-    if (busy()) return;
+    if (!isAvailable || busy()) return;
     busy.set(true);
     notice.set(null);
     void (async () => {
@@ -173,7 +171,7 @@ export function DataPage() {
   };
 
   const runRestore = () => {
-    if (busy()) return;
+    if (!isAvailable || busy()) return;
     busy.set(true);
     notice.set(null);
     void (async () => {
@@ -232,7 +230,7 @@ export function DataPage() {
   };
 
   const runImport = (bookId: number) => {
-    if (busy()) return;
+    if (!isAvailable || busy()) return;
     busy.set(true);
     notice.set(null);
     void (async () => {
@@ -273,12 +271,7 @@ export function DataPage() {
         title="导出完整备份（SQLite）"
         description="包含知识库、文档、项目、任务、小记、历史版本、回收站和偏好设置。请选择一个新文件名。"
         control={
-          <Button
-            variant="primary"
-            label="导出备份"
-            disabled={busy()}
-            onPress={runExport}
-          />
+          <Button variant="primary" label="导出备份" disabled={busy()} onPress={runExport} />
         }
       />
 
@@ -286,12 +279,7 @@ export function DataPage() {
         title="恢复工作区备份"
         description="选择备份并保存为新文件。原工作区与备份均保持不变。"
         control={
-          <Button
-            variant="soft"
-            label="恢复到新副本…"
-            disabled={busy()}
-            onPress={runRestore}
-          />
+          <Button variant="soft" label="恢复到新副本…" disabled={busy()} onPress={runRestore} />
         }
       />
 
@@ -310,12 +298,7 @@ export function DataPage() {
               }
             >
               <Each of={liveKnowledgeBases()} key={(book) => book.id}>
-                {(book) => (
-                  <MenuItem
-                    label={book().name}
-                    onSelect={() => runImport(book().id)}
-                  />
-                )}
+                {(book) => <MenuItem label={book().name} onSelect={() => runImport(book().id)} />}
               </Each>
             </Menu>
             <If when={liveKnowledgeBases().length === 0}>
@@ -334,14 +317,14 @@ export function DataPage() {
             >
               {item().message}
             </Text>
-            <If when={item().revealTarget}>
+            <If when={isAvailable && item().revealTarget}>
               {(path) => (
                 <Button
                   testID="reveal-export-path"
                   variant="soft"
                   label={revealLabel()}
                   onPress={() => {
-                    void revealPath(path());
+                    void revealPath(path() as string);
                   }}
                 />
               )}

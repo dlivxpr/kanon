@@ -1,14 +1,5 @@
 import type { CatalogEntryDto, CatalogNodeDto } from "kanon-native";
-import {
-  computed,
-  List,
-  signal,
-  Text,
-  untracked,
-  View,
-  type InputRef,
-  type ListRef,
-} from "nsh";
+import { computed, type InputRef, List, type ListRef, signal, Text, untracked, View } from "nsh";
 
 import {
   fallbackTabsForTrashedNodes,
@@ -37,6 +28,11 @@ import {
 } from "../ui";
 import {
   ancestorIds,
+  type CatalogDropTarget,
+  type CatalogDropZone,
+  type CatalogFocus,
+  type CatalogNav,
+  type CatalogNodeDragPayload,
   canDropCatalogNode,
   catalogDropZone,
   commitCatalogDrop,
@@ -47,16 +43,10 @@ import {
   scopeToSubtree,
   subtreeDocumentIds,
   visibleEntries,
-  type CatalogDropTarget,
-  type CatalogDropZone,
-  type CatalogFocus,
-  type CatalogNav,
-  type CatalogNodeDragPayload,
 } from "./tree";
 
 type PendingCreate =
-  | { kind: "document"; parentId: number | null }
-  | { kind: "group"; parentId: number | null };
+  { kind: "document"; parentId: number | null } | { kind: "group"; parentId: number | null };
 
 function BookSwitcher(props: { bookId: number }) {
   const books = computed(() => {
@@ -77,10 +67,10 @@ function BookSwitcher(props: { bookId: number }) {
           accessibilityLabel="切换知识库"
           class="min-h-7.5 min-w-0 flex-1 flex-row items-center justify-start gap-2 rounded-(--radius-row) bg-transparent px-2 py-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
         >
-          <Text class="text-[13px]">{current()?.icon ?? "📕"}</Text>
+          <Text class="text-sm">{current()?.icon ?? "📕"}</Text>
           <Text
             style={{ numberOfLines: 1 }}
-            class="min-w-0 flex-1 text-[13px] font-semibold text-fg-primary"
+            class="min-w-0 flex-1 text-sm font-semibold text-fg-primary"
           >
             {current()?.name ?? "知识库"}
           </Text>
@@ -142,7 +132,7 @@ function HomeRow(props: {
         }`}
       >
         <Icon name="home" size={14} color={active() ? "accent-ink" : "fg-muted"} />
-        <Text class={`text-[13px] ${active() ? "text-accent-ink" : "text-fg-muted"}`}>首页</Text>
+        <Text class={`text-sm ${active() ? "text-accent-ink" : "text-fg-muted"}`}>首页</Text>
       </BareButton>
     </View>
   );
@@ -188,10 +178,7 @@ function NodeMenuItems(props: {
         onSelect={() => moveCatalogNodeToTop(requireWorkspace(), props.nodeId())}
       />
       <MenuSeparator />
-      <MenuDangerItem
-        label="移入回收站"
-        onSelect={() => props.onTrashNode(props.nodeId())}
-      />
+      <MenuDangerItem label="移入回收站" onSelect={() => props.onTrashNode(props.nodeId())} />
     </>
   );
 }
@@ -281,12 +268,7 @@ function CatalogRow(props: {
         <DragPreviewCapsule icon={isDocument() ? "document" : "folder"} label={title()} />
       }
       canDrop={(value) =>
-        canDropCatalogNode(
-          value,
-          props.bookId,
-          untracked(nodeId),
-          untracked(props.outline),
-        )
+        canDropCatalogNode(value, props.bookId, untracked(nodeId), untracked(props.outline))
       }
       onDragEnter={(e) => {
         if (isCatalogNodeDrag(e.value)) {
@@ -296,14 +278,7 @@ function CatalogRow(props: {
       onDragOver={(e) => {
         if (isCatalogNodeDrag(e.value)) {
           const targetId = untracked(nodeId);
-          if (
-            canDropCatalogNode(
-              e.value,
-              props.bookId,
-              targetId,
-              untracked(props.outline),
-            )
-          ) {
+          if (canDropCatalogNode(e.value, props.bookId, targetId, untracked(props.outline))) {
             props.onDragOverNode(e.value.nodeId, targetId, catalogDropZone(e.y, e.height));
           }
         }
@@ -313,11 +288,7 @@ function CatalogRow(props: {
       }}
       onDrop={(e) => {
         if (isCatalogNodeDrag(e.value)) {
-          props.onDropOnNode(
-            e.value.nodeId,
-            untracked(nodeId),
-            catalogDropZone(e.y, e.height),
-          );
+          props.onDropOnNode(e.value.nodeId, untracked(nodeId), catalogDropZone(e.y, e.height));
         }
       }}
       style={{
@@ -376,7 +347,7 @@ function CatalogRow(props: {
               class="min-w-0 flex-1 flex-row items-center justify-start gap-2 focus-visible:outline-2 focus-visible:outline-accent-ink"
             >
               <Icon name={isDocument() ? "document" : "folder"} size={14} color="fg-muted" />
-              <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-[13px] text-fg-primary">
+              <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-sm text-fg-primary">
                 {title()}
               </Text>
             </BareButton>
@@ -411,9 +382,7 @@ function CatalogRow(props: {
         </BareButton>
         <Menu
           popupClass="w-[180px]"
-          trigger={
-            <PanelIconButton icon="more" label="节点菜单" onPress={() => {}} />
-          }
+          trigger={<PanelIconButton icon="more" label="节点菜单" onPress={() => {}} />}
         >
           <NodeMenuItems
             bookId={props.bookId}
@@ -654,7 +623,7 @@ export function CatalogSidebar(props: {
           }
         >
           <View class="flex-col gap-1">
-            <Text class="text-[11px] text-fg-muted">{pendingMeta().label}</Text>
+            <Text class="text-xs text-fg-muted">{pendingMeta().label}</Text>
             <View class="flex-row items-center gap-1">
               <SubmitField
                 ref={(node) => (createRef = node)}
@@ -697,19 +666,14 @@ export function CatalogSidebar(props: {
           onDismissOverlay={dismissOverlay}
         />
         <View class="flex-row items-center gap-1">
-          <Text class="min-w-0 flex-1 text-[11px] text-fg-muted">{headerTitle()}</Text>
-          <If
-            when={props.focus.kind === "document"}
-            else={<View class="w-6.5" />}
-          >
+          <Text class="min-w-0 flex-1 text-xs text-fg-muted">{headerTitle()}</Text>
+          <If when={props.focus.kind === "document"} else={<View class="w-6.5" />}>
             <PanelIconButton icon="locate" label="定位当前文档" onPress={locateCurrent} />
           </If>
           <PanelIconButton
             icon={allExpanded() ? "collapseAll" : "expandAll"}
             label={allExpanded() ? "全部收起" : "全部展开"}
-            onPress={() =>
-              requireWorkspace().setCatalogExpandedAll(props.bookId, !allExpanded())
-            }
+            onPress={() => requireWorkspace().setCatalogExpandedAll(props.bookId, !allExpanded())}
           />
         </View>
       </View>
@@ -763,12 +727,8 @@ export function CatalogSidebar(props: {
             onSetRenameDraft={(id, text) =>
               renameDrafts.update((prev) => ({ ...prev, [id]: text }))
             }
-            onStartChildDoc={(parentId) =>
-              pending.set({ kind: "document", parentId })
-            }
-            onStartChildGroup={(parentId) =>
-              pending.set({ kind: "group", parentId })
-            }
+            onStartChildDoc={(parentId) => pending.set({ kind: "document", parentId })}
+            onStartChildGroup={(parentId) => pending.set({ kind: "group", parentId })}
             onStartRename={(id, currentTitle) => {
               renameDrafts.update((prev) => ({ ...prev, [id]: currentTitle }));
               renamingId.set(id);
@@ -805,7 +765,14 @@ export function CatalogSidebar(props: {
             }}
             onDropOnNode={(draggedId, targetId, zone) => {
               const entries = untracked(outline);
-              if (canDropCatalogNode({ kind: "kanon-catalog-node", bookId: props.bookId, nodeId: draggedId }, props.bookId, targetId, entries)) {
+              if (
+                canDropCatalogNode(
+                  { kind: "kanon-catalog-node", bookId: props.bookId, nodeId: draggedId },
+                  props.bookId,
+                  targetId,
+                  entries,
+                )
+              ) {
                 commitCatalogDrop(requireWorkspace(), entries, draggedId, {
                   nodeId: targetId,
                   zone,
@@ -821,7 +788,7 @@ export function CatalogSidebar(props: {
       <If when={trashedNodes().length > 0}>
         <View class="flex-col gap-1 border-t border-border-subtle p-2">
           <SectionHeading label="最近删除" />
-          <Text class="text-[11px] text-fg-muted">恢复会带回它的整个子树</Text>
+          <Text class="text-xs text-fg-muted">恢复会带回它的整个子树</Text>
           <Each of={trashedNodes()} key={(node) => node.id}>
             {(node) => (
               <View class="flex-row items-center gap-2 px-2 py-1">
@@ -830,10 +797,7 @@ export function CatalogSidebar(props: {
                   size={13}
                   color="fg-muted"
                 />
-                <Text
-                  style={{ numberOfLines: 1 }}
-                  class="min-w-0 flex-1 text-xs text-fg-muted"
-                >
+                <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-xs text-fg-muted">
                   {node().title}
                 </Text>
                 <BareButton

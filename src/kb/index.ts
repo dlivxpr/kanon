@@ -4,6 +4,11 @@ export { CatalogSidebar } from "./catalog-sidebar";
 export { BookEditForm, KbShelfView } from "./shelf";
 export {
   ancestorIds,
+  type CatalogDropTarget,
+  type CatalogDropZone,
+  type CatalogFocus,
+  type CatalogNav,
+  type CatalogNodeDragPayload,
   canDropCatalogNode,
   catalogDropZone,
   commitCatalogDrop,
@@ -13,9 +18,4 @@ export {
   scopeToSubtree,
   subtreeDocumentIds,
   visibleEntries,
-  type CatalogDropTarget,
-  type CatalogDropZone,
-  type CatalogFocus,
-  type CatalogNav,
-  type CatalogNodeDragPayload,
 } from "./tree";
