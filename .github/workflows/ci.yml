@@ -197,8 +197,10 @@ jobs:
       - name: nsh check (zero errors, zero warnings)
         shell: pwsh
         run: |
-          $raw = nsh check --format json
+          $raw = (nsh check --format json) -join "`n"
+          $exitCode = $LASTEXITCODE
           Write-Host $raw
+          if ($exitCode -ne 0) { exit $exitCode }
           $report = $raw | ConvertFrom-Json
           if (-not $report.ok -or $report.errors -ne 0 -or $report.warnings -ne 0) {
             throw "nsh check reported errors or warnings"
@@ -207,8 +209,12 @@ jobs:
       - name: nsh build (zero warnings)
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Continue'
           $output = (nsh build 2>&1) | Out-String
+          $exitCode = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
           Write-Host $output
+          if ($exitCode -ne 0) { exit $exitCode }
           if ($output -match '(?im)(^|\s)(warn|warning):|undocumented') {
             throw 'nsh build emitted warnings'
           }
@@ -222,7 +228,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -277,7 +283,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -306,10 +312,12 @@ jobs:
         run: |
           if ('${{ github.event_name }}' -eq 'pull_request') {
             nsh test --changed "origin/${{ github.base_ref }}" --junit test-results.xml
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             nsh test --junit test-results.xml
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             nsh test App.test.tsx --trace
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
       - name: Upload JUnit results
