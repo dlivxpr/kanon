@@ -1,19 +1,19 @@
-import { Clipboard, type ClipboardWrite, openUrl, signal, Text, View } from "nsh";
+import { appInfo, Clipboard, type ClipboardWrite, openUrl, signal, Text, View } from "nsh";
 
 import { Button, DialogCard, Icon, SectionHeading } from "../ui";
 import { PreferenceRow, SettingsCard } from "./controls";
 
-// Matches `nsh.json` app metadata.
-const APP_VERSION = "0.1.0";
-const APP_BUILD = 1;
-const APP_ID = "io.github.dlivxpr.kanon";
 const RELEASES_URL = "https://github.com/dlivxpr/kanon/releases";
 
 /** Settings About subpage with version info, changelog dialog, external releases link, and clipboard copy. */
 export function AboutPage() {
-  const versionLabel = `v${APP_VERSION} · Build ${APP_BUILD}`;
-  const versionInfo = `Kanon ${versionLabel} · ${APP_ID}`;
-  const notesTitle = `更新日志 · v${APP_VERSION}`;
+  const info = appInfo();
+  const appVersion = info.version ?? "—";
+  const appId = info.id ?? "—";
+  const versionLabel =
+    typeof info.build === "number" ? `v${appVersion} · Build ${info.build}` : `v${appVersion}`;
+  const versionInfo = `Kanon ${versionLabel} · ${appId}`;
+  const notesTitle = `更新日志 · v${appVersion}`;
 
   const notesOpen = signal(false);
   const copying = signal(false);
@@ -90,7 +90,7 @@ export function AboutPage() {
           </View>
           <View class="flex-row flex-wrap justify-between gap-2">
             <Text class="text-sm text-fg-muted">应用标识</Text>
-            <Text class="text-sm text-fg-primary">{APP_ID}</Text>
+            <Text class="text-sm text-fg-primary">{appId}</Text>
           </View>
           <View class="flex-row flex-wrap justify-between gap-2">
             <Text class="text-sm text-fg-muted">数据模式</Text>

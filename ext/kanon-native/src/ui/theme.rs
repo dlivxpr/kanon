@@ -565,10 +565,10 @@ pub const MOTION_INSTANT_MS: f32 = 120.0;
 /// Press scales, checkbox checks, tab open/close.
 pub const MOTION_FAST_MS: f32 = 180.0;
 
-/// A transition duration that collapses to instant under
-/// `prefers-reduced-motion`.
-pub fn ms(duration: f32) -> impl Fn() -> f32 + 'static {
-    move || if reduce_motion() { 0.0 } else { duration }
+/// Transition duration token (NSH 0.12 collapses transitions natively under
+/// `prefers-reduced-motion`).
+pub fn ms(duration: f32) -> f32 {
+    duration
 }
 
 #[cfg(test)]

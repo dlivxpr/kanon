@@ -116,6 +116,7 @@ function RenameTagDialog(props: {
           placeholder="新名称"
           error={failed() ? "标签未能保存，请重试。" : null}
           autoCorrect={false}
+          spellCheck={false}
           returnKeyType="done"
           onChange={(value) => {
             draft.set(value);

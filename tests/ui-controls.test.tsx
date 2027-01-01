@@ -126,4 +126,31 @@ test("ui controls: buttons, field validation, switch, checkbox, task circle, tab
   app.onDialog(() => "删除");
   await app.press("label:触发确认框");
   await app.waitUntil(() => app.texts("id:alert-result")[0] === "confirmed");
+
+  // Non-prose Field accepts autoCorrect={false} and spellCheck={false}.
+  await app.type("id:non-prose-field", "nsh-0.12");
+  expect(app.value("id:non-prose-field")).toBe("nsh-0.12");
+});
+
+test("ui motion: reducedMotion opens and dismisses dialogs, popovers, and task checks cleanly", async () => {
+  const app = await openKanon(HARNESS, {
+    width: 1280,
+    height: 900,
+    platform: "macos",
+    reducedMotion: true,
+  });
+  await app.waitFor("id:controls-panel");
+
+  await app.press("id:task-circle");
+  expect(app.texts("id:task-done-val")[0]).toBe("true");
+
+  await app.press("label:打开浮层");
+  await app.waitFor("text:浮层内容");
+  await app.keyboard.press("escape");
+  await app.waitFor("text:浮层内容", { state: "gone" });
+
+  await app.press("label:打开对话框");
+  await app.waitFor("role:dialog[新建示例]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:dialog[新建示例]", { state: "gone" });
 });

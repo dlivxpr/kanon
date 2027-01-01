@@ -165,6 +165,7 @@ function QuickNoteComposer() {
         accessibilityLabel="小记标签"
         placeholder="# 添加标签，逗号分隔"
         autoCorrect={false}
+        spellCheck={false}
         value={tags()}
         onChange={(e) => tags.set(e.value)}
       />
@@ -436,6 +437,7 @@ function NoteStream(props: { archived: boolean; onConvert: (noteId: number) => v
         accessibilityLabel="搜索小记或标签"
         placeholder="搜索小记或标签…"
         autoCorrect={false}
+        spellCheck={false}
         value={query()}
         onChange={(e) => query.set(e.value)}
       />
