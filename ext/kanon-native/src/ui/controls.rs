@@ -108,17 +108,13 @@ pub(crate) fn popup_surface<S: Styled>(s: S) -> S {
         .ease_out()
 }
 
-/// Shared popover wrapper with consistent popup surface and fade motion.
+/// Shared popover wrapper with consistent popup surface and fade motion
+/// (NSH 0.12 honors Reduce Motion natively on popup starting/ending styles).
 pub(crate) fn app_popover() -> PopoverElement {
     nsh_base::popover()
         .popup_style(popup_surface)
-        .popup_starting_style(|s| s.opacity(popup_fade_opacity()))
-        .popup_ending_style(|s| s.opacity(popup_fade_opacity()))
-}
-
-/// Reactive starting/ending opacity for popup fade transitions under `reduce_motion()`.
-pub(crate) fn popup_fade_opacity() -> impl Fn() -> f32 + Copy + 'static {
-    move || if reduce_motion() { 1.0_f32 } else { 0.0_f32 }
+        .popup_starting_style(|s| s.opacity(0.0))
+        .popup_ending_style(|s| s.opacity(0.0))
 }
 
 /// The app's shared popup menu wrapper with consistent surface, shadow, and fade motion.
@@ -126,8 +122,8 @@ pub(crate) fn app_menu() -> nsh_base::MenuElement {
     nsh_base::menu()
         .offset(px(4.0))
         .popup_style(popup_surface)
-        .popup_starting_style(|s| s.opacity(popup_fade_opacity()))
-        .popup_ending_style(|s| s.opacity(popup_fade_opacity()))
+        .popup_starting_style(|s| s.opacity(0.0))
+        .popup_ending_style(|s| s.opacity(0.0))
 }
 
 /// Base styled row for popup menu items.

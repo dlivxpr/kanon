@@ -7,11 +7,8 @@ pub const BASE_MS: f32 = 240.0;
 const TOOLBAR_ENTER_DISTANCE: f32 = -4.0;
 
 fn entering(spec: MotionSpec) -> Motion {
-    if reduce_motion() {
-        motion()
-    } else {
-        motion().entering(spec)
-    }
+    // NSH 0.12 `Motion::play` honors Reduce Motion natively.
+    motion().entering(spec)
 }
 
 pub fn toolbar_enter() -> Motion {

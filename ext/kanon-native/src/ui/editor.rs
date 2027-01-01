@@ -139,6 +139,7 @@ pub(crate) fn insert_search(
         },
     )
     .auto_correct(false)
+    .spell_check(false)
     .element_ref(&field)
     .label("搜索插入内容")
     .flex_none()
@@ -424,6 +425,7 @@ pub(crate) fn find_input(
     bare_input()
         .element_ref(&field_ref)
         .auto_correct(false)
+        .spell_check(false)
         .value(value)
         .on_change(on_change)
         .on_submit(move |text: &str| {

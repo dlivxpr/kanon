@@ -2384,6 +2384,7 @@ fn task_card_picker(
                     bare_input()
                         .auto_focus(true)
                         .auto_correct(false)
+                        .spell_check(false)
                         .value(move || filter.get())
                         .on_change(move |text: &str| filter.set(text.to_owned()))
                         .placeholder("搜索任务，点选插入关联任务卡片")

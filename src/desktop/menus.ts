@@ -1,4 +1,4 @@
-import { platform } from "nsh";
+import { effect, platform } from "nsh";
 import { isAvailable, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 
 import {
@@ -34,8 +34,21 @@ export interface DesktopMenuActions {
   cycleTab: () => void;
 }
 
+/** Reactive workbench flags mirrored onto the macOS application menu bar. */
+export interface DesktopMenuState {
+  isDocumentRoute: boolean;
+  canCloseTab: boolean;
+  canReopenTab: boolean;
+  sidebarVisible: boolean;
+  panelVisible: boolean;
+  canCycleTab: boolean;
+}
+
 /** Builds the 6-menu macOS application bar spec wired to `src/shell/keymap.ts`. */
-export function buildApplicationMenu(actions: DesktopMenuActions): MenuItem[] {
+export function buildApplicationMenu(
+  actions: DesktopMenuActions,
+  state?: DesktopMenuState,
+): MenuItem[] {
   const sc = (action: Parameters<typeof primaryShortcut>[0]) => primaryShortcut(action, true);
   return [
     {
@@ -66,8 +79,18 @@ export function buildApplicationMenu(actions: DesktopMenuActions): MenuItem[] {
           ],
         },
         { type: "separator" },
-        { label: "恢复刚关闭的标签页", shortcut: sc(REOPEN_TAB), onSelect: actions.reopenTab },
-        { label: "关闭标签页", shortcut: sc(CLOSE_TAB), onSelect: actions.closeActiveTab },
+        {
+          label: "恢复刚关闭的标签页",
+          shortcut: sc(REOPEN_TAB),
+          disabled: state ? !state.canReopenTab : false,
+          onSelect: actions.reopenTab,
+        },
+        {
+          label: "关闭标签页",
+          shortcut: sc(CLOSE_TAB),
+          disabled: state ? !state.canCloseTab : false,
+          onSelect: actions.closeActiveTab,
+        },
         { type: "separator" },
         { label: "导出工作区备份…", onSelect: actions.exportBackup },
       ],
@@ -86,11 +109,13 @@ export function buildApplicationMenu(actions: DesktopMenuActions): MenuItem[] {
         {
           label: "查找…",
           shortcut: sc(DOCUMENT_FIND),
+          disabled: state ? !state.isDocumentRoute : false,
           onSelect: () => dispatchViewAction(DOCUMENT_FIND),
         },
         {
           label: "查找并替换…",
           shortcut: sc(DOCUMENT_REPLACE),
+          disabled: state ? !state.isDocumentRoute : false,
           onSelect: () => dispatchViewAction(DOCUMENT_REPLACE),
         },
       ],
@@ -103,16 +128,19 @@ export function buildApplicationMenu(actions: DesktopMenuActions): MenuItem[] {
         {
           label: "折叠或展开主导航",
           shortcut: sc(TOGGLE_SIDEBAR),
+          checked: state?.sidebarVisible,
           onSelect: actions.toggleSidebar,
         },
         {
           label: "展开或收起上下文面板",
           shortcut: sc(TOGGLE_PANEL),
+          checked: state?.panelVisible,
           onSelect: actions.togglePanel,
         },
         {
           label: "切换阅读与编辑态",
           shortcut: sc(TOGGLE_READ_EDIT),
+          disabled: state ? !state.isDocumentRoute : false,
           onSelect: () => dispatchViewAction(TOGGLE_READ_EDIT),
         },
       ],
@@ -124,7 +152,12 @@ export function buildApplicationMenu(actions: DesktopMenuActions): MenuItem[] {
         { role: "zoom" },
         { role: "toggleFullScreen" },
         { type: "separator" },
-        { label: "切换到下一个标签页", shortcut: sc(CYCLE_TAB), onSelect: actions.cycleTab },
+        {
+          label: "切换到下一个标签页",
+          shortcut: sc(CYCLE_TAB),
+          disabled: state ? !state.canCycleTab : false,
+          onSelect: actions.cycleTab,
+        },
         { type: "separator" },
         { role: "close" },
       ],
@@ -151,11 +184,16 @@ export function buildDockMenu(actions: DesktopMenuActions): MenuItem[] {
   ];
 }
 
-/** Registers the macOS native application menu and Dock menu (no-op off macOS). */
-export function registerDesktopMenus(actions: DesktopMenuActions): void {
+/** Registers the macOS native application menu (reactively when `readState` is provided) and Dock menu (no-op off macOS). */
+export function registerDesktopMenus(
+  actions: DesktopMenuActions,
+  readState?: () => DesktopMenuState,
+): void {
   if (!isAvailable || platform.os !== "macos") {
     return;
   }
   Menu.setDockMenu(buildDockMenu(actions));
-  Menu.setApplicationMenu(buildApplicationMenu(actions));
+  effect(() => {
+    Menu.setApplicationMenu(buildApplicationMenu(actions, readState?.()));
+  });
 }

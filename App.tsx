@@ -1,5 +1,5 @@
 import { KanonRuntime } from "kanon-native";
-import { ErrorBoundary, Loading, mount, resource, Text, View } from "nsh";
+import { ErrorBoundary, Loading, mount, platform, resource, Text, View } from "nsh";
 import { Window, type WindowRef } from "nsh/desktop";
 
 import { handleMainWindowClosePress } from "./src/desktop";
@@ -91,7 +91,12 @@ export function App() {
       closeOnPress={false}
       defaultSize={{ width: 1200, height: 800 }}
       minSize={{ width: 640, height: 480 }}
-      titleBar={{ style: "hidden", height: 56 }}
+      smoothWheel={true}
+      titleBar={
+        platform.os === "macos"
+          ? { style: "hidden", height: 56, controlsOffset: { x: 21, y: 21 } }
+          : { style: "hidden", height: 56 }
+      }
       ref={(ref) => {
         mainWindow = ref;
       }}

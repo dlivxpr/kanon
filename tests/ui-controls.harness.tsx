@@ -46,6 +46,7 @@ const pressCount = signal(0);
 const lastAction = signal("none");
 const fieldValue = signal("");
 const fieldError = signal<string | null>(null);
+const filterCodeValue = signal("");
 const textareaValue = signal("");
 const switchOn = signal(false);
 const checkboxOn = signal(false);
@@ -158,6 +159,15 @@ function Harness() {
                 if (!fieldValue().trim()) fieldError.set("请输入名称。");
                 else record(`submit:${fieldValue()}`);
               }}
+            />
+            <Field
+              testID="non-prose-field"
+              label="标签筛选"
+              placeholder="输入标签代码"
+              autoCorrect={false}
+              spellCheck={false}
+              value={filterCodeValue()}
+              onChange={filterCodeValue.set}
             />
             <Textarea
               accessibilityLabel="备注"

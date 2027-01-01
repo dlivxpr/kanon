@@ -94,6 +94,7 @@ function MilestoneEditForm(props: {
           placeholder="目标日期（可选，YYYY-MM-DD）"
           accessibilityLabel="目标日期"
           autoCorrect={false}
+          spellCheck={false}
           autoFocus={true}
           value={props.draft()?.date ?? ""}
           submitBehavior="submit"
@@ -255,6 +256,7 @@ function MilestoneAddForm(props: { projectId: number }) {
           placeholder="目标日期（可选，YYYY-MM-DD）"
           accessibilityLabel="新里程碑目标日期"
           autoCorrect={false}
+          spellCheck={false}
           value={date()}
           submitBehavior="submit"
           class="min-w-44 flex-1"

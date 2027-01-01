@@ -18,12 +18,11 @@ import {
   uiFontKey,
 } from "../store";
 import {
+  ACTIVE_SCALE_BUTTON_CLASS,
   BareButton,
   DURATION_INSTANT_CLASS,
   Icon,
-  PRESS_SCALE_BUTTON,
   parseDensityMode,
-  pressScale,
   SectionHeading,
   Select,
   type SelectItem,
@@ -118,9 +117,8 @@ function AccentChoices(props: { onSaveError: (failed: boolean) => void }) {
               accessibilityLabel={preset().label}
               selected={isSelected()}
               onPress={() => choose(preset().key)}
-              activeStyle={{ scale: pressScale(0.94) }}
               style={{ backgroundColor: preset().marker }}
-              class={`size-6.5 items-center justify-center rounded-full border-2 hover:opacity-85 transition-all ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink ${
+              class={`size-6.5 items-center justify-center rounded-full border-2 hover:opacity-85 motion-safe:active:scale-[0.94] transition-all ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink ${
                 isSelected() ? "border-accent-ink" : "border-transparent"
               }`}
             >
@@ -137,8 +135,7 @@ function AccentChoices(props: { onSaveError: (failed: boolean) => void }) {
         accessibilityLabel="跟随系统强调色"
         selected={isSystemSelected()}
         onPress={() => choose(SYSTEM_ACCENT_KEY)}
-        activeStyle={{ scale: pressScale(PRESS_SCALE_BUTTON) }}
-        class={`min-h-6.5 flex-row items-center gap-1.5 rounded-full border-2 px-2.5 py-0.5 hover:bg-control-hover transition-colors ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink ${
+        class={`min-h-6.5 flex-row items-center gap-1.5 rounded-full border-2 px-2.5 py-0.5 hover:bg-control-hover ${ACTIVE_SCALE_BUTTON_CLASS} transition-colors ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink ${
           isSystemSelected()
             ? "border-accent-ink bg-accent-soft"
             : "border-border-default bg-control-bg"
