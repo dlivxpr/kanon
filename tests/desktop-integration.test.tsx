@@ -168,3 +168,58 @@ test("macOS application menu updates reactively across route, tab, sidebar, and 
   expect(findSubmenuItem(latest(), "编辑", "查找并替换…")?.disabled).toBe(false);
   expect(findSubmenuItem(latest(), "显示", "切换阅读与编辑态")?.disabled).toBe(false);
 });
+
+test("task overview and start page recent documents use Select filters by label", async () => {
+  const ctx = createIsolatedWorkspace("select-filters-overview-start");
+  ctx.seed((ws) => {
+    ws.createTask({ title: "高优任务", priority: "high" });
+    ws.createTask({ title: "普通任务", priority: "low" });
+    ws.createTask({ title: "已完成任务", priority: "medium", status: "done" });
+
+    const bookA = ws.createKnowledgeBase("产品库");
+    const bookB = ws.createKnowledgeBase("技术库");
+    ws.createDocument(bookA.id, null, "路线图文档");
+    ws.createDocument(bookB.id, null, "架构设计文档");
+  });
+
+  const app = await ctx.openApp("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    reducedMotion: true,
+  });
+
+  // Task Overview filter Select.
+  await app.waitFor("id:context-pane >> text:高优任务");
+  await app.waitFor("id:context-pane >> text:普通任务");
+  await app.press("label:筛选收件箱任务");
+  await app.waitFor("role:option[高优先级]");
+  await app.press("role:option[高优先级]");
+  await app.waitFor("id:context-pane >> text:高优任务");
+  expect(app.shows("id:context-pane >> text:普通任务")).toBe(false);
+  expect(app.shows("id:context-pane >> text:已完成任务")).toBe(false);
+
+  await app.press("label:筛选收件箱任务");
+  await app.waitFor("role:option[已完成]");
+  await app.press("role:option[已完成]");
+  await app.waitFor("id:context-pane >> text:已完成任务");
+  expect(app.shows("id:context-pane >> text:高优任务")).toBe(false);
+
+  // Start page recent Documents Knowledge Base filter Select.
+  await app.press("新建标签页");
+  await app.waitFor("id:start-heading");
+  await app.waitFor("text:路线图文档");
+  await app.waitFor("text:架构设计文档");
+
+  await app.press("label:按知识库筛选最近文档");
+  await app.waitFor("role:option[技术库]");
+  await app.press("role:option[技术库]");
+  await app.waitFor("text:架构设计文档");
+  expect(app.shows("text:路线图文档")).toBe(false);
+
+  await app.press("label:按知识库筛选最近文档");
+  await app.waitFor("role:option[全部知识库]");
+  await app.press("role:option[全部知识库]");
+  await app.waitFor("text:路线图文档");
+  await app.waitFor("text:架构设计文档");
+});

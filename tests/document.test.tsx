@@ -213,3 +213,57 @@ test("document markdown and html export invoke native save dialog and stay silen
   await app.waitUntil(() => calls.length === 2, { timeout: 5000 });
   expect(calls[1].fileName).toBe("测试文档.html");
 });
+
+test("document move-to-trash uses native AlertDialog.show and persists across reopen", async () => {
+  const ws = createIsolatedWorkspace("kanon-doc-trash-alert");
+  const clockTime = floatingLocalTimeMs("2026-11-20 12:30");
+
+  const app = await ws.openApp("./document.probe.tsx", {
+    platform: "macos",
+    clockTime,
+  });
+  await app.waitFor("text:测试文档");
+  const initial = await waitSnapshot(app, (s) => s.docId > 0);
+  const docId = initial.docId;
+
+  // Cancel native AlertDialog -> Document stays live.
+  const dialogs: string[] = [];
+  app.onDialog((d) => {
+    if (d.title) dialogs.push(d.title);
+    return "取消";
+  });
+  await app.press("label:更多");
+  await app.press("text:移入回收站");
+  await app.waitUntil(() => dialogs.length === 1, { timeout: 3000 });
+  expect(dialogs[0]).toBe("将「测试文档」移入回收站？");
+  const afterCancel = ws.inspect((db) => {
+    const node = db.catalogNodeOfDocument(docId);
+    return node ? db.catalogNodeIsTrashed(node.id) : null;
+  });
+  expect(afterCancel).toBe(false);
+
+  // Confirm native AlertDialog -> Document moves to Trash and persists across reopen.
+  app.onDialog((d) => {
+    if (d.title) dialogs.push(d.title);
+    return "确认移入回收站";
+  });
+  await app.press("label:更多");
+  await app.press("text:移入回收站");
+  await app.waitUntil(() => dialogs.length === 2, { timeout: 3000 });
+  const afterConfirm = ws.inspect((db) => {
+    const node = db.catalogNodeOfDocument(docId);
+    return node ? db.catalogNodeIsTrashed(node.id) : null;
+  });
+  expect(afterConfirm).toBe(true);
+
+  const reopened = await ws.reopen("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    clockTime,
+    reducedMotion: true,
+  });
+  await reopened.waitFor("id:nav-回收站");
+  await reopened.press("id:nav-回收站");
+  await reopened.waitFor("id:trash-list >> text:测试文档");
+});

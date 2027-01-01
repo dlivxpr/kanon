@@ -361,13 +361,17 @@ test("trash view restores and permanently deletes Catalog Nodes per ADR-0001", a
   await app.waitFor("text:独立废稿");
   await app.waitFor("text:待删分组");
 
-  // Restore group (node id=1) and permanently delete loose doc (node id=3).
+  // Restore group (node id=1) and permanently delete loose doc (node id=3) via native AlertDialog.
   await app.press("id:node-restore-1");
   await app.waitFor("text:待删分组", { state: "gone" });
+  const dialogs: string[] = [];
+  app.onDialog((d) => {
+    if (d.title) dialogs.push(d.title);
+    return "确认删除";
+  });
   await app.press("id:node-delete-3");
-  await app.waitFor("text:彻底删除目录？");
-  await app.press("label:确认删除");
   await app.waitFor("text:独立废稿", { state: "gone" });
+  expect(dialogs).toEqual(["彻底删除目录？"]);
 
   // Verify persisted state directly via SQLite.
   const result = ctx.inspect((ws) => {

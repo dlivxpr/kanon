@@ -1,5 +1,5 @@
 import { type DocumentTemplateDto, KanonRuntime } from "kanon-native";
-import { batch, computed, type InputRef, linkedSignal, Scroll, signal, Text, View } from "nsh";
+import { batch, computed, type InputRef, linkedSignal, signal, Text, View } from "nsh";
 
 import {
   activeTab,
@@ -11,7 +11,7 @@ import {
   requireWorkspace,
   setTabEditingDocument,
 } from "../store";
-import { BareButton, Button, Dialog, Field, Icon } from "../ui";
+import { BareButton, Button, Dialog, Field, Icon, Select } from "../ui";
 import { openTaskDetail } from "./task-row";
 
 const pendingTemplateSignal = signal<DocumentTemplateDto | null>(null);
@@ -104,23 +104,21 @@ function CreationForm(props: { mode: "task" | "book" | "document" }) {
       <If when={props.mode === "document"}>
         <View class="gap-2">
           <Text class="text-sm text-fg-muted">归属知识库</Text>
-          <If when={liveKnowledgeBases().length === 0}>
-            <Button variant="soft" label="先创建知识库…" onPress={() => openCreate("book")} />
+          <If
+            when={books().length > 0}
+            else={
+              <Button variant="soft" label="先创建知识库…" onPress={() => openCreate("book")} />
+            }
+          >
+            <Select
+              testID="create-doc-book-select"
+              label="归属知识库"
+              placeholder="选择知识库"
+              items={books().map((book) => ({ value: String(book.id), title: book.name }))}
+              value={selectedBookId() === null ? null : String(selectedBookId())}
+              onChange={(next) => selectedBookId.set(next === null ? null : Number(next))}
+            />
           </If>
-          <Scroll class="max-h-35">
-            <View class="gap-1">
-              <Each of={liveKnowledgeBases()} key={(book) => book.id}>
-                {(book) => (
-                  <Button
-                    variant="soft"
-                    label={book().name}
-                    selected={selectedBookId() === book().id}
-                    onPress={() => selectedBookId.set(book().id)}
-                  />
-                )}
-              </Each>
-            </View>
-          </Scroll>
         </View>
       </If>
       <View class="flex-row justify-end">

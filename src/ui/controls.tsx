@@ -499,8 +499,11 @@ export interface SelectProps {
   cover?: boolean | null;
   placement?: "top" | "bottom" | "left" | "right";
   align?: "start" | "center" | "end";
+  empty?: JSX.Element;
+  renderItem?: (entry: SelectEntry) => JSX.Element;
   testID?: string;
   class?: string;
+  triggerClass?: string;
   onChange: (value: string | null) => void;
   onOpenChange?: (event: { open: boolean }) => void;
 }
@@ -526,6 +529,7 @@ export function Select(props: SelectProps) {
       placement={props.placement ?? "bottom"}
       align={props.align ?? "start"}
       offset={4}
+      empty={props.empty}
       onChange={(e) => props.onChange(e.value)}
       onOpenChange={props.onOpenChange ? (e) => props.onOpenChange!({ open: e.open }) : undefined}
       popupClass={`rounded-(--radius-card) border border-border-default bg-popover p-1 shadow-md transition-opacity ${DURATION_FAST_CLASS} ease-out ${
@@ -534,14 +538,22 @@ export function Select(props: SelectProps) {
       popupStartingStyle={{ opacity: 0 }}
       popupEndingStyle={{ opacity: 0 }}
       itemClass="rounded-md focus:bg-secondary selected:bg-secondary active:bg-accent-soft"
-      renderItem={(entry: SelectEntry) => (
-        <Text class="px-3 py-2 text-sm text-fg-primary">{entry.title}</Text>
-      )}
+      renderItem={
+        props.renderItem ??
+        ((entry: SelectEntry) => (
+          <Text class="px-3 py-2 text-sm text-fg-primary">{entry.title}</Text>
+        ))
+      }
       trigger={
         <View
-          class={`${controlMinHClass()} flex-row items-center justify-between gap-2 rounded-(--radius-row) border border-border-default bg-panel-raised px-3 py-1 hover:bg-control-hover active:bg-control-bg transition-colors ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink`}
+          class={`${controlMinHClass()} flex-row items-center justify-between gap-2 rounded-(--radius-row) border border-border-default bg-panel-raised px-3 py-1 hover:bg-control-hover active:bg-control-bg transition-colors ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink ${
+            props.triggerClass ?? ""
+          }`}
         >
-          <Text class={`text-sm ${props.value ? "text-fg-primary" : "text-fg-muted"}`}>
+          <Text
+            style={{ numberOfLines: 1 }}
+            class={`min-w-0 text-sm ${props.value ? "text-fg-primary" : "text-fg-muted"}`}
+          >
             {selectedLabel()}
           </Text>
           <Icon name="down" size={14} color="fg-muted" />

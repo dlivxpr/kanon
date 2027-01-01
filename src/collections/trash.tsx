@@ -2,8 +2,8 @@ import { computed, List, signal, Text, View } from "nsh";
 
 import { requireWorkspace, workspaceInstance, workspaceRevision } from "../store";
 import {
+  AlertDialog,
   Button,
-  DialogCard,
   EmptyState,
   FieldError,
   Icon,
@@ -176,12 +176,25 @@ function TrashItemRow(props: {
  * following domain cleanup rules (ADR-0001).
  */
 export function TrashView() {
-  const purge = signal<PurgeTarget | null>(null);
   const purgeFailed = signal(false);
 
-  const closePurge = () => {
+  const requestPurge = (target: PurgeTarget) => {
     purgeFailed.set(false);
-    purge.set(null);
+    const copy = purgeWarning(target.kind);
+    void (async () => {
+      const result = await AlertDialog.show({
+        title: copy.title,
+        description: copy.description,
+        closeOnEscape: true,
+        actions: [
+          { id: "cancel", label: "取消", role: "cancel" },
+          { id: "confirm", label: "确认删除", role: "destructive" },
+        ],
+      });
+      if (result.action === "confirm" && !confirmPurgeItem(target)) {
+        purgeFailed.set(true);
+      }
+    })();
   };
 
   const rows = computed<TrashRow[]>(() => {
@@ -315,10 +328,11 @@ export function TrashView() {
         contentClass="p-5 gap-2"
         class="min-h-0 flex-1"
         header={
-          <View class="mx-auto w-full max-w-[860px] pb-2">
+          <View class="mx-auto w-full max-w-[860px] flex-col gap-2 pb-2">
             <Text role="header" class="text-2xl font-bold text-fg-primary">
               回收站
             </Text>
+            <FieldError message={purgeFailed() ? "删除未完成。内容仍在回收站中。" : null} />
           </View>
         }
         empty={
@@ -357,50 +371,11 @@ export function TrashView() {
           ) : (
             <TrashItemRow
               item={row as () => Extract<TrashRow, { rowKind: "item" }>}
-              onRequestPurge={(target) => {
-                purgeFailed.set(false);
-                purge.set(target);
-              }}
+              onRequestPurge={requestPurge}
             />
           );
         }}
       </List>
-
-      <If when={purge()}>
-        {(target) => {
-          const copy = () => purgeWarning(target().kind);
-          return (
-            <DialogCard
-              open={true}
-              role="alertdialog"
-              title={copy().title}
-              description={copy().description}
-              onOpenChange={(open) => {
-                if (!open) closePurge();
-              }}
-              onCancel={closePurge}
-              footer={
-                <>
-                  <Button variant="ghost" label="取消" onPress={closePurge} />
-                  <Button
-                    variant="danger"
-                    label="确认删除"
-                    onPress={() => {
-                      if (confirmPurgeItem(target())) {
-                        closePurge();
-                      } else {
-                        purgeFailed.set(true);
-                      }
-                    }}
-                  />
-                </>
-              }
-            >
-              <FieldError message={purgeFailed() ? "删除未完成。内容仍在回收站中。" : null} />
-            </DialogCard>
-          );
-        }}
-      </If>
     </View>
   );
 }

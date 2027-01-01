@@ -8,16 +8,26 @@ import {
   workspaceInstance,
   workspaceRevision,
 } from "../store";
-import { BareButton, Button, Icon, Input, Menu, MenuItem, SectionHeading } from "../ui";
+import {
+  BareButton,
+  Button,
+  Input,
+  SectionHeading,
+  SegmentedControl,
+  type SegmentedOption,
+  Select,
+  type SelectEntry,
+  type SelectItem,
+} from "../ui";
 import { groupingCatalogEntries, PROJECT_COLORS, PROJECT_EMOJIS } from "./helpers";
 
 type BindMode = "none" | "wholeBook" | "node" | "newBook";
 
-const BIND_MODE_OPTIONS: readonly { mode: BindMode; label: string }[] = [
-  { mode: "none", label: "暂不关联" },
-  { mode: "wholeBook", label: "关联整本知识库" },
-  { mode: "node", label: "关联目录分组" },
-  { mode: "newBook", label: "新建同名知识库" },
+const BIND_MODE_OPTIONS: SegmentedOption<BindMode>[] = [
+  { value: "none", label: "暂不关联" },
+  { value: "wholeBook", label: "关联整本知识库" },
+  { value: "node", label: "关联目录分组" },
+  { value: "newBook", label: "新建同名知识库" },
 ];
 
 function ColorPicker(props: { selected: () => string; onSelect: (value: string) => void }) {
@@ -76,37 +86,24 @@ function EmojiPicker(props: { selected: () => string; onSelect: (value: string) 
 
 function BookPicker(props: { bookId: () => number | null; onPickBook: (bookId: number) => void }) {
   const books = computed<KnowledgeBaseDto[]>(() => liveKnowledgeBases());
-  const label = computed(() => {
-    const id = props.bookId();
-    if (id === null) return "选择知识库";
-    workspaceRevision();
-    return workspaceInstance()?.knowledgeBase(id)?.name ?? "选择知识库";
-  });
+  const items = computed<SelectItem[]>(() =>
+    books().map((kb) => ({ value: String(kb.id), title: kb.name })),
+  );
 
   return (
-    <Menu
-      popupClass="w-[240px]"
-      trigger={
-        <BareButton
-          testID="project-book-picker"
-          accessibilityLabel="选择知识库"
-          class="min-h-7.5 flex-row items-center gap-2 rounded-(--radius-row) border border-border-subtle bg-transparent px-3 py-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
-        >
-          <Text class="min-w-0 flex-1 text-sm text-fg-primary">{label()}</Text>
-          <Icon name="down" size={12} color="fg-muted" />
-        </BareButton>
-      }
-    >
-      <Each of={books()} key={(kb) => kb.id}>
-        {(kb) => (
-          <MenuItem
-            testID={`project-bind-book-${kb().id}`}
-            label={kb().name}
-            onSelect={() => props.onPickBook(kb().id)}
-          />
-        )}
-      </Each>
-    </Menu>
+    <Select
+      testID="project-book-picker"
+      label="选择知识库"
+      placeholder="选择知识库"
+      items={items()}
+      value={props.bookId() === null ? null : String(props.bookId())}
+      class="w-[240px]"
+      triggerClass="w-[240px]"
+      empty={<Text class="px-3 py-2 text-xs text-fg-muted">还没有知识库</Text>}
+      onChange={(next) => {
+        if (next !== null) props.onPickBook(Number(next));
+      }}
+    />
   );
 }
 
@@ -123,43 +120,40 @@ function NodePicker(props: {
     return groupingCatalogEntries(outline);
   });
 
-  const label = computed(() => {
-    const id = props.nodeId();
-    if (id === null) return "选择目录分组";
-    workspaceRevision();
-    return workspaceInstance()?.catalogNode(id)?.title ?? "选择目录分组";
+  const items = computed<SelectItem[]>(() =>
+    nodes().map((entry) => ({ value: String(entry.node.id), title: entry.node.title })),
+  );
+
+  const depthById = computed<Map<string, number>>(() => {
+    const map = new Map<string, number>();
+    for (const entry of nodes()) {
+      map.set(String(entry.node.id), entry.depth);
+    }
+    return map;
   });
 
   return (
-    <Menu
-      popupClass="w-[240px]"
-      trigger={
-        <BareButton
-          testID="project-node-picker"
-          accessibilityLabel="选择目录分组"
-          class="min-h-7.5 flex-row items-center gap-2 rounded-(--radius-row) border border-border-subtle bg-transparent px-3 py-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+    <Select
+      testID="project-node-picker"
+      label="选择目录分组"
+      placeholder="选择目录分组"
+      items={items()}
+      value={props.nodeId() === null ? null : String(props.nodeId())}
+      class="w-[240px]"
+      triggerClass="w-[240px]"
+      empty={<Text class="px-3 py-2 text-xs text-fg-muted">这本知识库还没有目录分组</Text>}
+      renderItem={(entry: SelectEntry) => (
+        <View
+          style={{ paddingLeft: (depthById().get(entry.value) ?? 0) * 12 }}
+          class="flex-row items-center"
         >
-          <Text class="min-w-0 flex-1 text-sm text-fg-primary">{label()}</Text>
-          <Icon name="down" size={12} color="fg-muted" />
-        </BareButton>
-      }
-    >
-      <If when={nodes().length === 0}>
-        <Text class="px-3 py-2 text-xs text-fg-muted">这本知识库还没有目录分组</Text>
-      </If>
-      <Each of={nodes()} key={(entry) => entry.node.id}>
-        {(entry) => (
-          <MenuItem
-            testID={`project-bind-node-${entry().node.id}`}
-            onSelect={() => props.onPickNode(entry().node.id)}
-          >
-            <View style={{ paddingLeft: entry().depth * 12 }} class="flex-row items-center">
-              <Text class="text-sm text-fg-primary">{entry().node.title}</Text>
-            </View>
-          </MenuItem>
-        )}
-      </Each>
-    </Menu>
+          <Text class="px-3 py-2 text-sm text-fg-primary">{entry.title}</Text>
+        </View>
+      )}
+      onChange={(next) => {
+        if (next !== null) props.onPickNode(Number(next));
+      }}
+    />
   );
 }
 
@@ -303,29 +297,14 @@ export function ProjectEditorView(props: { editingId: number | null }) {
 
           <View class="flex-col gap-2">
             <SectionHeading label="关联文档来源（ADR-0001）" />
-            <View class="flex-row flex-wrap gap-2">
-              <Each of={BIND_MODE_OPTIONS} key={(opt) => opt.mode}>
-                {(opt) => {
-                  const active = () => mode() === opt().mode;
-                  return (
-                    <BareButton
-                      accessibilityLabel={opt().label}
-                      selected={active()}
-                      onPress={() => mode.set(opt().mode)}
-                      class={`min-h-7 items-center justify-center rounded-full border px-3 py-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink ${
-                        active()
-                          ? "border-accent bg-accent-soft"
-                          : "border-border-subtle bg-transparent"
-                      }`}
-                    >
-                      <Text class={`text-xs ${active() ? "text-accent-ink" : "text-fg-body"}`}>
-                        {opt().label}
-                      </Text>
-                    </BareButton>
-                  );
-                }}
-              </Each>
-            </View>
+            <SegmentedControl
+              testID="project-bind-mode"
+              label="关联文档来源"
+              kind="pills"
+              options={BIND_MODE_OPTIONS}
+              value={mode()}
+              onChange={(next) => mode.set(next)}
+            />
 
             <If when={mode() === "wholeBook" || mode() === "node"}>
               <BookPicker
