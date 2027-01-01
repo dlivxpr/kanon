@@ -141,17 +141,16 @@ const DUE_REMINDER_OPTIONS: ChoiceOption[] = [
 ];
 
 function LaunchAtLoginControl() {
-  const initial = resource(async () => {
+  const launchAtLogin = resource(async () => {
     try {
       return await Application.launchAtLogin();
     } catch {
       return false;
     }
   });
-  const override = signal<boolean | null>(null);
   const busy = signal(false);
   const notice = signal("");
-  const enabled = (): boolean | null => override() ?? initial() ?? null;
+  const enabled = (): boolean | null => launchAtLogin() ?? null;
 
   return (
     <View class="items-end gap-1">
@@ -160,22 +159,24 @@ function LaunchAtLoginControl() {
         checked={enabled() === true}
         disabled={busy() || enabled() === null}
         onChange={(next) => {
+          const previous = enabled() ?? false;
           busy.set(true);
           notice.set("");
+          launchAtLogin.mutate(next);
           void (async () => {
             try {
               await Application.setLaunchAtLogin(next);
               const actual = await Application.launchAtLogin();
-              override.set(actual);
+              launchAtLogin.mutate(actual);
               if (actual !== next) {
                 notice.set("请在系统的登录项设置中确认。");
               }
             } catch (err) {
               const raw = String(err);
               try {
-                override.set(await Application.launchAtLogin());
+                launchAtLogin.mutate(await Application.launchAtLogin());
               } catch {
-                // Keep previous state.
+                launchAtLogin.mutate(previous);
               }
               notice.set(
                 raw.includes("UNAVAILABLE")
@@ -343,19 +344,16 @@ function EditorPage(props: { onSaveError: (failed: boolean) => void }) {
 }
 
 function NotificationsPage(props: { onSaveError: (failed: boolean) => void }) {
-  const initialPermission = resource(async (): Promise<NotificationPermission> => {
+  const permission = resource(async (): Promise<NotificationPermission> => {
     try {
       return await Notifications.permission();
     } catch {
       return "unavailable";
     }
   });
-  const overridePermission = signal<NotificationPermission | null>(null);
-  const permission = (): NotificationPermission | null =>
-    overridePermission() ?? initialPermission() ?? null;
 
   const permissionLabel = () => {
-    switch (permission()) {
+    switch (permission() ?? null) {
       case null:
         return "正在读取权限…";
       case "granted":
@@ -387,9 +385,9 @@ function NotificationsPage(props: { onSaveError: (failed: boolean) => void }) {
                 onPress={() => {
                   void (async () => {
                     try {
-                      overridePermission.set(await Notifications.requestPermission());
+                      permission.mutate(await Notifications.requestPermission());
                     } catch {
-                      overridePermission.set("unavailable");
+                      permission.mutate("unavailable");
                     }
                   })();
                 }}

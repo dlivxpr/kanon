@@ -595,6 +595,7 @@ export function CatalogSidebar(props: {
                 placeholder="筛选目录"
                 accessibilityLabel="筛选目录"
                 autoCorrect={false}
+                spellCheck={false}
                 value={filter()}
                 class="min-w-0 flex-1"
                 onChange={(e) => filter.set(e.value)}

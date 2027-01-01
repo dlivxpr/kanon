@@ -362,6 +362,7 @@ export function TaskDetail(props: { taskId: number }) {
           <View class="flex-row items-center gap-2 pt-1">
             <Input
               autoCorrect={false}
+              spellCheck={false}
               accessibilityLabel="新标签"
               placeholder="添加标签，回车保存"
               value={newTag()}

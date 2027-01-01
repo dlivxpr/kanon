@@ -19,12 +19,10 @@ import {
 import { controlMinHClass } from "./density";
 import { Icon, type IconColorToken, type IconName } from "./icons";
 import {
+  ACTIVE_SCALE_BUTTON_CLASS,
+  ACTIVE_SCALE_ICON_CLASS,
   DURATION_FAST_CLASS,
   DURATION_INSTANT_CLASS,
-  PRESS_SCALE_BUTTON,
-  PRESS_SCALE_ICON,
-  popupFadeOpacity,
-  pressScale,
 } from "./motion";
 
 export type { SelectEntry, SelectItem };
@@ -101,7 +99,6 @@ export function Button(props: ButtonProps) {
       accessibilityHint={props.accessibilityHint}
       tooltip={props.tooltip}
       onPress={props.onPress}
-      activeStyle={{ opacity: 0.85, scale: pressScale(PRESS_SCALE_BUTTON) }}
       class={`flex-row items-center justify-center gap-1.5 rounded-full border ${controlMinHClass()} ${
         size() === "sm" ? "px-3 py-0.5" : "px-4 py-1"
       } ${BUTTON_BG_CLASS[variant()]} ${
@@ -110,7 +107,7 @@ export function Button(props: ButtonProps) {
           : variant() === "ghost"
             ? "selected:bg-accent-soft"
             : ""
-      } transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-50 ${
+      } active:opacity-85 ${ACTIVE_SCALE_BUTTON_CLASS} transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-50 ${
         props.class ?? ""
       }`}
     >
@@ -194,10 +191,9 @@ export function ChromeButton(props: ChromeButtonProps) {
       hasPopup={props.hasPopup}
       tooltip={<Hint label={props.label} />}
       onPress={props.onPress}
-      activeStyle={{ scale: pressScale(PRESS_SCALE_ICON) }}
       class={`shrink-0 items-center justify-center rounded-(--radius-row) ${
         isCompact() ? "size-5.5" : "size-8"
-      } hover:bg-shell-surface active:bg-shell-surface-active ${selectedClass()} transition-all ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-40 ${
+      } hover:bg-shell-surface active:bg-shell-surface-active ${ACTIVE_SCALE_ICON_CLASS} ${selectedClass()} transition-all ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-40 ${
         props.class ?? ""
       }`}
     >
@@ -233,8 +229,7 @@ export function PanelIconButton(props: PanelIconButtonProps) {
       hasPopup={props.hasPopup}
       tooltip={<Hint label={props.label} />}
       onPress={props.onPress}
-      activeStyle={{ opacity: 0.7, scale: pressScale(PRESS_SCALE_ICON) }}
-      class={`size-6.5 shrink-0 items-center justify-center rounded-(--radius) bg-transparent hover:bg-control-hover selected:bg-control-bg transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-40 ${
+      class={`size-6.5 shrink-0 items-center justify-center rounded-(--radius) bg-transparent hover:bg-control-hover active:opacity-70 ${ACTIVE_SCALE_ICON_CLASS} selected:bg-control-bg transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-40 ${
         props.class ?? ""
       }`}
     >
@@ -254,6 +249,7 @@ export interface InputProps {
   masked?: boolean;
   readonly?: boolean;
   autoCorrect?: boolean;
+  spellCheck?: boolean;
   autoFocus?: boolean;
   maxLength?: number;
   keyboardType?: BaseInputProps["keyboardType"];
@@ -286,6 +282,7 @@ export function Input(props: InputProps) {
       masked={props.masked}
       readonly={props.readonly}
       autoCorrect={props.autoCorrect}
+      spellCheck={props.spellCheck}
       autoFocus={props.autoFocus}
       maxLength={props.maxLength}
       keyboardType={props.keyboardType}
@@ -367,6 +364,7 @@ export interface FieldProps {
   masked?: boolean;
   readonly?: boolean;
   autoCorrect?: boolean;
+  spellCheck?: boolean;
   autoFocus?: boolean;
   maxLength?: number;
   keyboardType?: BaseInputProps["keyboardType"];
@@ -400,6 +398,7 @@ export function Field(props: FieldProps) {
         masked={props.masked}
         readonly={props.readonly}
         autoCorrect={props.autoCorrect}
+        spellCheck={props.spellCheck}
         autoFocus={props.autoFocus}
         maxLength={props.maxLength}
         keyboardType={props.keyboardType}
@@ -532,8 +531,8 @@ export function Select(props: SelectProps) {
       popupClass={`rounded-(--radius-card) border border-border-default bg-popover p-1 shadow-md transition-opacity ${DURATION_FAST_CLASS} ease-out ${
         props.class ?? ""
       }`}
-      popupStartingStyle={{ opacity: popupFadeOpacity() }}
-      popupEndingStyle={{ opacity: popupFadeOpacity() }}
+      popupStartingStyle={{ opacity: 0 }}
+      popupEndingStyle={{ opacity: 0 }}
       itemClass="rounded-md focus:bg-secondary selected:bg-secondary active:bg-accent-soft"
       renderItem={(entry: SelectEntry) => (
         <Text class="px-3 py-2 text-sm text-fg-primary">{entry.title}</Text>
@@ -644,8 +643,8 @@ export function DatePicker(props: DatePickerProps) {
           }
         }}
         popupClass={`rounded-(--radius-card) border border-border-default bg-popover p-2 shadow-md transition-opacity ${DURATION_FAST_CLASS} ease-out`}
-        popupStartingStyle={{ opacity: popupFadeOpacity() }}
-        popupEndingStyle={{ opacity: popupFadeOpacity() }}
+        popupStartingStyle={{ opacity: 0 }}
+        popupEndingStyle={{ opacity: 0 }}
         contentClass="flex-col gap-2"
         calendarClass="gap-1.5"
         headerClass="flex-row items-center justify-between px-1 pb-1"

@@ -4,11 +4,10 @@ import { Checkbox as BaseCheckbox } from "nsh/base";
 import { rowMinHeight } from "./density";
 import { Icon, type IconName } from "./icons";
 import {
+  ACTIVE_SCALE_CIRCLE_CLASS,
   checkEnterMotion,
   DURATION_FAST_CLASS,
   DURATION_INSTANT_CLASS,
-  PRESS_SCALE_CIRCLE,
-  pressScale,
 } from "./motion";
 
 export interface TaskCircleProps {
@@ -48,10 +47,9 @@ export function TaskCircle(props: TaskCircleProps) {
         props.onToggle();
       }}
       style={{ scale: pulse }}
-      activeStyle={{ opacity: 0.8, scale: pressScale(PRESS_SCALE_CIRCLE) }}
       class={`size-5 shrink-0 items-center justify-center rounded-full border-2 ${
         props.checked ? "border-positive bg-positive" : "border-border-default bg-transparent"
-      } transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-45`}
+      } active:opacity-80 ${ACTIVE_SCALE_CIRCLE_CLASS} transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink disabled:opacity-45`}
       indicatorClass="size-4 items-center justify-center"
       indicator={
         <If when={props.checked}>
