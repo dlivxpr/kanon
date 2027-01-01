@@ -92,7 +92,11 @@ test("ui controls: buttons, field validation, switch, checkbox, task circle, tab
   await app.press("text:复制链接");
   expect(app.texts("id:last-action")[0]).toBe("ctx-copy");
 
-  // Popover open & Escape dismissal.
+  // Popover open, trigger toggle close, reopen & Escape dismissal.
+  await app.press("label:打开浮层");
+  await app.waitFor("text:浮层内容");
+  await app.press("label:打开浮层");
+  await app.waitFor("text:浮层内容", { state: "gone" });
   await app.press("label:打开浮层");
   await app.waitFor("text:浮层内容");
   await app.keyboard.press("escape");

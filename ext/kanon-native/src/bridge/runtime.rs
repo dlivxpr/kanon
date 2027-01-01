@@ -29,8 +29,11 @@ impl KanonRuntime {
     ///
     /// Honors `KANON_WORKSPACE_PATH` when set, otherwise falls back to the
     /// host runner's app data directory (`<data_dir>/workspace.sqlite3`).
-    /// Returns `null` when no data directory is supplied (for example in
-    /// isolated headless test runs), letting callers open an in-memory DB.
+    /// Returns `null` when the host has no data directory (such as on the web),
+    /// letting callers open an in-memory DB. Note that NSH 0.12 supplies a
+    /// non-null `data_dir()` in headless test runs as well, so tests that want
+    /// isolation must set `KANON_WORKSPACE_PATH` or pass an explicit path /
+    /// override (such as `null` for an in-memory DB).
     pub fn default_workspace_path() -> Option<String> {
         if let Some(explicit) = std::env::var_os("KANON_WORKSPACE_PATH")
             && !explicit.is_empty()

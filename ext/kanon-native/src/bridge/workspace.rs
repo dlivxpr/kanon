@@ -99,7 +99,7 @@ impl KanonWorkspace {
     ///
     /// # Rust
     ///
-    /// `nsh-macros 0.11.1` disallows `cx: &mut ModuleCx` on `#[class]` members;
+    /// `nsh-macros 0.12.0` disallows `cx: &mut ModuleCx` on `#[class]` members;
     /// an `async` method runs inside Rust's reactive runtime and yields the exact
     /// same `Promise<Accessor<number>>` contract to TSX.
     pub async fn revision(this: Instance<Self>) -> Result<Signal<u64>, String> {
