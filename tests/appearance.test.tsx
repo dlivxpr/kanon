@@ -418,3 +418,74 @@ test("settings launch-at-login and notification permission mutate resources opti
   await app.waitFor("text:已允许");
   expect(app.shows("label:允许通知")).toBe(false);
 });
+
+test("settings trailing Selects open end-aligned without covering triggers and subpage switches reset scroll to top", async () => {
+  const app = await openKanon("../App.tsx", {
+    width: 1280,
+    height: 480,
+    platform: "macos",
+    reducedMotion: true,
+  });
+
+  await app.waitFor("id:nav-设置");
+  await app.press("id:nav-设置");
+  await app.waitFor("role:header[通用]");
+
+  // Trailing ChoiceSelect in General opens below trigger (cover={false}) and end-aligned (align="end").
+  const startTrigger = app.layout("label:启动页")!;
+  await app.press("label:启动页");
+  await app.waitFor("role:listbox");
+  const startPopup = app.layout("role:listbox")!;
+  expect(startPopup.y).toBeGreaterThanOrEqual(startTrigger.y + startTrigger.height - 1);
+  // `role:listbox` sits inside the popup wrapper's 1px border + p-1 (4px) inset.
+  expect(startPopup.x + startPopup.width).toBeLessThanOrEqual(
+    startTrigger.x + startTrigger.width + 1,
+  );
+  expect(
+    Math.abs(startPopup.x + startPopup.width - (startTrigger.x + startTrigger.width)),
+  ).toBeLessThanOrEqual(6);
+  await app.press("role:listbox >> text:待办");
+  await app.waitFor("role:listbox", { state: "gone" });
+
+  // Switch to Appearance (tall page) and verify trailing Select dropdown positioning too.
+  await app.press("label:外观");
+  await app.waitFor("role:header[外观]");
+  const initialHeaderTop = app.layout("role:header[外观]")!.y;
+  const textSizeTrigger = app.layout("label:文字大小")!;
+  await app.press("label:文字大小");
+  await app.waitFor("role:listbox");
+  const textSizePopup = app.layout("role:listbox")!;
+  const outsideTriggerVertically =
+    textSizePopup.y >= textSizeTrigger.y + textSizeTrigger.height - 1 ||
+    textSizePopup.y + textSizePopup.height <= textSizeTrigger.y + 1;
+  expect(outsideTriggerVertically).toBe(true);
+  expect(textSizePopup.x + textSizePopup.width).toBeLessThanOrEqual(
+    textSizeTrigger.x + textSizeTrigger.width + 1,
+  );
+  expect(
+    Math.abs(textSizePopup.x + textSizePopup.width - (textSizeTrigger.x + textSizeTrigger.width)),
+  ).toBeLessThanOrEqual(6);
+  await app.keyboard.press("escape");
+  await app.waitFor("role:listbox", { state: "gone" });
+
+  // Scroll Appearance down so its header moves above the viewport.
+  await app.wheel("role:header[外观]", { y: 400 });
+  await app.waitUntil(
+    () => {
+      const header = app.layout("role:header[外观]");
+      return header === null || header.hidden || header.y < initialHeaderTop - 40;
+    },
+    { timeout: 2000 },
+  );
+
+  // Switch to General: scroll container resets to top so the subpage header sits at its rest position.
+  await app.press("label:通用");
+  await app.waitFor("role:header[通用]");
+  await app.waitUntil(
+    () => {
+      const header = app.layout("role:header[通用]");
+      return header !== null && !header.hidden && Math.abs(header.y - initialHeaderTop) <= 4;
+    },
+    { timeout: 2000 },
+  );
+});

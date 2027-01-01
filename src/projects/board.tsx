@@ -23,18 +23,31 @@ function CardMoveMenu(props: {
   taskId: () => number;
   title: () => string;
   current: TaskStatusDto;
+  open: () => boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const targets = PROJECT_STATUSES.filter((status) => status !== props.current);
   return (
     <Menu
+      open={props.open()}
+      onOpenChange={(e) => props.onOpenChange(e.open)}
       popupClass="w-[160px]"
-      trigger={<PanelIconButton icon="more" label={`移动 ${props.title()}`} onPress={() => {}} />}
+      trigger={
+        <PanelIconButton
+          icon="more"
+          label={`移动 ${props.title()}`}
+          selected={props.open()}
+          hasPopup={true}
+          expanded={props.open()}
+        />
+      }
     >
       <Each of={targets} key={(s) => s}>
         {(status) => (
           <MenuItem
             label={`移到${statusLabel(status())}`}
             onSelect={() => {
+              props.onOpenChange(false);
               requireWorkspace().updateTask(untracked(props.taskId), {
                 status: status(),
               });
@@ -50,6 +63,8 @@ function BoardCard(props: {
   card: () => TaskAggregateDto;
   current: TaskStatusDto;
   draggingTaskId: () => number | null;
+  openMenuTaskId: () => number | null;
+  onMenuOpenChange: (taskId: number, open: boolean) => void;
 }) {
   const taskId = () => props.card().task.id;
   const title = () => props.card().task.title;
@@ -97,7 +112,13 @@ function BoardCard(props: {
             {title()}
           </Text>
         </BareButton>
-        <CardMoveMenu taskId={taskId} title={title} current={props.current} />
+        <CardMoveMenu
+          taskId={taskId}
+          title={title}
+          current={props.current}
+          open={() => props.openMenuTaskId() === taskId()}
+          onOpenChange={(open) => props.onMenuOpenChange(untracked(taskId), open)}
+        />
       </View>
 
       <View class="flex-row flex-wrap items-center gap-2">
@@ -137,6 +158,8 @@ function LaneColumn(props: {
   status: TaskStatusDto;
   items: () => TaskAggregateDto[];
   draggingTaskId: () => number | null;
+  openMenuTaskId: () => number | null;
+  onMenuOpenChange: (taskId: number, open: boolean) => void;
   overStatus: () => TaskStatusDto | null;
   onDragEnterCard: (taskId: number) => void;
   onDragOverLane: (taskId: number, status: TaskStatusDto) => void;
@@ -197,7 +220,13 @@ function LaneColumn(props: {
           empty={<Text class="p-2 text-xs text-fg-muted">暂无任务</Text>}
         >
           {(card) => (
-            <BoardCard card={card} current={props.status} draggingTaskId={props.draggingTaskId} />
+            <BoardCard
+              card={card}
+              current={props.status}
+              draggingTaskId={props.draggingTaskId}
+              openMenuTaskId={props.openMenuTaskId}
+              onMenuOpenChange={props.onMenuOpenChange}
+            />
           )}
         </List>
       </View>
@@ -212,6 +241,7 @@ function LaneColumn(props: {
  */
 export function ProjectBoard(props: { projectId: number }) {
   const draggingTaskId = signal<number | null>(null);
+  const openMenuTaskId = signal<number | null>(null);
   const overStatus = signal<TaskStatusDto | null>(null);
   let dragSeq = 0;
 
@@ -247,6 +277,11 @@ export function ProjectBoard(props: { projectId: number }) {
 
   const laneHandlers = {
     draggingTaskId,
+    openMenuTaskId,
+    onMenuOpenChange: (taskId: number, open: boolean) => {
+      if (open) openMenuTaskId.set(taskId);
+      else if (openMenuTaskId() === taskId) openMenuTaskId.set(null);
+    },
     overStatus,
     onDragEnterCard: enterDrag,
     onDragOverLane: (taskId: number, status: TaskStatusDto) => {

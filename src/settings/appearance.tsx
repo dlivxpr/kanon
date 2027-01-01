@@ -189,6 +189,8 @@ export function AppearancePage(props: { onSaveError: (failed: boolean) => void }
             label="文字大小"
             items={textSizeItems}
             value={activeTextSize()}
+            align="end"
+            cover={false}
             onChange={(next) => {
               if (!next) return;
               try {
@@ -210,6 +212,8 @@ export function AppearancePage(props: { onSaveError: (failed: boolean) => void }
             label="界面字体"
             items={UI_FONT_OPTIONS}
             value={activeUiFont()}
+            align="end"
+            cover={false}
             onChange={(next) => {
               if (!next) return;
               try {
@@ -231,6 +235,8 @@ export function AppearancePage(props: { onSaveError: (failed: boolean) => void }
             label="信息密度"
             items={DENSITY_OPTIONS}
             value={activeDensity()}
+            align="end"
+            cover={false}
             onChange={(next) => {
               if (!next) return;
               try {

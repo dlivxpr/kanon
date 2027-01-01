@@ -60,6 +60,8 @@ export function ChoiceSelect(props: {
       label={props.label}
       items={items()}
       value={currentValue()}
+      align="end"
+      cover={false}
       onChange={(next) => {
         if (!next) return;
         try {

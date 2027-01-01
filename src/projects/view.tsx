@@ -1,4 +1,4 @@
-import { computed, Text, View } from "nsh";
+import { computed, linkedSignal, Text, View } from "nsh";
 
 import {
   activeTab,
@@ -89,10 +89,15 @@ function ScopeChip(props: { projectId: number }) {
 }
 
 function ProjectHeader(props: { projectId: number; isTrashed: () => boolean }) {
+  const menuOpen = linkedSignal<boolean>(() => {
+    void props.projectId;
+    return false;
+  });
   const project = computed(() => {
     workspaceRevision();
     return workspaceInstance()?.project(props.projectId) ?? null;
   });
+  const projectEmoji = () => project()?.emoji?.trim() ?? "";
   const favorite = computed(() => {
     workspaceRevision();
     return workspaceInstance()?.projectIsFavorite(props.projectId) ?? false;
@@ -129,7 +134,12 @@ function ProjectHeader(props: { projectId: number; isTrashed: () => boolean }) {
   return (
     <View class="flex-col gap-2 border-b border-border-subtle px-5 pt-4 pb-3">
       <View class="flex-row items-center gap-3">
-        <Text class="text-3xl">{project()?.emoji ?? "📌"}</Text>
+        <If
+          when={projectEmoji().length > 0}
+          else={<Icon name="project" size={28} color="fg-muted" testID="project-fallback-icon" />}
+        >
+          <Text class="text-3xl">{projectEmoji()}</Text>
+        </If>
         <View class="min-w-0 flex-1 gap-1">
           <Text role="header" class="text-xl font-bold text-fg-primary">
             {project()?.name ?? ""}
@@ -149,15 +159,34 @@ function ProjectHeader(props: { projectId: number; isTrashed: () => boolean }) {
             onPress={() => requireWorkspace().setProjectFavorite(props.projectId, !favorite())}
           />
           <Menu
+            open={menuOpen()}
+            onOpenChange={(e) => menuOpen.set(e.open)}
             popupClass="w-[180px]"
-            trigger={<PanelIconButton icon="more" label="项目菜单" onPress={() => {}} />}
+            trigger={
+              <PanelIconButton
+                icon="more"
+                label="项目菜单"
+                selected={menuOpen()}
+                hasPopup={true}
+                expanded={menuOpen()}
+              />
+            }
           >
             <MenuItem
               label="编辑与关联"
-              onSelect={() => openOrFocus({ kind: "projectEditor", id: props.projectId })}
+              onSelect={() => {
+                menuOpen.set(false);
+                openOrFocus({ kind: "projectEditor", id: props.projectId });
+              }}
             />
             <MenuSeparator />
-            <MenuDangerItem label="移入回收站" onSelect={trashProject} />
+            <MenuDangerItem
+              label="移入回收站"
+              onSelect={() => {
+                menuOpen.set(false);
+                trashProject();
+              }}
+            />
           </Menu>
         </If>
       </View>

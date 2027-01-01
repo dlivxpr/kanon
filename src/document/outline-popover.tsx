@@ -52,7 +52,9 @@ export function OutlinePopover(props: {
             testID="document-outline-trigger"
             icon="outline"
             label="文档大纲"
-            onPress={() => {}}
+            selected={open()}
+            hasPopup={true}
+            expanded={open()}
           />
         }
       >
