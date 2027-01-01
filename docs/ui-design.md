@@ -262,39 +262,39 @@ Workspace（本地工作区）
 
 ### 6.2 屏幕状态动效清单
 
-| 交互与状态变化 | 动效方案与 Token | NSH 实现工具 | `prefers-reduced-motion` |
+| 交互与状态变化 | 动效方案与 Token | NSH 0.12.0 实现工具（`src/ui/motion.ts` / `ext/kanon-native/src/ui/motion.rs`） | `prefers-reduced-motion` |
 |---|---|---|---|
-| 按钮 / 导航行 / 目录行悬停 | 透明洗色淡入，`instant` `ease-out`，不改变尺寸 | `transition_colors()` | 即时切换 |
-| 按钮 / 胶囊按压 | 整体缩放至 `0.97`（图标钮 `0.95`），`fast` soft settle；顶栏图标同时加深背景 | `transition_transform()` + `.active()` | 禁用缩放，仅深色洗色 |
+| 按钮 / 导航行 / 目录行悬停 | 透明洗色淡入，`instant` `ease-out`，不改变尺寸 | Tailwind `transition-colors` + `DURATION_INSTANT_CLASS` | 即时切换 |
+| 按钮 / 胶囊按压 | 整体缩放至 `0.97`（图标钮 `0.95`、任务圆圈 `0.90`），`fast` soft settle；顶栏图标同时加深背景 | `ACTIVE_SCALE_BUTTON_CLASS` / `ACTIVE_SCALE_ICON_CLASS` / `ACTIVE_SCALE_CIRCLE_CLASS`（`motion-safe:active:scale-*`） | 响应式禁用缩放，仅深色洗色 |
 | 项目收藏与收藏类型筛选 | 星标原位切换，沿用图标钮按压；结果列表即时刷新 | 选中样式 + SQLite 查询绑定 | 即时切换 |
-| 标签页切换 / 侧栏激活项移动 | 选中项底色与图标色过渡；窗口按钮与拖动由系统负责 | `transition_colors()`；无自绘窗口按钮 | 即时跳转 |
-| 标签页新建与关闭 | 新标签淡入并展开，关闭收缩退场，`fast` | `LayoutAnimation` | 即时增删 |
-| 标签页拖拽重排 | 源标签半透明留位，紧凑胶囊预览跟随光标；目标标签左右显示 2pt `accent_ink` 插入线，拖到无效区或按 `Esc` 即时取消；当前激活标签不变 | 原生 DnD（`drag_value` + `drag_preview` + `on_drop`） | 无额外动画，保留状态反馈 |
-| 目录拖放排序与调级 | 源节点半透明留位，紧凑胶囊预览跟随光标；目标行按纵向 `25% / 50% / 25%` 呈现同级前后插入线或成为子节点高亮；靠近虚拟列表边缘自动滚动，`Esc` 或无效落点即时取消 | 原生 DnD（`drag_value` + `drag_preview` + `on_drop`） | 无额外动画，保留状态反馈 |
-| 外层主侧栏 / 内层目录栏 / 右侧上下文面板展开与折叠 | 平滑布局过渡，`<1440px` 自动收折时触发一次，`base` | `LayoutAnimation` | 即时切换 |
-| 阅读态 ↔ 编辑态切换 | 工具条与文档画布状态平滑切换；「编辑」↔「完成」按钮色彩与文案过渡 | `ext/kanon-native/src/ui/motion.rs` + `src/ui/motion.ts`（`reduceMotion()` 下即时切换） | 即时切换 |
-| 格式工具条的选中、按压和展开 | 悬停、活动格式以 `instant` 切换洗色；插入／标题／更多菜单锚定按钮，以 `fast` 淡入淡出；窄窗仅重新归组 | 样式过渡 + 原生 `Menu` | 即时切换 |
+| 标签页切换 / 侧栏激活项移动 | 选中项底色与图标色过渡；窗口按钮与拖动由系统负责 | Tailwind `transition-colors` + `animateTabChange()`；无自绘窗口按钮 | 即时跳转 |
+| 标签页新建与关闭 | 新标签淡入并展开，关闭收缩退场，`fast` | `animateTabChange()`（`LayoutAnimation`） | NSH 原生跳过，即时增删 |
+| 标签页拖拽重排 | 源标签半透明留位，紧凑胶囊预览跟随光标；目标标签左右显示 2pt `accent_ink` 插入线，拖到无效区或按 `Esc` 即时取消；当前激活标签不变 | 原生 DnD（`dragValue` + `dragPreview` + `onDrop`） | 无额外动画，保留状态反馈 |
+| 目录拖放排序与调级 | 源节点半透明留位，紧凑胶囊预览跟随光标；目标行按纵向 `25% / 50% / 25%` 呈现同级前后插入线或成为子节点高亮；靠近虚拟列表边缘自动滚动，`Esc` 或无效落点即时取消 | 原生 DnD（`dragValue` + `dragPreview` + `onDrop`） | 无额外动画，保留状态反馈 |
+| 外层主侧栏 / 内层目录栏 / 右侧上下文面板展开与折叠 | 平滑布局过渡，`<1440px` 自动收折时触发一次，`base` | `animatePanelChange()`（`LayoutAnimation`） | NSH 原生跳过，即时切换 |
+| 阅读态 ↔ 编辑态切换 | 工具条与文档画布状态平滑切换；「编辑」↔「完成」按钮色彩与文案过渡 | `ext/kanon-native/src/ui/motion.rs`（`toolbar_enter()`）+ `src/ui/motion.ts` | NSH 原生 `Motion::play` 即时切换 |
+| 格式工具条的选中、按压和展开 | 悬停、活动格式以 `instant` 切换洗色；插入／标题／更多菜单锚定按钮，以 `fast` 淡入淡出；窄窗仅重新归组 | Tailwind `transition-colors` + 原生 `Menu` | 即时切换 |
 | 标题输入、模板套用与自动保存 | 保持原生光标；输入正文后直接收起模板，无行级动画；状态回执就地更新 | 编辑器事务与响应式绑定 | 无动画 |
 | 文档保存失败或版本冲突 | 状态与重试入口就地更新；按钮沿用 `instant` / `fast`，冲突选择沿用系统对话框 | 响应式绑定 + 原生 `AlertDialog` | 状态即时更新，按钮禁用缩放 |
 | 「+」插入面板 / `/` 光标菜单 | 插入面板锚定按钮并以 `fast` 淡入淡出；光标菜单即时跟随输入与位置，不推动纸面；选中行沿用 `instant` 洗色 | `Popover` + 光标锚定 `Overlay` | 即时切换 |
 | 窗口隐藏到系统托盘 / 恢复与退出 | 使用系统窗口行为，不另加过渡 | `Tray` + `WindowRef` | 由系统负责 |
-| 悬浮大纲短线 rail → 大纲浮层 | 从右侧滑出 `8pt` + 缩放 `0.97 -> 1` 淡入，`fast` | `app_popover()`（`Popover` starting/ending style） | 即时显隐 |
-| 任务勾选完成 / 取消 | 勾选时圆圈弹性缩放回弹（`0.82 -> 1.0`，`damping_ratio 0.6`）+ 勾号淡入缩放（`check_enter()`）+ 标题淡灰划线；取消时直接复位 | `AnimatedValue::spring` + `Motion` + `transition_colors()` | 即时切换状态，无弹簧与过渡 |
+| 悬浮大纲短线 rail → 大纲浮层 | 从右侧滑出 `8pt` + 缩放 `0.97 -> 1` 淡入，`fast` | `Popover`（`popupStartingStyle` / `popupEndingStyle`） | 即时显隐 |
+| 任务勾选完成 / 取消 | 勾选时圆圈弹性缩放回弹（`0.82 -> 1.0`，`stiffness: 260, damping: 14`）+ 勾号淡入缩放（`checkEnterMotion()`）+ 标题淡灰划线；取消时直接复位 | `TaskCircle`（`createAnimatedValue` + `!reduceMotion()` 实时守卫）+ `checkEnterMotion()` + `transition-colors` | 无脉冲、禁用缩放、即时切换 |
 | 任务和里程碑日期校验 | 错误文字在输入附近即时显示；里程碑行内编辑保留原行，按钮沿用 `instant` 洗色和 `fast` 按压 | 响应式绑定 + 共享按钮 | 即时显隐，禁用按钮缩放 |
-| 文档内查找与替换浮条 | 右上角紧凑浮条轻淡入（`fast`），不推动纸面布局；匹配高亮使用语义 token（`warning-soft` / `accent-soft`）；编辑态展开替换行；`Esc` 关闭并归还焦点给文档正文 | `motion()` + `RichEditor` `prosemirror-search` | 即时显隐 |
-| 无边框滚动区边缘渐隐 | 仅在内容溢出边缘呈现 `12pt` 平滑渐隐，滚动条保持清晰；未溢出或滚到尽头时自动消失 | `fading_edge_length` | 保持静态渐隐 |
-| 看板卡片拖拽跨列 | 源卡片半透明留位，紧凑胶囊预览跟随光标；目标列呈现 `accent_soft` 高亮；释放即落位变更状态，`Esc` 或无效区即时取消 | 原生 DnD（`drag_value` + `drag_preview` + `on_drop`） | 无额外动画，保留状态反馈 |
-| 命令面板（`⌘K`）/ 模板中心 / 弹窗 | 遮罩淡入（`ModalAnimation::Fade`）+ 弹窗上浮 `10pt` 与缩放 `0.97 -> 1` 入场（`slow`） | `motion::modal_fade()` + `dialog_enter()` | `ModalAnimation::None`，即时显隐 |
-| Toast 反馈条 | 底部上移 `8pt` 淡入（`fast`），2.2s 后下移淡出 | `motion()` | 即时显隐 |
+| 文档内查找与替换浮条 | 右上角紧凑浮条轻淡入（`fast`），不推动纸面布局；匹配高亮使用语义 token（`warning-soft` / `accent-soft`）；编辑态展开替换行；`Esc` 关闭并归还焦点给文档正文 | `find_bar_enter()` + `RichEditor` `prosemirror-search` | NSH 原生 `Motion::play` 即时显隐 |
+| 无边框滚动区边缘渐隐 | 仅在内容溢出边缘呈现 `12pt` 平滑渐隐，滚动条保持清晰；未溢出或滚到尽头时自动消失 | `fadingEdgeLength` | 保持静态渐隐 |
+| 看板卡片拖拽跨列 | 源卡片半透明留位，紧凑胶囊预览跟随光标；目标列呈现 `accent_soft` 高亮；释放即落位变更状态，`Esc` 或无效区即时取消 | 原生 DnD（`dragValue` + `dragPreview` + `onDrop`） | 无额外动画，保留状态反馈 |
+| 命令面板（`⌘K`）/ 模板中心 / 弹窗 | 遮罩淡入（`animation={modalAnimation()}`）+ 弹窗上浮 `10pt` 与缩放 `0.97 -> 1` 入场（`slow`） | `modalAnimation()` + `dialogEnterMotion()` | `"none"`，即时显隐 |
+| Toast 反馈条 | 底部上移 `8pt` 淡入（`fast`），2.2s 后下移淡出 | `revealMotion()` | 即时显隐 |
 | 单条小记 ↔ 全部小记 | 复用工作标签页导航，列表过滤不加位移动效 | 标签页导航 + 内容绑定 | 即时切换 |
-| 导出工作区备份 | 系统保存对话框；操作期间禁用导出，完成或失败以行内文字回执 | NSH `file_dialog()` + 按钮状态 | 不新增位移 |
-| 恢复工作区备份 | 系统对话框先选来源再选新路径；成功写入独立副本文件并保留原工作区不变（单窗口策略 `windows.max: 1`，不打开第二个窗口），失败留在设置显示原因 | NSH `FileDialog` + `KanonWorkspace.restoreBackupCopy` | 不新增位移 |
-| 导入 Markdown 或文本 | 选择知识库后打开系统文件对话框；成功打开新文档，失败在设置页内显示原因 | 选择菜单 + NSH `file_dialog()` + 工作标签页导航 | 复用既有控件动效 |
-| 列表首次进入与数据实时刷新 | 页面切入轻淡入（`fast`）；复用列表行与实时打字计数**无动画** | `motion()` | 无动画 |
-| 设置分组切换 | 导航选中洗色（`instant`）；内容轻淡入（`fast`），不重播其他分组 | 样式过渡 + `motion()` | 即时切换 |
-| 设置开关与主题预览 | 开关滑块 `fast`，选中边界 `instant`；整体外观立即切换，不让内容闪烁 | 原生开关与颜色过渡 | 即时切换 |
+| 导出工作区备份 | 系统保存对话框；操作期间禁用导出，完成或失败以行内文字回执 | `FileDialog` + 按钮状态 | 不新增位移 |
+| 恢复工作区备份 | 系统对话框先选来源再选新路径；成功写入独立副本文件并保留原工作区不变（单窗口策略 `windows.max: 1`，不打开第二个窗口），失败留在设置显示原因 | `FileDialog` + `KanonWorkspace.restoreBackupCopy` | 不新增位移 |
+| 导入 Markdown 或文本 | 选择知识库后打开系统文件对话框；成功打开新文档，失败在设置页内显示原因 | `Menu` + `FileDialog` + 工作标签页导航 | 复用既有控件动效 |
+| 列表首次进入与数据实时刷新 | 页面切入轻淡入（`fast`）；复用列表行与实时打字计数**无动画** | `revealMotion()` | 无动画 |
+| 设置分组切换 | 导航选中洗色（`instant`）；内容轻淡入（`fast`）并重置滚动位置，不重播其他分组 | Tailwind `transition-colors` + `revealMotion()` | 即时切换 |
+| 设置开关与主题预览 | 开关滑块 `fast`，选中边界 `instant`；整体外观立即切换，不让内容闪烁 | `Switch` + Tailwind `transition-colors` | 即时切换 |
 | 设置保存、计数、错误与版本回执 | 就地更新，不重排导航；系统文件对话框使用自身动效 | 响应式绑定 | 无动画 |
-| 搜索与快速新建 | 卡片从 `dialog-rise` 位置以 `slow` 上升淡入，系统负责关闭与焦点 | `motion()` + 原生 `Dialog` | 即时显隐 |
+| 搜索与快速新建 | 卡片从 `DIALOG_RISE_PT` 位置以 `slow` 上升淡入，系统负责关闭与焦点 | `dialogEnterMotion()` + 原生 `Dialog` | 即时显隐 |
 
 ---
 

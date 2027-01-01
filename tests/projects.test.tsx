@@ -695,8 +695,10 @@ test("project header falls back to unified SVG project icon when emoji is empty 
     reducedMotion: true,
   });
 
-  // Empty emoji falls back to unified SVG icon (never hardcoded 📌).
+  // Empty emoji falls back to unified SVG icon in sidebar and header (never hardcoded 📌).
   await app.waitFor("id:sidebar-project >> text:无图标项目");
+  expect(app.shows("id:sidebar-project-fallback-icon")).toBe(true);
+  expect(app.shows("id:sidebar-project >> text:🚀")).toBe(true);
   await app.press("id:sidebar-project >> text:无图标项目");
   await app.waitFor("id:project-view >> text:无图标项目");
   expect(app.shows("id:project-fallback-icon")).toBe(true);

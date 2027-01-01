@@ -36,6 +36,14 @@ export function preloadCompletionSound(): Promise<Sound | null> {
   return loadingPromise;
 }
 
+function playSound(sound: Sound): void {
+  try {
+    sound.play();
+  } catch {
+    // Ignore playback errors (disposed handle or unavailable audio device).
+  }
+}
+
 /**
  * Plays the preloaded Task completion tone.
  *
@@ -44,19 +52,11 @@ export function preloadCompletionSound(): Promise<Sound | null> {
  */
 export function playCompletionSound(): void {
   if (loadedSound) {
-    try {
-      loadedSound.play();
-    } catch {
-      // Ignore playback errors (disposed handle or unavailable audio device).
-    }
+    playSound(loadedSound);
     return;
   }
   void preloadCompletionSound().then((sound) => {
     if (!sound) return;
-    try {
-      sound.play();
-    } catch {
-      // Ignore playback errors (disposed handle or unavailable audio device).
-    }
+    playSound(sound);
   });
 }
