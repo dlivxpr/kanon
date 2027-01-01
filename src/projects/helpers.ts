@@ -7,9 +7,6 @@ import type {
   TaskStatusDto,
 } from "kanon-native";
 
-import { parseIsoDate } from "../today/date";
-import { DATE_CORRECTION } from "../ui";
-
 /** Preset Project data colors. */
 export const PROJECT_COLORS: readonly { value: string; name: string }[] = [
   { value: "#547093", name: "岩蓝" },
@@ -61,20 +58,6 @@ export function computeProgress(tasks: readonly TaskAggregateDto[]): {
   const total = tasks.length;
   const percent = total > 0 ? Math.floor((done * 100) / total) : 0;
   return { done, doing, total, percent };
-}
-
-/** Validates an optional floating local `YYYY-MM-DD` target date input. */
-export function normalizeTargetDate(
-  raw: string,
-): { ok: true; value: string | null } | { ok: false; error: string } {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return { ok: true, value: null };
-  }
-  if (!parseIsoDate(trimmed)) {
-    return { ok: false, error: DATE_CORRECTION };
-  }
-  return { ok: true, value: trimmed };
 }
 
 /** Row model for the virtualized Project Task list. */

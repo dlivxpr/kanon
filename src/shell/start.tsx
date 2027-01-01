@@ -15,15 +15,16 @@ import {
 } from "../store";
 import {
   BareButton,
-  Button,
   ChromeButton,
   Icon,
   type IconName,
-  Menu,
-  MenuItem,
   SegmentedControl,
   type SegmentedOption,
+  Select,
+  type SelectItem,
 } from "../ui";
+
+const ALL_BOOKS_VALUE = "__all__";
 
 const RECENT_OPTIONS: SegmentedOption<RecentScopeDto>[] = [
   { value: "edited", label: "最近编辑" },
@@ -48,11 +49,10 @@ function RecentSection() {
   const scope = signal<RecentScopeDto>("edited");
   const bookFilter = signal<number | null>(null);
 
-  const selectedBookName = computed(() => {
-    const id = bookFilter();
-    if (id === null) return "全部知识库";
-    return liveKnowledgeBases().find((b) => b.id === id)?.name ?? "全部知识库";
-  });
+  const bookItems = computed<SelectItem[]>(() => [
+    { value: ALL_BOOKS_VALUE, title: "全部知识库" },
+    ...liveKnowledgeBases().map((b) => ({ value: String(b.id), title: b.name })),
+  ]);
 
   const recentDocs = computed(() => {
     workspaceRevision();
@@ -72,21 +72,23 @@ function RecentSection() {
           value={scope()}
           onChange={scope.set}
         />
-        <Menu
-          trigger={
-            <Button
-              testID="recent-book-filter"
-              variant="soft"
-              label={selectedBookName()}
-              class="max-w-41"
-            />
-          }
-        >
-          <MenuItem label="全部知识库" onSelect={() => bookFilter.set(null)} />
-          <Each of={liveKnowledgeBases()} key={(b) => b.id}>
-            {(b) => <MenuItem label={b().name} onSelect={() => bookFilter.set(b().id)} />}
-          </Each>
-        </Menu>
+        <Select
+          testID="recent-book-filter"
+          label="按知识库筛选最近文档"
+          items={bookItems()}
+          value={bookFilter() === null ? ALL_BOOKS_VALUE : String(bookFilter())}
+          align="end"
+          cover={false}
+          class="min-w-41"
+          triggerClass="max-w-41"
+          onChange={(next) => {
+            if (!next || next === ALL_BOOKS_VALUE) {
+              bookFilter.set(null);
+            } else {
+              bookFilter.set(Number(next));
+            }
+          }}
+        />
       </View>
       <If
         when={recentDocs().length > 0}

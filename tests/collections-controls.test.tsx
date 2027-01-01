@@ -176,27 +176,36 @@ test("trash view enforces book-trashed restore guard, restores items, and perman
   await app.press("id:kb-restore-2");
   await app.waitFor("id:trash-list >> text:归档手册", { state: "gone" });
 
+  // Cancel native AlertDialog keeps item in Trash.
+  const seenDialogs: string[] = [];
+  app.onDialog((d) => {
+    if (d.title) seenDialogs.push(d.title);
+    return null;
+  });
   await app.press("id:project-delete-1");
-  await app.waitFor("role:alertdialog[彻底删除项目？]");
-  await app.keyboard.press("escape");
-  await app.waitFor("role:alertdialog[彻底删除项目？]", { state: "gone" });
+  await app.waitUntil(() => seenDialogs.length === 1, { timeout: 2000 });
+  expect(seenDialogs[0]).toBe("彻底删除项目？");
   await app.waitFor("id:trash-list >> text:已删除项目");
 
+  // Confirm native AlertDialog permanently deletes project, task, and note.
+  app.onDialog((d) => {
+    if (d.title) seenDialogs.push(d.title);
+    return "确认删除";
+  });
   await app.press("id:project-delete-1");
-  await app.waitFor("role:alertdialog[彻底删除项目？]");
-  await app.press("label:确认删除");
-  await app.waitFor("role:alertdialog[彻底删除项目？]", { state: "gone" });
   await app.waitFor("id:trash-list >> text:已删除项目", { state: "gone" });
 
   await app.press("id:task-delete-2");
-  await app.waitFor("role:alertdialog[彻底删除任务？]");
-  await app.press("label:确认删除");
   await app.waitFor("id:trash-list >> text:待清理任务", { state: "gone" });
 
   await app.press("id:note-delete-1");
-  await app.waitFor("role:alertdialog[彻底删除小记？]");
-  await app.press("label:确认删除");
   await app.waitFor("id:trash-list >> text:临时废弃小记", { state: "gone" });
+  expect(seenDialogs).toEqual([
+    "彻底删除项目？",
+    "彻底删除项目？",
+    "彻底删除任务？",
+    "彻底删除小记？",
+  ]);
 
   const data = ctx.inspect((ws) => {
     const groups = ws.taskGroups(null);
@@ -216,4 +225,18 @@ test("trash view enforces book-trashed restore guard, restores items, and perman
   expect(data.trashedTasks).toEqual([]);
   expect(data.trashedNotes).toEqual([]);
   expect(data.liveTasks).toEqual([{ title: "项目关联任务", projectId: null }]);
+
+  // Reopen workspace and confirm Trash purges persisted in SQLite.
+  const reopened = await ctx.reopen("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    reducedMotion: true,
+  });
+  await reopened.waitFor("id:nav-回收站");
+  await reopened.press("id:nav-回收站");
+  await reopened.waitFor("id:trash-list");
+  expect(reopened.shows("id:trash-list >> text:已删除项目")).toBe(false);
+  expect(reopened.shows("id:trash-list >> text:待清理任务")).toBe(false);
+  expect(reopened.shows("id:trash-list >> text:临时废弃小记")).toBe(false);
 });

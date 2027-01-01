@@ -14,7 +14,7 @@ use std::sync::{Arc, LazyLock};
 use nsh_base::rich_editor::{
     extensions::{
         extension::{Extension, ExtensionManager},
-        kit::{starter_kit_extensions, table_kit},
+        kit::{details_kit, starter_kit_extensions, table_kit},
         search::{SearchOptions, search},
         suggestion::{SuggestionOptions, mention_node, suggestion},
     },
@@ -39,9 +39,13 @@ static MARKDOWN: LazyLock<MarkdownFormat> = LazyLock::new(MarkdownFormat::defaul
 /// Checklist Items, marks, history, Markdown shortcuts) plus tables, the
 /// `/` block-insertion suggestion, the Linked Task Card node and the `@`
 /// inline-mention suggestion.
-fn build_extensions() -> ExtensionManager {
+///
+/// When `reading` is `true`, `"render"` is stripped from `taskItem`'s spec
+/// metadata so `RichEditor` does not emit its disabled built-in checkbox
+/// alongside `CanvasReadingTaskItem`'s interactive reading checkbox.
+fn build_extensions(reading: bool) -> ExtensionManager {
     let extensions = vec![
-        Extension::new("starterKit").add_extensions(|_| {
+        Extension::new("starterKit").add_extensions(move |_| {
             starter_kit_extensions()
                 .into_iter()
                 .map(|(name, ext)| {
@@ -50,6 +54,16 @@ fn build_extensions() -> ExtensionManager {
                         let mut spec = ext.node_spec().expect("blockquote node spec");
                         spec.content = Some("block*".into());
                         ext.with_node_spec(move |_| spec.clone())
+                    } else if name == "image" {
+                        // Keep inline images and linked image badges inside paragraphs.
+                        ext.configure(serde_json::json!({ "inline": true }))
+                    } else if reading && name == "taskItem" {
+                        // Reading mode renders interactive checkboxes via CanvasReadingTaskItem.
+                        // Removing `extra.render` prevents RichEditor 0.12 from rendering a
+                        // second disabled checkbox beside the custom NodeView.
+                        let mut spec = ext.node_spec().expect("taskItem node spec");
+                        spec.extra.remove("render");
+                        ext.with_node_spec(move |_| spec.clone())
                     } else {
                         ext
                     }
@@ -57,6 +71,7 @@ fn build_extensions() -> ExtensionManager {
                 .collect()
         }),
         table_kit(),
+        details_kit(),
         Extension::node(kanon::CARD_NODE, |_| kanon::card_spec()),
         Extension::node(kanon::MENTION_NODE, |_| {
             mention_node(kanon::MENTION_NODE, "@").1
@@ -96,12 +111,22 @@ fn build_extensions() -> ExtensionManager {
     ExtensionManager::with_core(extensions).expect("the kanon editor extensions build")
 }
 
-/// A session over the committed markdown body. `node_views` lets the
-/// caller take over the rendering of chosen node types (the reading tab
-/// renders Checklist Item checkboxes itself; both tabs render Linked
-/// Task Cards).
+/// An editing session over the committed markdown body. `node_views` lets
+/// the caller take over the rendering of chosen node types (both modes
+/// render Linked Task Cards).
 pub(crate) fn build_session(body: &str, node_views: NodeViews) -> EditorSession {
-    let manager = build_extensions();
+    build_session_with_mode(body, node_views, false)
+}
+
+/// A reading-mode session over the committed markdown body that omits
+/// `taskItem`'s built-in `extra.render = "task"` flag so only
+/// `CanvasReadingTaskItem`'s interactive checkbox renders.
+pub(crate) fn build_reading_session(body: &str, node_views: NodeViews) -> EditorSession {
+    build_session_with_mode(body, node_views, true)
+}
+
+fn build_session_with_mode(body: &str, node_views: NodeViews, reading: bool) -> EditorSession {
+    let manager = build_extensions(reading);
     let schema = manager.schema().clone();
     let doc = MARKDOWN.parse(&schema, body).unwrap_or_else(|err| {
         log::warn!("Cannot parse document Markdown; showing source as text: {err}");
@@ -365,5 +390,193 @@ mod tests {
         // A single undo reverts all 3 replaced occurrences.
         assert!(session.run(&command(undo)));
         assert_eq!(doc_markdown(&session), body);
+    }
+
+    #[test]
+    fn inline_and_linked_images_stay_inside_paragraphs_and_round_trip() {
+        let body = "前置 ![示例图标](https://example.com/icon.png) 中间 [![徽章](https://example.com/badge.svg)](https://example.com/docs) 后置";
+        let session = build_session(body, NodeViews::new());
+        let state = session.state();
+        let doc = state.doc();
+        assert_eq!(
+            doc.child_count(),
+            1,
+            "inline and linked images must not split the paragraph"
+        );
+        let para = doc.child(0);
+        assert_eq!(para.ty().name(), "paragraph");
+        let images: Vec<_> = para
+            .content()
+            .iter()
+            .filter(|n| n.ty().name() == "image")
+            .collect();
+        assert_eq!(images.len(), 2, "both images parse as inline image nodes");
+        assert!(
+            images[0].marks().is_empty(),
+            "plain inline image has no link mark"
+        );
+        assert_eq!(
+            images[1]
+                .marks()
+                .iter()
+                .find(|m| m.ty().name() == "link")
+                .and_then(|m| m.attrs().get("href"))
+                .and_then(|v| v.as_str()),
+            Some("https://example.com/docs"),
+            "linked inline image preserves its enclosing link mark"
+        );
+        let markdown = doc_markdown(&session);
+        assert_eq!(markdown, body);
+        let reopened = build_session(&markdown, NodeViews::new());
+        assert_eq!(doc_markdown(&reopened), body);
+    }
+
+    #[test]
+    fn details_blocks_parse_and_round_trip_losslessly() {
+        let body = "<details>\n<summary>折叠标题</summary>\n\n内部正文\n\n</details>\n\n<details open>\n<summary>展开标题</summary>\n\n- 项一\n- 项二\n\n</details>";
+        let session = build_session(body, NodeViews::new());
+        let state = session.state();
+        let doc = state.doc();
+        assert_eq!(doc.child_count(), 2, "two details blocks parse as nodes");
+        for (idx, expected_open, expected_summary) in
+            [(0, false, "折叠标题"), (1, true, "展开标题")]
+        {
+            let block = doc.child(idx);
+            assert_eq!(block.ty().name(), "details");
+            assert_eq!(
+                block.attrs().get("open").and_then(|v| v.as_bool()),
+                Some(expected_open)
+            );
+            assert_eq!(block.child(0).ty().name(), "detailsSummary");
+            assert_eq!(block.child(0).text_content(), expected_summary);
+            assert_eq!(block.child(1).ty().name(), "detailsContent");
+        }
+        assert!(
+            MARKDOWN.losses(doc).is_empty(),
+            "details blocks serialize without loss"
+        );
+        let markdown = doc_markdown(&session);
+        assert_eq!(markdown, body);
+        let reopened = build_session(&markdown, NodeViews::new());
+        assert_eq!(doc_markdown(&reopened), body);
+    }
+
+    #[test]
+    fn cjk_text_adjacent_to_punctuation_with_inline_marks_round_trips() {
+        for (body, mark_name, expected_marked) in [
+            ("**注意：**请看", "bold", "注意："),
+            ("这是*「重点」*吗", "italic", "「重点」"),
+            ("~~删除：~~了", "strike", "删除："),
+        ] {
+            let session = build_session(body, NodeViews::new());
+            let state = session.state();
+            let marked = |doc: &Node| -> Vec<String> {
+                doc.child(0)
+                    .content()
+                    .iter()
+                    .filter(|n| n.marks().iter().any(|m| m.ty().name() == mark_name))
+                    .filter_map(|n| n.text().map(str::to_owned))
+                    .collect()
+            };
+            assert_eq!(marked(state.doc()), vec![expected_marked], "{body}");
+            let markdown = doc_markdown(&session);
+            let reopened = build_session(&markdown, NodeViews::new());
+            let reopened_state = reopened.state();
+            assert_eq!(
+                state.doc().to_json(),
+                reopened_state.doc().to_json(),
+                "{body} round-trips to an identical document (serialized as {markdown:?})"
+            );
+            assert_eq!(
+                marked(reopened_state.doc()),
+                vec![expected_marked],
+                "{body}"
+            );
+            assert_eq!(
+                doc_markdown(&reopened),
+                markdown,
+                "{body} serialization is idempotent"
+            );
+        }
+    }
+
+    #[test]
+    fn single_tilde_stays_literal_while_double_tilde_is_strikethrough() {
+        let body = "范围 ~约数~ 与 1~3天，而 ~~删除内容~~ 是删除线";
+        let session = build_session(body, NodeViews::new());
+        let state = session.state();
+        let split_strike = |doc: &Node| -> (Vec<String>, String) {
+            let para = doc.child(0);
+            let struck = para
+                .content()
+                .iter()
+                .filter(|n| n.marks().iter().any(|m| m.ty().name() == "strike"))
+                .filter_map(|n| n.text().map(str::to_owned))
+                .collect();
+            let plain = para
+                .content()
+                .iter()
+                .filter(|n| n.marks().iter().all(|m| m.ty().name() != "strike"))
+                .filter_map(|n| n.text())
+                .collect();
+            (struck, plain)
+        };
+        let (struck, plain) = split_strike(state.doc());
+        assert_eq!(struck, vec!["删除内容"]);
+        assert!(
+            plain.contains("~约数~") && plain.contains("1~3天"),
+            "single tildes remain literal text: {plain:?}"
+        );
+        let markdown = doc_markdown(&session);
+        let reopened = build_session(&markdown, NodeViews::new());
+        let reopened_state = reopened.state();
+        assert_eq!(
+            state.doc().to_json(),
+            reopened_state.doc().to_json(),
+            "tilde semantics round-trip to an identical document (serialized as {markdown:?})"
+        );
+        assert_eq!(split_strike(reopened_state.doc()), (struck, plain));
+        assert_eq!(
+            doc_markdown(&reopened),
+            markdown,
+            "tilde serialization is idempotent"
+        );
+    }
+
+    #[test]
+    fn reading_session_omits_builtin_task_render_while_editing_keeps_it() {
+        let body = "- [x] 已完成\n- [ ] 待完成";
+        let reading = build_reading_session(body, NodeViews::new());
+        let reading_state = reading.state();
+        let reading_task_item = reading_state
+            .schema()
+            .node_type("taskItem")
+            .expect("taskItem node type in reading schema");
+        assert_eq!(
+            reading_task_item.spec().extra.get("render"),
+            None,
+            "reading schema must omit extra.render so RichEditor skips its disabled built-in checkbox"
+        );
+        assert_eq!(
+            doc_markdown(&reading),
+            body,
+            "reading session preserves checklist Markdown serialization"
+        );
+
+        let editing = build_session(body, NodeViews::new());
+        let editing_state = editing.state();
+        let editing_task_item = editing_state
+            .schema()
+            .node_type("taskItem")
+            .expect("taskItem node type in editing schema");
+        assert_eq!(
+            editing_task_item
+                .spec()
+                .extra
+                .get("render")
+                .and_then(|v| v.as_str()),
+            Some("task"),
+            "editing schema keeps extra.render = \"task\" for RichEditor's editable checkbox"
+        );
     }
 }

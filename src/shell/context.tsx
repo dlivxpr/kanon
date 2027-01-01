@@ -31,14 +31,12 @@ import {
 import {
   BareButton,
   Button,
-  Icon,
-  Menu,
-  MenuItem,
   Panel,
   PanelIconButton,
   SectionHeading,
   SegmentedControl,
   type SegmentedOption,
+  Select,
   SubmitField,
   TaskCircle,
   Textarea,
@@ -59,10 +57,6 @@ const CAPTURE_OPTIONS: SegmentedOption<CaptureMode>[] = [
   { value: "task", label: "速记待办", icon: "tasks" },
   { value: "note", label: "速记小记", icon: "note" },
 ];
-
-function filterLabel(value: OverviewFilter): string {
-  return FILTER_OPTIONS.find((item) => item.value === value)?.label ?? "全部任务";
-}
 
 type OverviewRow =
   | { kind: "header"; key: string; title: string; count: number }
@@ -111,40 +105,19 @@ function OverviewHeading(props: {
         <Text class="text-base text-fg-muted">Inbox</Text>
       </View>
       <If when={props.capture === "task"}>
-        <Menu
-          popupClass="min-w-[150px]"
-          trigger={
-            <BareButton
-              accessibilityLabel="筛选收件箱任务"
-              class="min-h-6.5 flex-row shrink-0 items-center gap-1 rounded-full bg-control-bg px-2 py-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
-            >
-              <Text class="text-xs text-fg-body">{filterLabel(props.filter)}</Text>
-              <Icon name="down" size={12} color="fg-muted" />
-            </BareButton>
-          }
-        >
-          <Each of={FILTER_OPTIONS} key={(opt) => opt.value}>
-            {(opt) => (
-              <MenuItem
-                checked={props.filter === opt().value}
-                onSelect={() => props.onFilterChange(opt().value)}
-              >
-                <View class="flex-1 flex-row items-center gap-2">
-                  <Text
-                    class={`flex-1 text-sm ${
-                      props.filter === opt().value ? "text-accent-ink" : "text-fg-primary"
-                    }`}
-                  >
-                    {opt().label}
-                  </Text>
-                  <If when={props.filter === opt().value}>
-                    <Icon name="check" size={12} color="accent-ink" />
-                  </If>
-                </View>
-              </MenuItem>
-            )}
-          </Each>
-        </Menu>
+        <Select
+          testID="overview-filter-select"
+          label="筛选收件箱任务"
+          items={FILTER_OPTIONS.map((opt) => ({ value: opt.value, title: opt.label }))}
+          value={props.filter}
+          align="end"
+          cover={false}
+          class="min-w-[140px]"
+          triggerClass="min-h-6.5 rounded-full border-transparent bg-control-bg px-2.5 py-0.5"
+          onChange={(next) => {
+            if (next) props.onFilterChange(next as OverviewFilter);
+          }}
+        />
       </If>
     </View>
   );

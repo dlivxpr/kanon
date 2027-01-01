@@ -1,5 +1,5 @@
-import { type ColorSchemeMode, type DocumentHeadingDto, KanonRuntime } from "kanon-native";
-import { batch, computed, signal } from "nsh";
+import { type DocumentHeadingDto, KanonRuntime } from "kanon-native";
+import { batch, computed, setColorScheme, signal } from "nsh";
 
 import {
   type DensityMode,
@@ -75,6 +75,9 @@ export const PREF_DAILY_DIGEST = "daily_digest";
 export const PREF_DIGEST_TIME = "digest_time";
 export const PREF_DUE_REMINDER = "due_reminder";
 
+/** Requested color scheme override matching NSH `setColorScheme`. */
+export type ColorSchemeMode = "system" | "light" | "dark";
+
 export type SettingsPage =
   "general" | "appearance" | "editor" | "notifications" | "data" | "shortcuts" | "about";
 
@@ -130,6 +133,7 @@ const uiFontKeySignal = signal<string>("system");
 const textSizeKeySignal = signal<string>("standard");
 let outlineNonce = 0;
 let hydratedInitCount = -1;
+let lastAppliedColorScheme: ColorSchemeMode | null = null;
 
 // Keep `src/ui/density.ts` derived from SQLite `PREF_DENSITY` whenever a workspace is open.
 registerDensityReader(() =>
@@ -547,7 +551,7 @@ export function requestOutlineJump(tabId: number, ordinal: number): void {
 
 // ---- Appearance synchronization via KanonRuntime ----
 
-function parseAppearanceMode(value: string | null): ColorSchemeMode {
+export function parseAppearanceMode(value: string | null): ColorSchemeMode {
   if (value === "light" || value === "dark") return value;
   return "system";
 }
@@ -599,15 +603,20 @@ function parseStartRoute(value: string | null): Route {
   }
 }
 
-/** Syncs theme tokens directly to `KanonRuntime` without writing reactive signals (effect-safe). */
+/** Syncs NSH's color scheme only when it differs from the last applied mode. */
+export function syncColorScheme(scheme: ColorSchemeMode): void {
+  if (lastAppliedColorScheme === scheme) return;
+  lastAppliedColorScheme = scheme;
+  setColorScheme(scheme);
+}
+
+/** Syncs dynamic theme tokens via `KanonRuntime` without writing TSX signals (effect-safe). */
 export function syncAppearanceToRuntime(options: {
-  scheme: ColorSchemeMode;
   accentKey: string;
   uiFontKey: string;
   densityKey: DensityMode;
   textSizeKey: string;
 }): void {
-  KanonRuntime.setColorScheme(options.scheme);
   KanonRuntime.applyAppearance({
     accentKey: options.accentKey,
     uiFontKey: options.uiFontKey,
@@ -616,7 +625,7 @@ export function syncAppearanceToRuntime(options: {
   });
 }
 
-/** Applies current appearance tokens through `KanonRuntime` and local density fallback. */
+/** Applies color scheme via NSH and dynamic appearance tokens via `KanonRuntime`. */
 export function applyAppearanceTokens(options: {
   scheme?: ColorSchemeMode;
   accentKey?: string;
@@ -642,8 +651,9 @@ export function applyAppearanceTokens(options: {
     setDensityMode(densityKey);
   }
 
+  lastAppliedColorScheme = scheme;
+  setColorScheme(scheme);
   syncAppearanceToRuntime({
-    scheme,
     accentKey: accent,
     uiFontKey: uiFont,
     densityKey,
@@ -654,6 +664,8 @@ export function applyAppearanceTokens(options: {
 export function setAppearanceMode(mode: ColorSchemeMode, persist = true): void {
   if (persist && workspaceInstance()) {
     setPreference(PREF_APPEARANCE, mode);
+    lastAppliedColorScheme = mode;
+    setColorScheme(mode);
     return;
   }
   applyAppearanceTokens({ scheme: mode });
@@ -744,6 +756,7 @@ export function hydrateShellFromWorkspace(force = false): void {
 /** Resets in-memory shell signals to defaults (for isolated unit/UI tests). */
 export function resetShellState(): void {
   hydratedInitCount = -1;
+  lastAppliedColorScheme = null;
   batch(() => {
     stripSignal.set(createTabStrip({ kind: "today" }, initialToday()));
     sidebarCollapsedSignal.set(false);

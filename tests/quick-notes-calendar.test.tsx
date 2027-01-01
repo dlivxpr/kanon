@@ -39,10 +39,15 @@ test("Quick Notes: capture, mod+enter focus-within shortcut, tags, checklist, pi
   // Toggle checklist line on note 1.
   await app.press("label:核对方案");
 
-  // Pin note 1 (moves it ahead of newer note 2).
+  // Pin note 1 (moves it ahead of newer note 2) and verify trigger open state.
   await app.press("label:小记操作 1");
+  await app.waitFor("text:置顶");
+  expect(app.accessibility("label:小记操作 1")?.expanded).toBe(true);
+  expect(app.accessibility("label:小记操作 1")?.selected).toBe(true);
   await app.press("text:置顶");
   await app.waitFor("text:已置顶");
+  expect(app.accessibility("label:小记操作 1")?.expanded).toBe(false);
+  expect(app.accessibility("label:小记操作 1")?.selected).toBe(false);
   await app.waitUntil(() => {
     const first = app.layout("text:第一条灵感");
     const second = app.layout("text:第二条置顶候选");

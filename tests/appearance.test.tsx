@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import path from "path";
 
+import manifest from "../nsh.json";
 import { SHORTCUT_ROWS, shortcutLabelsForAction } from "../src/shell/keymap";
 import { createIsolatedWorkspace, openKanon } from "./support/workspace";
 
@@ -322,4 +323,169 @@ test("live DocumentCanvas reacts to appearance, accent, and paper width changes"
   await app.waitUntil(() => (app.layout("id:document-paper")?.width ?? 0) > standardWidth, {
     timeout: 2000,
   });
+});
+
+test("about page reads version, build, and bundle identifier dynamically from appInfo()", async () => {
+  const copiedTexts: string[] = [];
+  const app = await openKanon("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    reducedMotion: true,
+    modules: {
+      nsh: {
+        "Clipboard.writeText": async (text: string) => {
+          copiedTexts.push(text);
+          return "written";
+        },
+      },
+    },
+  });
+
+  const expectedLabel = `v${manifest.version} · Build ${manifest.build}`;
+  await app.waitFor("id:nav-设置");
+  await app.press("id:nav-设置");
+  await app.press("label:关于");
+  await app.waitFor("role:header[关于 Kanon]");
+  await app.waitFor(`text:${expectedLabel}`);
+  await app.waitFor(`text:${manifest.id}`);
+
+  await app.press("label:更新日志");
+  await app.waitFor(`role:dialog[更新日志 · v${manifest.version}]`);
+  await app.keyboard.press("escape");
+  await app.waitFor(`role:dialog[更新日志 · v${manifest.version}]`, { state: "gone" });
+
+  await app.press("label:复制版本信息");
+  await app.waitFor("text:已复制版本信息");
+  expect(copiedTexts).toEqual([`Kanon ${expectedLabel} · ${manifest.id}`]);
+});
+
+test("settings launch-at-login and notification permission mutate resources optimistically and recover on error", async () => {
+  let loginEnabled = false;
+  let failNextSet = false;
+  let currentPermission = "default";
+
+  const app = await openKanon("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    reducedMotion: true,
+    modules: {
+      nsh: {
+        "Notifications.permission": async () => currentPermission,
+        "Notifications.requestPermission": async () => {
+          currentPermission = "granted";
+          return currentPermission;
+        },
+      },
+      "nsh/desktop": {
+        "Application.launchAtLogin": async () => loginEnabled,
+        "Application.setLaunchAtLogin": async (next: boolean) => {
+          if (failNextSet) {
+            failNextSet = false;
+            throw new Error("UNAVAILABLE");
+          }
+          loginEnabled = next;
+        },
+      },
+    },
+  });
+
+  await app.waitFor("id:nav-设置");
+  await app.press("id:nav-设置");
+  await app.waitFor("label:开机自动启动");
+  await app.waitUntil(() => app.enabled("label:开机自动启动"), { timeout: 2000 });
+  expect(app.accessibility("label:开机自动启动")?.checked).toBe("false");
+
+  // Successful toggle mutates resource state.
+  await app.press("label:开机自动启动");
+  await app.waitUntil(() => app.accessibility("label:开机自动启动")?.checked === "true", {
+    timeout: 2000,
+  });
+
+  // Failing toggle rolls back via resource.mutate and displays status notice.
+  failNextSet = true;
+  await app.press("label:开机自动启动");
+  await app.waitFor("text:当前运行方式不支持开机启动。");
+  await app.waitUntil(() => app.accessibility("label:开机自动启动")?.checked === "true", {
+    timeout: 2000,
+  });
+
+  // Notifications permission mutates from default -> granted via resource.mutate.
+  await app.press("label:通知与提醒");
+  await app.waitFor("text:尚未授权");
+  await app.press("label:允许通知");
+  await app.waitFor("text:已允许");
+  expect(app.shows("label:允许通知")).toBe(false);
+});
+
+test("settings trailing Selects open end-aligned without covering triggers and subpage switches reset scroll to top", async () => {
+  const app = await openKanon("../App.tsx", {
+    width: 1280,
+    height: 480,
+    platform: "macos",
+    reducedMotion: true,
+  });
+
+  await app.waitFor("id:nav-设置");
+  await app.press("id:nav-设置");
+  await app.waitFor("role:header[通用]");
+
+  // Trailing ChoiceSelect in General opens below trigger (cover={false}) and end-aligned (align="end").
+  const startTrigger = app.layout("label:启动页")!;
+  await app.press("label:启动页");
+  await app.waitFor("role:listbox");
+  const startPopup = app.layout("role:listbox")!;
+  expect(startPopup.y).toBeGreaterThanOrEqual(startTrigger.y + startTrigger.height - 1);
+  // `role:listbox` sits inside the popup wrapper's 1px border + p-1 (4px) inset.
+  expect(startPopup.x + startPopup.width).toBeLessThanOrEqual(
+    startTrigger.x + startTrigger.width + 1,
+  );
+  expect(
+    Math.abs(startPopup.x + startPopup.width - (startTrigger.x + startTrigger.width)),
+  ).toBeLessThanOrEqual(6);
+  await app.press("role:listbox >> text:待办");
+  await app.waitFor("role:listbox", { state: "gone" });
+
+  // Switch to Appearance (tall page) and verify trailing Select dropdown positioning too.
+  await app.press("label:外观");
+  await app.waitFor("role:header[外观]");
+  const initialHeaderTop = app.layout("role:header[外观]")!.y;
+  const textSizeTrigger = app.layout("label:文字大小")!;
+  await app.press("label:文字大小");
+  await app.waitFor("role:listbox");
+  const textSizePopup = app.layout("role:listbox")!;
+  const outsideTriggerVertically =
+    textSizePopup.y >= textSizeTrigger.y + textSizeTrigger.height - 1 ||
+    textSizePopup.y + textSizePopup.height <= textSizeTrigger.y + 1;
+  expect(outsideTriggerVertically).toBe(true);
+  expect(textSizePopup.x + textSizePopup.width).toBeLessThanOrEqual(
+    textSizeTrigger.x + textSizeTrigger.width + 1,
+  );
+  expect(
+    Math.abs(textSizePopup.x + textSizePopup.width - (textSizeTrigger.x + textSizeTrigger.width)),
+  ).toBeLessThanOrEqual(6);
+  await app.keyboard.press("escape");
+  await app.waitFor("role:listbox", { state: "gone" });
+
+  // Scroll Appearance down so its header moves above the viewport.
+  await app.wheel("role:header[外观]", { y: 400 });
+  await app.waitUntil(
+    () => {
+      const header = app.layout("role:header[外观]");
+      return header === null || header.hidden || header.y < initialHeaderTop - 40;
+    },
+    { timeout: 2000 },
+  );
+
+  // Switch to General: scroll container resets to top so the subpage header sits at its rest position.
+  await app.press("label:通用");
+  await app.waitFor("role:header[通用]");
+  await app.waitUntil(
+    () => {
+      const header = app.layout("role:header[通用]");
+      return header !== null && !header.hidden && Math.abs(header.y - initialHeaderTop) <= 4;
+    },
+    { timeout: 2000 },
+  );
 });

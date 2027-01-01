@@ -134,6 +134,7 @@ export function BookHome(props: { bookId: number; scope?: number | null; nav: Ca
   });
 
   const favorited = () => book()?.favorited ?? false;
+  const bookIcon = () => book()?.icon?.trim() ?? "";
   const description = () => {
     const desc = book()?.description ?? "";
     return desc.length > 0 ? desc : "这本知识库还没有简介。";
@@ -169,7 +170,14 @@ export function BookHome(props: { bookId: number; scope?: number | null; nav: Ca
         <View class="mx-auto w-full max-w-[1000px] flex-col gap-4 p-5">
           <View class="w-full flex-col gap-4 rounded-(--radius-card) border border-border-subtle bg-card p-6">
             <View class="flex-row items-center gap-4">
-              <Text class="text-4xl">{book()?.icon ?? "📕"}</Text>
+              <If
+                when={bookIcon().length > 0}
+                else={
+                  <Icon name="book" size={32} color="fg-muted" testID="book-home-fallback-icon" />
+                }
+              >
+                <Text class="text-4xl">{bookIcon()}</Text>
+              </If>
               <View class="min-w-0 flex-1 gap-1">
                 <Text role="header" class="text-2xl font-bold text-fg-primary">
                   {title()}
@@ -208,7 +216,13 @@ export function BookHome(props: { bookId: number; scope?: number | null; nav: Ca
                 >
                   {description()}
                 </Text>
-                <Button variant="ghost" label="编辑信息" onPress={() => editing.set(true)} />
+                <BareButton
+                  accessibilityLabel="编辑信息"
+                  onPress={() => editing.set(true)}
+                  class="min-h-6 flex-row items-center justify-start rounded-(--radius-row) bg-transparent px-0 py-0.5 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-accent-ink"
+                >
+                  <Text class="text-sm text-fg-muted">编辑信息</Text>
+                </BareButton>
               </View>
             </If>
 

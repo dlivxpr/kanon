@@ -78,7 +78,7 @@ function BookStatsLine(props: { bookId: number }) {
   });
 
   return (
-    <Text class="text-xs text-fg-muted tabular-nums">
+    <Text style={{ numberOfLines: 1 }} class="text-xs text-fg-muted tabular-nums">
       {stats().documents} 篇文档 · {stats().words} 字
     </Text>
   );
@@ -91,12 +91,14 @@ function BookCard(props: {
   onStartEdit: () => void;
   onEndEdit: () => void;
 }) {
+  const menuOpen = signal(false);
   const liveBook = computed(() => {
     workspaceRevision();
     return workspaceInstance()?.knowledgeBase(props.book.id) ?? props.book;
   });
 
   const title = () => liveBook().name;
+  const bookIcon = () => liveBook().icon?.trim() ?? "";
   const description = () => {
     const desc = liveBook().description;
     return desc.length > 0 ? desc : "这本知识库还没有简介";
@@ -114,13 +116,18 @@ function BookCard(props: {
       when={props.isEditing}
       else={
         <View
-          class={`flex-row items-center gap-3 rounded-(--radius-card) border px-3 hover:bg-control-hover ${
+          class={`flex-row items-center gap-2.5 rounded-(--radius-card) border px-3 hover:bg-control-hover ${
             props.isGrid
-              ? "w-[216px] shrink-0 border-border-subtle bg-card py-2.5"
+              ? "w-[296px] shrink-0 border-border-subtle bg-card py-2.5"
               : "w-full border-transparent bg-transparent py-1.5"
           }`}
         >
-          <Text class="text-xl">{liveBook().icon}</Text>
+          <If
+            when={bookIcon().length > 0}
+            else={<Icon name="book" size={20} color="fg-muted" testID="kb-card-fallback-icon" />}
+          >
+            <Text class="text-xl">{bookIcon()}</Text>
+          </If>
           <View class="min-w-0 flex-1 gap-1">
             <View
               onAuxClick={(e) => {
@@ -154,16 +161,38 @@ function BookCard(props: {
             />
           </BareButton>
           <Menu
+            open={menuOpen()}
+            onOpenChange={(e) => menuOpen.set(e.open)}
             popupClass="w-[180px]"
-            trigger={<PanelIconButton icon="more" label={`更多 ${title()}`} onPress={() => {}} />}
+            trigger={
+              <PanelIconButton
+                icon="more"
+                label={`更多 ${title()}`}
+                selected={menuOpen()}
+                hasPopup={true}
+                expanded={menuOpen()}
+              />
+            }
           >
-            <MenuItem label="编辑信息" onSelect={props.onStartEdit} />
-            <MenuDangerItem label="移入回收站" onSelect={trashBook} />
+            <MenuItem
+              label="编辑信息"
+              onSelect={() => {
+                menuOpen.set(false);
+                props.onStartEdit();
+              }}
+            />
+            <MenuDangerItem
+              label="移入回收站"
+              onSelect={() => {
+                menuOpen.set(false);
+                trashBook();
+              }}
+            />
           </Menu>
         </View>
       }
     >
-      <View class={props.isGrid ? "w-[216px] shrink-0" : "w-full"}>
+      <View class={props.isGrid ? "w-[296px] shrink-0" : "w-full"}>
         <BookEditForm bookId={props.book.id} onDone={props.onEndEdit} />
       </View>
     </If>

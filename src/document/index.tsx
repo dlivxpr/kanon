@@ -34,6 +34,7 @@ import {
   AlertDialog,
   Button,
   ChromeButton,
+  confirmAction,
   DialogCard,
   EmptyState,
   Icon,
@@ -51,7 +52,7 @@ export { exportDocumentFile, sanitizeDocumentFileName } from "./export";
 export { HistoryDrawer } from "./history-drawer";
 export { extractMarkdownOutline, OutlinePopover } from "./outline-popover";
 
-type DocumentDialogKind = "template" | "trash" | "export" | null;
+type DocumentDialogKind = "template" | "export" | null;
 
 function defaultCanvasState(
   title: string,
@@ -108,6 +109,10 @@ export function DocumentPage(props: {
   const activeDialog = linkedSignal<DocumentDialogKind>(() => {
     void props.documentId;
     return null;
+  });
+  const moreMenuOpen = linkedSignal<boolean>(() => {
+    void props.documentId;
+    return false;
   });
   const notice = linkedSignal<string | null>(() => {
     void props.documentId;
@@ -319,6 +324,22 @@ export function DocumentPage(props: {
     openOrFocus({ kind: "book", id: doc.bookId });
   };
 
+  const requestTrashDocument = () => {
+    const doc = committed();
+    if (!doc) return;
+    void (async () => {
+      const confirmed = await confirmAction({
+        title: `将「${doc.title}」移入回收站？`,
+        description: "其下的目录分组和文档也会移入回收站，可以一并恢复。",
+        confirmLabel: "确认移入回收站",
+        closeOnEscape: true,
+      });
+      if (confirmed) {
+        confirmTrashDocument();
+      }
+    })();
+  };
+
   const triggerFind = (replace: boolean) => {
     canvasRef()?.openFind(replace);
   };
@@ -428,14 +449,24 @@ export function DocumentPage(props: {
                 }
               />
               <Menu
+                open={moreMenuOpen()}
+                onOpenChange={(e) => moreMenuOpen.set(e.open)}
                 popupClass="w-[180px]"
-                trigger={<PanelIconButton icon="more" label="更多" onPress={() => {}} />}
+                trigger={
+                  <PanelIconButton
+                    icon="more"
+                    label="更多"
+                    selected={moreMenuOpen()}
+                    hasPopup={true}
+                    expanded={moreMenuOpen()}
+                  />
+                }
               >
                 <MenuItem label="从模板新建…" onSelect={() => activeDialog.set("template")} />
                 <MenuItem label="导出 Markdown" onSelect={() => runExport("md")} />
                 <MenuItem label="导出 HTML" onSelect={() => runExport("html")} />
                 <MenuSeparator />
-                <MenuDangerItem label="移入回收站" onSelect={() => activeDialog.set("trash")} />
+                <MenuDangerItem label="移入回收站" onSelect={requestTrashDocument} />
               </Menu>
               <Button
                 variant="primary"
@@ -589,31 +620,6 @@ export function DocumentPage(props: {
               }}
             />
           </View>
-        </DialogCard>
-
-        <DialogCard
-          open={activeDialog() === "trash"}
-          role="alertdialog"
-          title={`将「${committed()?.title ?? ""}」移入回收站？`}
-          description="其下的目录分组和文档也会移入回收站，可以一并恢复。"
-          onOpenChange={(open) => {
-            if (!open) activeDialog.set(null);
-          }}
-          footer={
-            <>
-              <Button variant="ghost" label="取消" onPress={() => activeDialog.set(null)} />
-              <Button
-                variant="danger"
-                label="确认移入回收站"
-                onPress={() => {
-                  activeDialog.set(null);
-                  confirmTrashDocument();
-                }}
-              />
-            </>
-          }
-        >
-          <View />
         </DialogCard>
       </View>
     </If>

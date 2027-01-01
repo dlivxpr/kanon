@@ -2,9 +2,24 @@ import type { MilestoneDto, TaskAggregateDto } from "kanon-native";
 import { computed, List, Scroll, signal, Text, View } from "nsh";
 
 import { TaskRow } from "../shell/task-row";
-import { requireWorkspace, workspaceInstance, workspaceRevision } from "../store";
-import { BareButton, Button, EmptyState, FieldError, Icon, Input, SectionHeading } from "../ui";
-import { normalizeTargetDate } from "./helpers";
+import {
+  PREF_WEEK_START,
+  preference,
+  requireWorkspace,
+  workspaceInstance,
+  workspaceRevision,
+  workspaceToday,
+} from "../store";
+import {
+  BareButton,
+  Button,
+  DatePicker,
+  EmptyState,
+  FieldError,
+  Icon,
+  Input,
+  SectionHeading,
+} from "../ui";
 
 interface MilestoneEditDraft {
   title: string;
@@ -54,22 +69,20 @@ function MilestoneEditForm(props: {
   onCancel: (id: number) => void;
   onSaved: (id: number) => void;
 }) {
+  const firstDayOfWeek = () => (preference(PREF_WEEK_START) === "sunday" ? 0 : 1);
+
   const submit = () => {
     const id = props.milestoneId();
     const current = props.draft();
     if (!current) return;
-    const parsedDate = normalizeTargetDate(current.date);
-    if (!parsedDate.ok) {
-      props.onUpdateDraft(id, { error: parsedDate.error });
-      return;
-    }
     const trimmedTitle = current.title.trim();
     if (trimmedTitle.length === 0) {
       props.onUpdateDraft(id, { error: "请输入里程碑名称。" });
       return;
     }
+    const targetDate = current.date.trim() || null;
     try {
-      requireWorkspace().updateMilestone(id, trimmedTitle, parsedDate.value);
+      requireWorkspace().updateMilestone(id, trimmedTitle, targetDate);
       props.onSaved(id);
     } catch {
       props.onUpdateDraft(id, { error: "无法保存里程碑，请重试。" });
@@ -90,16 +103,18 @@ function MilestoneEditForm(props: {
           }
           onSubmit={submit}
         />
-        <Input
-          placeholder="目标日期（可选，YYYY-MM-DD）"
-          accessibilityLabel="目标日期"
-          autoCorrect={false}
-          autoFocus={true}
-          value={props.draft()?.date ?? ""}
-          submitBehavior="submit"
+        <DatePicker
+          label="目标日期"
+          value={props.draft()?.date || null}
+          placeholder="选择目标日期"
+          defaultMonth={workspaceToday() ?? null}
+          firstDayOfWeek={firstDayOfWeek()}
+          cleanable={true}
+          clearLabel="清除目标日期"
           class="min-w-44 flex-1"
-          onChange={(e) => props.onUpdateDraft(props.milestoneId(), { date: e.value, error: null })}
-          onSubmit={submit}
+          onChange={(next) =>
+            props.onUpdateDraft(props.milestoneId(), { date: next ?? "", error: null })
+          }
         />
         <Button variant="ghost" label="取消" onPress={() => props.onCancel(props.milestoneId())} />
         <Button testID="milestone-save" variant="positive" label="保存里程碑" onPress={submit} />
@@ -214,20 +229,17 @@ function MilestoneAddForm(props: { projectId: number }) {
   const title = signal("");
   const date = signal("");
   const error = signal<string | null>(null);
+  const firstDayOfWeek = () => (preference(PREF_WEEK_START) === "sunday" ? 0 : 1);
 
   const submit = () => {
-    const parsedDate = normalizeTargetDate(date());
-    if (!parsedDate.ok) {
-      error.set(parsedDate.error);
-      return;
-    }
     const trimmed = title().trim();
     if (trimmed.length === 0) {
       error.set("请输入里程碑名称。");
       return;
     }
+    const targetDate = date().trim() || null;
     try {
-      requireWorkspace().createMilestone(props.projectId, trimmed, parsedDate.value);
+      requireWorkspace().createMilestone(props.projectId, trimmed, targetDate);
       title.set("");
       date.set("");
       error.set(null);
@@ -251,18 +263,19 @@ function MilestoneAddForm(props: { projectId: number }) {
           }}
           onSubmit={submit}
         />
-        <Input
-          placeholder="目标日期（可选，YYYY-MM-DD）"
-          accessibilityLabel="新里程碑目标日期"
-          autoCorrect={false}
-          value={date()}
-          submitBehavior="submit"
+        <DatePicker
+          label="新里程碑目标日期"
+          value={date() || null}
+          placeholder="选择目标日期（可选）"
+          defaultMonth={workspaceToday() ?? null}
+          firstDayOfWeek={firstDayOfWeek()}
+          cleanable={true}
+          clearLabel="清除新里程碑目标日期"
           class="min-w-44 flex-1"
-          onChange={(e) => {
-            date.set(e.value);
+          onChange={(next) => {
+            date.set(next ?? "");
             error.set(null);
           }}
-          onSubmit={submit}
         />
         <Button testID="milestone-add" variant="positive" label="添加里程碑" onPress={submit} />
       </View>

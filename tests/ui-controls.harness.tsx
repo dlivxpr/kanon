@@ -2,6 +2,7 @@ import { mount, Scroll, signal, Text, View } from "nsh";
 
 import { activeRoute, routeTitle, searchOpen, setSearchOpen } from "../src/store";
 import {
+  AlertDialog,
   Button,
   Chip,
   ChromeButton,
@@ -46,6 +47,7 @@ const pressCount = signal(0);
 const lastAction = signal("none");
 const fieldValue = signal("");
 const fieldError = signal<string | null>(null);
+const filterCodeValue = signal("");
 const textareaValue = signal("");
 const switchOn = signal(false);
 const checkboxOn = signal(false);
@@ -158,6 +160,15 @@ function Harness() {
                 if (!fieldValue().trim()) fieldError.set("请输入名称。");
                 else record(`submit:${fieldValue()}`);
               }}
+            />
+            <Field
+              testID="non-prose-field"
+              label="标签筛选"
+              placeholder="输入标签代码"
+              autoCorrect={false}
+              spellCheck={false}
+              value={filterCodeValue()}
+              onChange={filterCodeValue.set}
             />
             <Textarea
               accessibilityLabel="备注"
@@ -280,7 +291,13 @@ function Harness() {
                 open={popoverOpen()}
                 onOpenChange={(e) => popoverOpen.set(e.open)}
                 trigger={
-                  <Button variant="soft" label="打开浮层" onPress={() => popoverOpen.set(true)} />
+                  <Button
+                    variant="soft"
+                    label="打开浮层"
+                    selected={popoverOpen()}
+                    hasPopup={true}
+                    expanded={popoverOpen()}
+                  />
                 }
               >
                 <View class="w-48 gap-2 p-2">
@@ -308,6 +325,22 @@ function Harness() {
                     confirmLabel: "删除",
                   });
                   alertResult.set(ok ? "confirmed" : "cancelled");
+                }}
+              />
+              <Button
+                testID="btn-alert-dialog-show"
+                variant="soft"
+                label="原生提醒框"
+                onPress={async () => {
+                  const res = await AlertDialog.show({
+                    title: "确认操作？",
+                    description: "演示 AlertDialog.show 门面。",
+                    actions: [
+                      { id: "cancel", label: "取消", role: "cancel" },
+                      { id: "confirm", label: "继续", role: "destructive" },
+                    ],
+                  });
+                  alertResult.set(res.action === "confirm" ? "show-confirmed" : "show-cancelled");
                 }}
               />
             </View>

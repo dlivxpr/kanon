@@ -2,14 +2,13 @@
 //!
 //! Exports only the hybrid Rust boundary to TSX:
 //! - [`document::canvas::DocumentCanvas`] — rich-text Document reading/editing canvas
-//! - [`bridge::KanonRuntime`] — stateless platform, theme token, and audio helpers
+//! - [`bridge::KanonRuntime`] — stateless platform and theme token helpers
 //! - [`bridge::KanonWorkspace`] — SQLite workspace class, reactive signals, and editor lock coordination
 
 pub mod bridge;
 mod clock;
 mod document;
 pub mod domain;
-mod sound;
 mod text_import;
 mod ui;
 

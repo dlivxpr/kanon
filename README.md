@@ -1,24 +1,24 @@
 # kanon
 
-Kanon 是一款面向 Windows 和 macOS 的桌面应用，基于 [Native Shell 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1) 混合架构（TSX + Rust）：全部 17 条工作台界面路由与桌面壳层在根目录 `App.tsx` 和 `src/` 中使用 TSX 编写以支持热更新；纯 Rust 领域层、SQLite 持久化与富文本编辑画布 `<DocumentCanvas />` 封装在 `ext/kanon-native/` 中（见 [ADR-0004](docs/adr/0004-hybrid-tsx-rust-architecture.md)）。
+Kanon 是一款面向 Windows 和 macOS 的桌面应用，基于 [Native Shell 0.12.0](https://github.com/longbridge/nsh/releases/tag/v0.12.0) 混合架构（TSX + Rust）：全部 17 条工作台界面路由、桌面壳层、`zh-CN` locale 固定、外观模式切换与预加载完成音效在根目录 `App.tsx` 和 `src/` 中使用 TSX 编写以支持热更新；纯 Rust 领域层、SQLite 持久化、动态 `set_tokens` 主题引擎与富文本编辑画布 `<DocumentCanvas />` 封装在 `ext/kanon-native/` 中（见 [ADR-0004](docs/adr/0004-hybrid-tsx-rust-architecture.md)）。
 
-从源码开发时，通过 [rustup](https://rustup.rs/) 安装稳定版 Rust。NSH 0.11.1 要求 Rust 1.97 或更新版本。macOS 需要 Xcode Command Line Tools，Windows 需要 Visual Studio Build Tools 的 C++ 桌面开发工作负载和 Windows SDK。
+从源码开发时，通过 [rustup](https://rustup.rs/) 安装稳定版 Rust。NSH 0.12.0 要求 Rust 1.97 或更新版本。macOS 需要 Xcode Command Line Tools，Windows 需要 Visual Studio Build Tools 的 C++ 桌面开发工作负载和 Windows SDK。
 
 安装与 `ext/kanon-native/Cargo.toml` 中 `nsh-*` 依赖同版本的 NSH CLI。官方脚本默认安装最新版本，设置 `NSH_VERSION` 可指定版本。[NSH 安装指南](https://nsh.dev/docs/installation.md#installing-a-release)
 
 ```sh
 # macOS
-curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.11.1/install.sh | NSH_VERSION=v0.11.1 sh
+curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.12.0/install.sh | NSH_VERSION=v0.12.0 sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
 ```powershell
 # Windows PowerShell
-$env:NSH_VERSION = 'v0.11.1'
-irm https://github.com/longbridge/nsh/releases/download/v0.11.1/install.ps1 | iex
+$env:NSH_VERSION = 'v0.12.0'
+irm https://github.com/longbridge/nsh/releases/download/v0.12.0/install.ps1 | iex
 ```
 
-Windows 安装后可在新的终端运行 `nsh --version`，确认版本为 `0.11.1`。从项目根目录运行以下命令。
+Windows 安装后可在新的终端运行 `nsh --version`，确认版本为 `0.12.0`。从项目根目录运行以下命令。
 
 ```sh
 nsh run                      # 在当前平台运行桌面应用（TSX 热更新，Rust 改动自动重编重启）

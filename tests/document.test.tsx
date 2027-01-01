@@ -37,16 +37,30 @@ test("reading outline popover, checklist local toggle (ADR-0002), and persistenc
   const ws = createIsolatedWorkspace("kanon-doc-read");
   const clockTime = floatingLocalTimeMs("2026-11-20 09:30");
 
-  const app = await ws.openApp("./document.probe.tsx", { clockTime });
+  const app = await ws.openApp("./document.probe.tsx", { platform: "macos", clockTime });
   await app.waitFor("text:测试文档");
   await app.waitFor("label:文档正文");
 
-  // Outline semantic popover lists headings from live EditorSession.
+  // Outline semantic popover lists headings from live EditorSession and reflects open state.
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(false);
   await app.press("id:document-outline-trigger");
   await app.waitFor("id:document-outline-menu >> text:第一章 概览");
   await app.waitFor("id:document-outline-menu >> text:第二节 细节");
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(true);
+  await app.press("id:document-outline-trigger");
+  await app.waitFor("id:document-outline-menu", { state: "gone" });
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(false);
+  await app.press("id:document-outline-trigger");
+  await app.waitFor("id:document-outline-menu >> text:第二节 细节");
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:document-outline-menu", { state: "gone" });
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(false);
+  await app.press("id:document-outline-trigger");
+  await app.waitFor("id:document-outline-menu >> text:第二节 细节");
   await app.press("id:document-outline-menu >> label:第二节 细节");
   await app.waitFor("id:document-outline-menu", { state: "gone" });
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(false);
 
   // Right-panel Outline also displays synced headings.
   await app.press("id:toggle-outline-panel");
@@ -203,13 +217,77 @@ test("document markdown and html export invoke native save dialog and stay silen
   });
 
   await app.waitFor("label:更多");
+  expect(app.accessibility("label:更多")?.selected).toBe(false);
   await app.press("label:更多");
+  await app.waitFor("text:导出 Markdown");
+  expect(app.accessibility("label:更多")?.selected).toBe(true);
+  await app.press("label:更多");
+  await app.waitFor("text:导出 Markdown", { state: "gone" });
+  expect(app.accessibility("label:更多")?.selected).toBe(false);
+  await app.press("label:更多");
+  await app.waitFor("text:导出 Markdown");
+  expect(app.accessibility("label:更多")?.selected).toBe(true);
   await app.press("text:导出 Markdown");
   await app.waitUntil(() => calls.length === 1, { timeout: 5000 });
+  expect(app.accessibility("label:更多")?.selected).toBe(false);
   expect(calls[0].fileName).toBe("测试文档.md");
 
   await app.press("label:更多");
   await app.press("text:导出 HTML");
   await app.waitUntil(() => calls.length === 2, { timeout: 5000 });
   expect(calls[1].fileName).toBe("测试文档.html");
+});
+
+test("document move-to-trash uses native AlertDialog.show and persists across reopen", async () => {
+  const ws = createIsolatedWorkspace("kanon-doc-trash-alert");
+  const clockTime = floatingLocalTimeMs("2026-11-20 12:30");
+
+  const app = await ws.openApp("./document.probe.tsx", {
+    platform: "macos",
+    clockTime,
+  });
+  await app.waitFor("text:测试文档");
+  const initial = await waitSnapshot(app, (s) => s.docId > 0);
+  const docId = initial.docId;
+
+  // Cancel native AlertDialog -> Document stays live.
+  const dialogs: string[] = [];
+  app.onDialog((d) => {
+    if (d.title) dialogs.push(d.title);
+    return "取消";
+  });
+  await app.press("label:更多");
+  await app.press("text:移入回收站");
+  await app.waitUntil(() => dialogs.length === 1, { timeout: 3000 });
+  expect(dialogs[0]).toBe("将「测试文档」移入回收站？");
+  const afterCancel = ws.inspect((db) => {
+    const node = db.catalogNodeOfDocument(docId);
+    return node ? db.catalogNodeIsTrashed(node.id) : null;
+  });
+  expect(afterCancel).toBe(false);
+
+  // Confirm native AlertDialog -> Document moves to Trash and persists across reopen.
+  app.onDialog((d) => {
+    if (d.title) dialogs.push(d.title);
+    return "确认移入回收站";
+  });
+  await app.press("label:更多");
+  await app.press("text:移入回收站");
+  await app.waitUntil(() => dialogs.length === 2, { timeout: 3000 });
+  const afterConfirm = ws.inspect((db) => {
+    const node = db.catalogNodeOfDocument(docId);
+    return node ? db.catalogNodeIsTrashed(node.id) : null;
+  });
+  expect(afterConfirm).toBe(true);
+
+  const reopened = await ws.reopen("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    clockTime,
+    reducedMotion: true,
+  });
+  await reopened.waitFor("id:nav-回收站");
+  await reopened.press("id:nav-回收站");
+  await reopened.waitFor("id:trash-list >> text:测试文档");
 });

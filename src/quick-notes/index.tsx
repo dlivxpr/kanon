@@ -165,6 +165,7 @@ function QuickNoteComposer() {
         accessibilityLabel="小记标签"
         placeholder="# 添加标签，逗号分隔"
         autoCorrect={false}
+        spellCheck={false}
         value={tags()}
         onChange={(e) => tags.set(e.value)}
       />
@@ -258,9 +259,23 @@ function NoteMenu(props: {
   pinned: boolean;
   onConvert: (noteId: number) => void;
 }) {
+  const menuOpen = signal(false);
   const menuLabel = () => `小记操作 ${props.noteId ?? 0}`;
   return (
-    <Menu popupClass="w-45" trigger={<PanelIconButton icon="more" label={menuLabel()} />}>
+    <Menu
+      open={menuOpen()}
+      onOpenChange={(e) => menuOpen.set(e.open)}
+      popupClass="w-45"
+      trigger={
+        <PanelIconButton
+          icon="more"
+          label={menuLabel()}
+          selected={menuOpen()}
+          hasPopup={true}
+          expanded={menuOpen()}
+        />
+      }
+    >
       <MenuItem
         label={props.pinned ? "取消置顶" : "置顶"}
         onSelect={() => {
@@ -436,6 +451,7 @@ function NoteStream(props: { archived: boolean; onConvert: (noteId: number) => v
         accessibilityLabel="搜索小记或标签"
         placeholder="搜索小记或标签…"
         autoCorrect={false}
+        spellCheck={false}
         value={query()}
         onChange={(e) => query.set(e.value)}
       />

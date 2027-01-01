@@ -92,7 +92,13 @@ test("ui controls: buttons, field validation, switch, checkbox, task circle, tab
   await app.press("text:复制链接");
   expect(app.texts("id:last-action")[0]).toBe("ctx-copy");
 
-  // Popover open & Escape dismissal.
+  // Popover open, trigger selected state, toggle close, reopen & Escape dismissal.
+  await app.press("label:打开浮层");
+  await app.waitFor("text:浮层内容");
+  expect(app.accessibility("label:打开浮层")?.selected).toBe(true);
+  await app.press("label:打开浮层");
+  await app.waitFor("text:浮层内容", { state: "gone" });
+  expect(app.accessibility("label:打开浮层")?.selected).toBe(false);
   await app.press("label:打开浮层");
   await app.waitFor("text:浮层内容");
   await app.keyboard.press("escape");
@@ -118,8 +124,38 @@ test("ui controls: buttons, field validation, switch, checkbox, task circle, tab
   await app.keyboard.press("escape");
   await app.waitFor("role:dialog[全局搜索]", { state: "gone" });
 
-  // AlertDialog confirmation (destructive).
+  // AlertDialog confirmation (destructive) via confirmAction and AlertDialog.show facade.
   app.onDialog(() => "删除");
   await app.press("label:触发确认框");
   await app.waitUntil(() => app.texts("id:alert-result")[0] === "confirmed");
+  app.onDialog(() => "继续");
+  await app.press("id:btn-alert-dialog-show");
+  await app.waitUntil(() => app.texts("id:alert-result")[0] === "show-confirmed");
+
+  // Non-prose Field accepts autoCorrect={false} and spellCheck={false}.
+  await app.type("id:non-prose-field", "nsh-0.12");
+  expect(app.value("id:non-prose-field")).toBe("nsh-0.12");
+});
+
+test("ui motion: reducedMotion opens and dismisses dialogs, popovers, and task checks cleanly", async () => {
+  const app = await openKanon(HARNESS, {
+    width: 1280,
+    height: 900,
+    platform: "macos",
+    reducedMotion: true,
+  });
+  await app.waitFor("id:controls-panel");
+
+  await app.press("id:task-circle");
+  expect(app.texts("id:task-done-val")[0]).toBe("true");
+
+  await app.press("label:打开浮层");
+  await app.waitFor("text:浮层内容");
+  await app.keyboard.press("escape");
+  await app.waitFor("text:浮层内容", { state: "gone" });
+
+  await app.press("label:打开对话框");
+  await app.waitFor("role:dialog[新建示例]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:dialog[新建示例]", { state: "gone" });
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { openKanon } from "./support/workspace.ts";
+import { createIsolatedWorkspace, openKanon } from "./support/workspace.ts";
 
 test("global search command palette finds Tasks, navigates routes, and filters commands with >", async () => {
   const app = await openKanon("../App.tsx", { width: 1280, height: 800, platform: "macos" });
@@ -74,4 +74,50 @@ test("global search command palette finds Tasks, navigates routes, and filters c
   await app.waitFor(`role:dialog[全局搜索] >> text:知识库${keyword}册`);
   await app.waitFor(`role:dialog[全局搜索] >> text:项目${keyword}集`);
   await app.waitFor(`role:dialog[全局搜索] >> text:小记${keyword}笔记`);
+});
+
+test("quick create document uses Select to choose destination Knowledge Base and persists across reopen", async () => {
+  const ctx = createIsolatedWorkspace("quick-create-doc-select");
+  ctx.seed((ws) => {
+    ws.createKnowledgeBase("第一知识库");
+    ws.createKnowledgeBase("第二知识库");
+  });
+
+  const app = await ctx.openApp("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    reducedMotion: true,
+  });
+  await app.waitFor("label:快速新建");
+  await app.press("label:快速新建");
+  await app.press("role:dialog[快速新建] >> label:新建文档");
+  await app.waitFor("role:dialog[新建文档]");
+  await app.type("label:名称", "归属选择文稿");
+  await app.press("label:归属知识库");
+  await app.waitFor("role:option[第二知识库]");
+  await app.press("role:option[第二知识库]");
+  await app.press("role:dialog[新建文档] >> role:button[创建]");
+  await app.waitFor("label:标签页 归属选择文稿");
+
+  // Reopen workspace and assert Document persisted inside the chosen Knowledge Base.
+  const persisted = ctx.inspect((ws) => {
+    const books = ws.knowledgeBases();
+    const second = books.find((b) => b.name === "第二知识库")!;
+    const docs = ws.recentDocuments(second.id, "edited", 10);
+    return docs.map((d) => ({ title: d.title, bookName: d.bookName }));
+  });
+  expect(persisted).toEqual([{ title: "归属选择文稿", bookName: "第二知识库" }]);
+
+  const reopened = await ctx.reopen("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    reducedMotion: true,
+  });
+  await reopened.waitFor("id:nav-知识库");
+  await reopened.press("id:nav-知识库");
+  await reopened.waitFor("text:第二知识库 >> nth=0");
+  await reopened.press("text:第二知识库 >> nth=0");
+  await reopened.waitFor("text:归属选择文稿");
 });

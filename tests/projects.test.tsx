@@ -114,9 +114,17 @@ test("project editor creates, validates, edits, stars, trashes (keeping tasks), 
   await app.waitFor("id:project-view >> text:Q4 产品发布");
   await app.waitFor("text:汇总核心目标与里程碑");
 
-  // Star project and edit its metadata.
+  // Star project and edit its metadata (verifying 项目菜单 open state & no double-toggle).
   await app.press("label:收藏项目");
+  expect(app.accessibility("label:项目菜单")?.selected).toBe(false);
   await app.press("label:项目菜单");
+  await app.waitFor("text:编辑与关联");
+  expect(app.accessibility("label:项目菜单")?.selected).toBe(true);
+  await app.press("label:项目菜单");
+  await app.waitFor("text:编辑与关联", { state: "gone" });
+  expect(app.accessibility("label:项目菜单")?.selected).toBe(false);
+  await app.press("label:项目菜单");
+  await app.waitFor("text:编辑与关联");
   await app.press("text:编辑与关联");
   await app.waitFor("text:编辑项目");
   await app.clear("label:项目名称");
@@ -178,7 +186,12 @@ test("project editor creates, validates, edits, stars, trashes (keeping tasks), 
   await app2.press(`id:project-restore-${p2.id}`);
   await app2.waitFor("id:sidebar-project >> text:季度发布");
 
-  // Trash again, then permanently delete -> Tasks detached, KB preserved.
+  // Trash again, then permanently delete via native AlertDialog -> Tasks detached, KB preserved.
+  const dialogs: string[] = [];
+  app2.onDialog((d) => {
+    if (d.title) dialogs.push(d.title);
+    return "确认删除";
+  });
   await app2.press("id:sidebar-project >> text:季度发布");
   await app2.waitFor("id:project-view >> text:季度发布");
   await app2.press("label:项目菜单");
@@ -186,9 +199,8 @@ test("project editor creates, validates, edits, stars, trashes (keeping tasks), 
   await app2.press("id:nav-回收站");
   await app2.waitFor(`id:project-delete-${p2.id}`);
   await app2.press(`id:project-delete-${p2.id}`);
-  await app2.waitFor("text:彻底删除项目？");
-  await app2.press("text:确认删除");
   await app2.waitFor(`id:project-delete-${p2.id}`, { state: "gone", timeout: 2000 });
+  expect(dialogs).toEqual(["彻底删除项目？"]);
 
   const purgedSnap = readSnapshot(ctx2);
   expect(purgedSnap.projects.length).toBe(0);
@@ -227,25 +239,28 @@ test("project overview displays live metrics and supports milestone CRUD with ta
   await app.waitFor("id:project-milestones-list >> text:1/2 项完成");
   await app.waitFor("text:66%");
 
-  // Inline edit milestone with invalid date shows correction error.
+  // Inline edit milestone using localized Chinese DatePicker and rename milestone.
   await app.press("label:编辑里程碑 阶段一");
-  await app.clear("label:目标日期");
-  await app.type("label:目标日期", "2026-02-30");
-  await app.press("id:milestone-save");
-  await app.waitFor("text:日期无效，请输入实际存在的日期（YYYY-MM-DD）。");
-
-  // Fix date and rename milestone.
-  await app.clear("label:目标日期");
-  await app.type("label:目标日期", "2026-12-15");
+  await app.press("label:清除目标日期");
+  await app.press("label:目标日期");
+  await app.waitFor("text:11月");
+  await app.waitFor("text:2026年");
+  await app.press("label:下一月");
+  await app.waitFor("label:2026-12-15");
+  await app.press("label:2026-12-15");
   await app.clear("label:里程碑名称");
   await app.type("label:里程碑名称", "核心交付");
   await app.press("id:milestone-save");
   await app.waitFor("id:project-milestones-list >> text:核心交付");
   await app.waitFor("id:project-milestones-list >> text:2026-12-15");
 
-  // Add new milestone with validation.
+  // Add new milestone using localized Chinese DatePicker.
   await app.type("label:里程碑名称，回车添加", "灰度发布");
-  await app.type("label:新里程碑目标日期", "2026-12-28");
+  await app.press("label:新里程碑目标日期");
+  await app.waitFor("label:下一月");
+  await app.press("label:下一月");
+  await app.waitFor("label:2026-12-28");
+  await app.press("label:2026-12-28");
   await app.press("id:milestone-add");
   await app.waitFor("id:project-milestones-list >> text:灰度发布");
   await app.waitFor("id:project-milestones-list >> text:2026-12-28");
@@ -265,6 +280,19 @@ test("project overview displays live metrics and supports milestone CRUD with ta
   const designTask = snap.projects[0].tasks.find((t) => t.title === "设计方案")!;
   expect(designTask.status).toBe("done");
   expect(designTask.milestoneId).toBeNull();
+
+  // Reopen workspace and confirm Milestone target date persisted in SQLite.
+  const reopened = await ctx.reopen("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    clockTime: FIXED_TIME,
+    reducedMotion: true,
+  });
+  await reopened.waitFor("id:sidebar-project >> text:研发计划");
+  await reopened.press("id:sidebar-project >> text:研发计划");
+  await reopened.waitFor("id:project-milestones-list >> text:灰度发布");
+  await reopened.waitFor("id:project-milestones-list >> text:2026-12-28");
 });
 
 test("project task list supports quick-add, status filtering, and status/milestone grouping", async () => {
@@ -371,8 +399,16 @@ test("kanban board supports native DnD, Escape cancel, menu move, card metadata,
   await app.drag("id:kanban-doing >> text:画稿", { x: 8, y: 6 });
   await app.waitFor("id:kanban-doing >> text:画稿");
 
-  // 4. Accessible menu fallback moves 走查 -> 已完成.
+  // 4. Accessible menu fallback moves 走查 -> 已完成 (verifying open state & no double-toggle).
+  expect(app.accessibility("label:移动 走查")?.selected).toBe(false);
   await app.press("label:移动 走查");
+  await app.waitFor("text:移到已完成");
+  expect(app.accessibility("label:移动 走查")?.selected).toBe(true);
+  await app.press("label:移动 走查");
+  await app.waitFor("text:移到已完成", { state: "gone" });
+  expect(app.accessibility("label:移动 走查")?.selected).toBe(false);
+  await app.press("label:移动 走查");
+  await app.waitFor("text:移到已完成");
   await app.press("text:移到已完成");
   await app.waitFor("id:kanban-done >> text:走查");
 
@@ -598,17 +634,20 @@ test("project editor binds existing KB or catalog group, and linked documents co
     reducedMotion: true,
   });
 
-  // Create a new project bound specifically to 其他分组 via pickers.
+  // Create a new project bound specifically to 其他分组 via SegmentedControl & Select pickers.
   await app.waitFor("id:project-new");
   await app.press("id:project-new");
   await app.type("label:项目名称", "Beta");
-  await app.press("label:关联目录分组");
+  await app.waitFor("role:tablist[关联文档来源]");
+  await app.press("role:tab[关联目录分组]");
   expect(app.accessibility("id:project-save")?.disabled).toBe(true);
-  await app.press("id:project-book-picker");
-  await app.press(`id:project-bind-book-${book.id}`);
+  await app.press("label:选择知识库");
+  await app.waitFor(`role:option[${book.name}]`);
+  await app.press(`role:option[${book.name}]`);
   expect(app.accessibility("id:project-save")?.disabled).toBe(true);
-  await app.press("id:project-node-picker");
-  await app.press(`id:project-bind-node-${otherGroup.id}`);
+  await app.press("label:选择目录分组");
+  await app.waitFor(`role:option[${otherGroup.title}]`);
+  await app.press(`role:option[${otherGroup.title}]`);
   expect(app.accessibility("id:project-save")?.disabled).not.toBe(true);
   await app.press("id:project-save");
 
@@ -616,6 +655,12 @@ test("project editor binds existing KB or catalog group, and linked documents co
   await app.press("label:关联文档");
   await app.waitFor("id:catalog-inline >> text:外部文档");
   expect(app.shows("id:catalog-inline >> text:架构设计")).toBe(false);
+
+  // Verify persisted binding directly in SQLite.
+  const boundSnap = readSnapshot(ctx);
+  const beta = boundSnap.projects.find((p) => p.name === "Beta")!;
+  expect(beta.linkedBookId).toBe(book.id);
+  expect(beta.linkedGroupNodeId).toBe(otherGroup.id);
 
   // Verify narrow viewport shows catalog overlay drawer and closes on Escape.
   const narrowApp = await ctx.openApp("../App.tsx", {
@@ -633,4 +678,35 @@ test("project editor binds existing KB or catalog group, and linked documents co
   await narrowApp.waitFor("id:catalog-overlay >> text:外部文档");
   await narrowApp.keyboard.press("escape");
   await narrowApp.waitFor("id:catalog-overlay", { state: "gone", timeout: 1500 });
+});
+
+test("project header falls back to unified SVG project icon when emoji is empty and preserves user-selected emoji as data", async () => {
+  const ctx = createIsolatedWorkspace("proj-fallback-icon");
+  ctx.seed((ws) => {
+    ws.createProject("无图标项目", "#547093", "", null, null);
+    ws.createProject("火箭项目", "#80ad8d", "🚀", null, null);
+  }, "2026-11-20 09:00");
+
+  const app = await ctx.openApp("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    clockTime: FIXED_TIME,
+    reducedMotion: true,
+  });
+
+  // Empty emoji falls back to unified SVG icon in sidebar and header (never hardcoded 📌).
+  await app.waitFor("id:sidebar-project >> text:无图标项目");
+  expect(app.shows("id:sidebar-project-fallback-icon")).toBe(true);
+  expect(app.shows("id:sidebar-project >> text:🚀")).toBe(true);
+  await app.press("id:sidebar-project >> text:无图标项目");
+  await app.waitFor("id:project-view >> text:无图标项目");
+  expect(app.shows("id:project-fallback-icon")).toBe(true);
+  expect(app.shows("id:project-view >> text:📌")).toBe(false);
+
+  // User-selected emoji renders as domain data and SVG fallback hides.
+  await app.press("id:sidebar-project >> text:火箭项目");
+  await app.waitFor("id:project-view >> text:火箭项目");
+  expect(app.shows("id:project-fallback-icon")).toBe(false);
+  expect(app.shows("id:project-view >> text:🚀")).toBe(true);
 });

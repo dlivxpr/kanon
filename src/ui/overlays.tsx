@@ -20,13 +20,11 @@ import {
 
 import { Icon, type IconName } from "./icons";
 import {
+  ACTIVE_SCALE_BUTTON_CLASS,
   DURATION_FAST_CLASS,
   DURATION_INSTANT_CLASS,
   dialogEnterMotion,
   modalAnimation,
-  PRESS_SCALE_BUTTON,
-  popupFadeOpacity,
-  pressScale,
 } from "./motion";
 
 export type { AlertDialogOptions, AlertDialogResult, CommandItem, OpenChangeReason };
@@ -70,8 +68,8 @@ export function Popover(props: PopoverProps) {
       anchor={props.anchor}
       trigger={props.trigger}
       popupClass={`${POPUP_SURFACE_CLASS} ${props.popupClass ?? ""}`}
-      popupStartingStyle={{ opacity: popupFadeOpacity() }}
-      popupEndingStyle={{ opacity: popupFadeOpacity() }}
+      popupStartingStyle={{ opacity: 0 }}
+      popupEndingStyle={{ opacity: 0 }}
       onOpenChange={props.onOpenChange}
       onCancel={props.onCancel}
     >
@@ -105,8 +103,8 @@ export function Menu(props: MenuProps) {
       offset={props.offset ?? 4}
       trigger={props.trigger}
       popupClass={`${POPUP_SURFACE_CLASS} min-w-44 ${props.popupClass ?? ""}`}
-      popupStartingStyle={{ opacity: popupFadeOpacity() }}
-      popupEndingStyle={{ opacity: popupFadeOpacity() }}
+      popupStartingStyle={{ opacity: 0 }}
+      popupEndingStyle={{ opacity: 0 }}
       onOpenChange={props.onOpenChange}
     >
       {props.children}
@@ -135,8 +133,8 @@ export function ContextMenu(props: ContextMenuProps) {
       offset={props.offset ?? 4}
       trigger={props.trigger}
       popupClass={`${POPUP_SURFACE_CLASS} min-w-44 ${props.popupClass ?? ""}`}
-      popupStartingStyle={{ opacity: popupFadeOpacity() }}
-      popupEndingStyle={{ opacity: popupFadeOpacity() }}
+      popupStartingStyle={{ opacity: 0 }}
+      popupEndingStyle={{ opacity: 0 }}
       onOpenChange={props.onOpenChange}
     >
       {props.children}
@@ -297,10 +295,12 @@ export async function confirmAction(params: {
   confirmLabel: string;
   cancelLabel?: string;
   destructive?: boolean;
+  closeOnEscape?: boolean;
 }): Promise<boolean> {
   const result = await BaseAlertDialog.show({
     title: params.title,
     description: params.description,
+    closeOnEscape: params.closeOnEscape,
     actions: [
       { id: "cancel", label: params.cancelLabel ?? "取消", role: "cancel" },
       {
@@ -493,14 +493,13 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
               selected={isSelected()}
               accessibilityLabel={opt().accessibilityLabel ?? opt().label}
               onPress={() => props.onChange(opt().value)}
-              activeStyle={{ opacity: 0.85, scale: pressScale(PRESS_SCALE_BUTTON) }}
               class={`flex-row items-center justify-center gap-1 ${
                 props.equalWidth ? "flex-1" : ""
               } ${
                 kind() === "track"
                   ? "min-h-7 rounded-(--radius) px-3 py-0.5 hover:bg-control-hover/45"
                   : "min-h-6.5 rounded-full border px-2.5 py-0.5 border-border-default bg-transparent hover:bg-control-bg selected:border-accent selected:bg-accent-soft"
-              } transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink`}
+              } active:opacity-85 ${ACTIVE_SCALE_BUTTON_CLASS} transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink`}
             >
               <If when={opt().icon}>
                 {(glyph) => (
@@ -566,8 +565,7 @@ export function NavTab(props: {
       selected={props.selected}
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      activeStyle={{ opacity: 0.75, scale: pressScale(PRESS_SCALE_BUTTON) }}
-      class={`min-h-8 flex-row items-center gap-2 rounded-(--radius-row) px-2 py-1 hover:bg-control-hover selected:bg-control-bg transition-all ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink`}
+      class={`min-h-8 flex-row items-center gap-2 rounded-(--radius-row) px-2 py-1 hover:bg-control-hover active:opacity-75 ${ACTIVE_SCALE_BUTTON_CLASS} selected:bg-control-bg transition-all ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink`}
     >
       <Icon name={props.icon} size={15} color={props.selected ? "accent-ink" : "fg-body"} />
       <Text class={`text-sm ${props.selected ? "text-accent-ink font-medium" : "text-fg-body"}`}>
@@ -605,8 +603,7 @@ export function SectionTab(props: {
       selected={props.selected}
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      activeStyle={{ opacity: 0.8, scale: pressScale(PRESS_SCALE_BUTTON) }}
-      class={`min-h-8 items-center justify-center rounded-(--radius-row) px-3 py-1 hover:bg-control-hover transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink`}
+      class={`min-h-8 items-center justify-center rounded-(--radius-row) px-3 py-1 hover:bg-control-hover active:opacity-80 ${ACTIVE_SCALE_BUTTON_CLASS} transition-all ${DURATION_FAST_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink`}
     >
       <Text class={`text-sm ${props.selected ? "font-semibold text-fg-primary" : "text-fg-muted"}`}>
         {props.label}

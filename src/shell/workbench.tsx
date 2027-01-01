@@ -1,7 +1,13 @@
 import { accentColor, colorScheme, computed, effect, View, windowSize } from "nsh";
 import { FileDialog, isAvailable, type WindowRef } from "nsh/desktop";
 
-import { installDesktopLifecycle, registerDesktopMenus, startReminderWatcher } from "../desktop";
+import {
+  installDesktopLifecycle,
+  type NotificationPressHandlers,
+  registerDesktopMenus,
+  registerNotificationPressHandler,
+  startReminderWatcher,
+} from "../desktop";
 import {
   activeRoute,
   activeTab,
@@ -12,6 +18,7 @@ import {
   goBack,
   goForward,
   isSidebarDrawerOpen,
+  isSidebarEffectivelyCollapsed,
   openCreate,
   openOrFocus,
   openTab,
@@ -23,6 +30,7 @@ import {
   PREF_UI_FONT,
   panelDrawerOpen,
   panelOpen,
+  parseAppearanceMode,
   preference,
   reopenLastTab,
   requireWorkspace,
@@ -31,6 +39,8 @@ import {
   setSearchOpen,
   setSettingsPage,
   syncAppearanceToRuntime,
+  syncColorScheme,
+  tabStrip,
   tabs,
   togglePanel,
   toggleSidebar,
@@ -56,6 +66,7 @@ import {
 import { RouteOutlet } from "./routes";
 import { CommandPalette } from "./search";
 import { Sidebar } from "./sidebar";
+import { openTaskDetail, toggleTaskCircleWithSound } from "./task-row";
 import { Topbar } from "./topbar";
 
 function usePreferenceSync(): void {
@@ -65,18 +76,29 @@ function usePreferenceSync(): void {
     accentColor();
     colorScheme();
     if (!workspaceInstance()) return;
-    const rawScheme = preference(PREF_APPEARANCE);
-    const scheme = rawScheme === "light" || rawScheme === "dark" ? rawScheme : "system";
     const accent = preference(PREF_ACCENT) ?? "coral";
     const uiFont = preference(PREF_UI_FONT) ?? "system";
     const densityKey = parseDensityMode(preference(PREF_DENSITY));
     const textSize = preference(PREF_TEXT_SIZE) ?? "standard";
     syncAppearanceToRuntime({
-      scheme,
       accentKey: accent,
       uiFontKey: uiFont,
       densityKey,
       textSizeKey: textSize,
+    });
+  });
+
+  // Sync external SQLite PREF_APPEARANCE changes (e.g., backup restore or external mutation)
+  // off the reactive effect turn so NSH does not warn about writing colorScheme inside an effect.
+  effect(() => {
+    workspacePreferencesRevision();
+    if (!workspaceInstance()) return;
+    const scheme = parseAppearanceMode(preference(PREF_APPEARANCE));
+    queueMicrotask(() => {
+      if (!workspaceInstance()) return;
+      if (parseAppearanceMode(preference(PREF_APPEARANCE)) === scheme) {
+        syncColorScheme(scheme);
+      }
     });
   });
 
@@ -88,6 +110,31 @@ function usePreferenceSync(): void {
       ws.recordDocumentVisit(route.id);
     }
   });
+}
+
+/** Builds notification press callbacks wired to the workbench window and stores. */
+export function createNotificationPressHandlers(
+  getWindow: () => WindowRef | null,
+): NotificationPressHandlers {
+  return {
+    openToday: () => {
+      getWindow()?.focus();
+      openOrFocus({ kind: "today" });
+    },
+    openTask: (taskId) => {
+      getWindow()?.focus();
+      const existing = workspaceInstance()?.task(taskId);
+      if (!existing || existing.task.trashedAt !== null) return;
+      openTaskDetail(taskId);
+    },
+    completeTask: (taskId) => {
+      const existing = workspaceInstance()?.task(taskId);
+      if (!existing || existing.task.trashedAt !== null || existing.task.status === "done") {
+        return;
+      }
+      toggleTaskCircleWithSound(taskId);
+    },
+  };
 }
 
 function useDesktopIntegrations(getWindow: () => WindowRef | null): void {
@@ -143,59 +190,77 @@ function useDesktopIntegrations(getWindow: () => WindowRef | null): void {
     },
   });
 
-  registerDesktopMenus({
-    getWindow,
-    openSettings: () => openOrFocus({ kind: "settings" }),
-    openShortcuts: () => {
-      setSettingsPage("shortcuts");
-      openOrFocus({ kind: "settings" });
+  registerDesktopMenus(
+    {
+      getWindow,
+      openSettings: () => openOrFocus({ kind: "settings" }),
+      openShortcuts: () => {
+        setSettingsPage("shortcuts");
+        openOrFocus({ kind: "settings" });
+      },
+      newTab: () => openTab({ kind: "start" }),
+      reopenTab: () => reopenLastTab(),
+      closeActiveTab: closeActive,
+      openCreate: (mode) => openCreate(mode),
+      openQuickNotes: () => openOrFocus({ kind: "quickNotes" }),
+      exportBackup: () => {
+        if (!isAvailable || exportBusy) return;
+        exportBusy = true;
+        void (async () => {
+          try {
+            const ws = workspaceInstance();
+            if (!ws) return;
+            const today = ws.clockSnapshot().today;
+            const dest = await FileDialog.saveFile({
+              title: "导出工作区备份",
+              fileName: `kanon-${today}.sqlite3`,
+              filters: [{ name: "SQLite 备份", extensions: ["sqlite3", "db"] }],
+            });
+            if (!dest) return;
+            await requireWorkspace().exportBackup(dest);
+            void showAlertDialog({
+              title: "备份已导出",
+              description: `已保存到 ${dest}`,
+              actions: [{ id: "ok", label: "知道了", role: "default" }],
+            });
+          } catch (err) {
+            const raw = String(err);
+            const message =
+              raw.includes("AlreadyExists") || raw.includes("File exists") || raw.includes("EEXIST")
+                ? "文件已存在。请选择一个新文件名。"
+                : "无法保存备份。请检查目标文件夹是否可写，然后重试。";
+            void showAlertDialog({
+              title: "导出备份失败",
+              description: message,
+              actions: [{ id: "ok", label: "知道了", role: "default" }],
+            });
+          } finally {
+            exportBusy = false;
+          }
+        })();
+      },
+      openSearch: () => setSearchOpen(true),
+      toggleSidebar: () => toggleSidebar(windowSize().width),
+      togglePanel: () => togglePanel(windowSize().width),
+      cycleTab: () => cycleTab(),
     },
-    newTab: () => openTab({ kind: "start" }),
-    reopenTab: () => reopenLastTab(),
-    closeActiveTab: closeActive,
-    openCreate: (mode) => openCreate(mode),
-    openQuickNotes: () => openOrFocus({ kind: "quickNotes" }),
-    exportBackup: () => {
-      if (!isAvailable || exportBusy) return;
-      exportBusy = true;
-      void (async () => {
-        try {
-          const ws = workspaceInstance();
-          if (!ws) return;
-          const today = ws.clockSnapshot().today;
-          const dest = await FileDialog.saveFile({
-            title: "导出工作区备份",
-            fileName: `kanon-${today}.sqlite3`,
-            filters: [{ name: "SQLite 备份", extensions: ["sqlite3", "db"] }],
-          });
-          if (!dest) return;
-          await requireWorkspace().exportBackup(dest);
-          void showAlertDialog({
-            title: "备份已导出",
-            description: `已保存到 ${dest}`,
-            actions: [{ id: "ok", label: "知道了", role: "default" }],
-          });
-        } catch (err) {
-          const raw = String(err);
-          const message =
-            raw.includes("AlreadyExists") || raw.includes("File exists") || raw.includes("EEXIST")
-              ? "文件已存在。请选择一个新文件名。"
-              : "无法保存备份。请检查目标文件夹是否可写，然后重试。";
-          void showAlertDialog({
-            title: "导出备份失败",
-            description: message,
-            actions: [{ id: "ok", label: "知道了", role: "default" }],
-          });
-        } finally {
-          exportBusy = false;
-        }
-      })();
+    () => {
+      const width = windowSize().width;
+      return {
+        isDocumentRoute: activeRoute().kind === "document",
+        canCloseTab: !activeTab().pinned,
+        canReopenTab: tabStrip().closed.length > 0,
+        sidebarVisible:
+          width < SIDEBAR_DRAWER_BREAKPOINT
+            ? isSidebarDrawerOpen(width)
+            : !isSidebarEffectivelyCollapsed(width),
+        panelVisible: width < PANEL_DRAWER_BREAKPOINT ? panelDrawerOpen() : panelOpen(),
+        canCycleTab: tabs().length > 1,
+      };
     },
-    openSearch: () => setSearchOpen(true),
-    toggleSidebar: () => toggleSidebar(windowSize().width),
-    togglePanel: () => togglePanel(windowSize().width),
-    cycleTab: () => cycleTab(),
-  });
+  );
+
+  registerNotificationPressHandler(createNotificationPressHandlers(getWindow));
 
   startReminderWatcher();
 

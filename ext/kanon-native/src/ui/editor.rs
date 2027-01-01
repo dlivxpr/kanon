@@ -139,6 +139,7 @@ pub(crate) fn insert_search(
         },
     )
     .auto_correct(false)
+    .spell_check(false)
     .element_ref(&field)
     .label("搜索插入内容")
     .flex_none()
@@ -280,6 +281,12 @@ pub(crate) fn paper_body() -> RichEditorElement {
             ("horizontalRule", "h-px my-4 bg-border"),
             ("bulletList", "pl-6"),
             ("orderedList", "pl-6"),
+            (
+                "details",
+                "my-2 px-3 py-2 rounded-md border border-(--border-subtle) bg-(--panel-subtle)",
+            ),
+            ("detailsSummary", "font-semibold text-(--fg-primary)"),
+            ("detailsContent", "mt-1.5 pl-4"),
         ]
         .map(|(name, class)| (name.into(), class.into()))
         .into(),
@@ -424,6 +431,7 @@ pub(crate) fn find_input(
     bare_input()
         .element_ref(&field_ref)
         .auto_correct(false)
+        .spell_check(false)
         .value(value)
         .on_change(on_change)
         .on_submit(move |text: &str| {

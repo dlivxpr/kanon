@@ -114,7 +114,7 @@ function NavRow(props: { route: Route; collapsed: boolean }) {
       <BareButton
         testID={`nav-${label()}`}
         accessibilityLabel={label()}
-        tooltip={<Hint label={label()} />}
+        tooltip={props.collapsed ? <Hint label={label()} /> : undefined}
         onPress={() => openOrFocus(props.route)}
         style={{ minHeight: sideRowMinHeight() }}
         class={`flex-row items-center gap-2 rounded-(--radius-row) px-2 py-1 hover:bg-shell-surface-active transition-colors ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink ${
@@ -142,6 +142,7 @@ function NavRow(props: { route: Route; collapsed: boolean }) {
 function ProjectRow(props: { project: ProjectDto; collapsed: boolean }) {
   const isActive = () => routeEquals(activeRoute(), { kind: "project", id: props.project.id });
   const openCount = () => projectOpenCount(props.project.id);
+  const projectEmoji = () => props.project.emoji?.trim() ?? "";
 
   return (
     <View
@@ -157,7 +158,21 @@ function ProjectRow(props: { project: ProjectDto; collapsed: boolean }) {
           isActive() ? "bg-shell-surface-active" : "bg-transparent"
         }`}
       >
-        <Text class="w-5 text-center text-base">{props.project.emoji}</Text>
+        <If
+          when={projectEmoji().length > 0}
+          else={
+            <View class="w-5 items-center justify-center">
+              <Icon
+                name="project"
+                size={16}
+                color="shell-muted"
+                testID="sidebar-project-fallback-icon"
+              />
+            </View>
+          }
+        >
+          <Text class="w-5 text-center text-base">{projectEmoji()}</Text>
+        </If>
         <If when={!props.collapsed}>
           <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-sm text-shell-fg">
             {props.project.name}
