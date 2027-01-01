@@ -23,7 +23,17 @@ fn generated_declarations_expose_only_final_hybrid_contract() {
     let dts = declarations(&kanon_native::registry(), &[]);
     assert!(!dts.is_empty(), "expected non-empty declarations output");
 
-    for retired in ["LegacyApp", "LegacyRouteView", "outlineJump", "findTrigger"] {
+    for retired in [
+        "LegacyApp",
+        "LegacyRouteView",
+        "outlineJump",
+        "findTrigger",
+        "pinLocale",
+        "setColorScheme",
+        "completionSoundWav",
+        "playCompletionSound",
+        "ColorSchemeMode",
+    ] {
         assert!(
             !dts.contains(retired),
             "retired export/prop `{retired}` must not appear in generated declarations:\n{dts}"
@@ -45,14 +55,13 @@ fn generated_declarations_expose_only_final_hybrid_contract() {
         "onFocusEditingTab",
         "KanonRuntime",
         "defaultWorkspacePath",
-        "pinLocale",
         "applyAppearance",
+        "applyTextSize",
         "accentPresets",
         "documentTemplates",
         "deriveSystemAccent",
+        "systemAccentColor",
         "textSizePresets",
-        "completionSoundWav",
-        "playCompletionSound",
         "KanonWorkspace",
         "openInMemory",
         "revision",

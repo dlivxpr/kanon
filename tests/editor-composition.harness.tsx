@@ -1,13 +1,13 @@
-import { KanonRuntime } from "kanon-native";
 import { Loading, mount, resource, View } from "nsh";
 import { Window, type WindowRef } from "nsh/desktop";
+import { setLocale } from "nsh/i18n";
 
 import { WorkbenchShell } from "../src/shell/workbench";
 import { hydrateShellFromWorkspace, initWorkspaceStore, workspaceReady } from "../src/store";
 
 /** Isolated in-memory desktop harness for `EditorComposition.test.tsx`. */
 function EditorCompositionHarness() {
-  KanonRuntime.pinLocale();
+  setLocale("zh-CN");
 
   let mainWindow: WindowRef | null = null;
   const boot = resource(async () => {
