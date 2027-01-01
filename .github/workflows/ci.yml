@@ -23,7 +23,7 @@ permissions:
 
 env:
   # Pinned to the `nsh-*` crate versions in ext/kanon-native/Cargo.toml and nsh.json; keep in sync on upgrades.
-  NSH_VERSION: v0.11.1
+  NSH_VERSION: v0.12.0
   BIOME_VERSION: 2.6.12
 
 jobs:
@@ -75,7 +75,7 @@ jobs:
         run: |
           archive=nsh-macos-arm64.tar.gz
           curl -fsSL "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/$archive" -o "$RUNNER_TEMP/$archive"
-          (cd "$RUNNER_TEMP" && echo "d9256eac09a4ace10a65efadf1b0251a7bd8da655676c7fa828d42bcad7ecbbd  $archive" | shasum -a 256 -c -)
+          (cd "$RUNNER_TEMP" && echo "630bf19f5a5c056029a3d6d87053ba3432773b0d5abc936663c8932dd75ed5b2  $archive" | shasum -a 256 -c -)
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
 
@@ -154,7 +154,7 @@ jobs:
           $archive = 'nsh-windows-x86_64.zip'
           $zip = Join-Path $env:RUNNER_TEMP $archive
           Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/$archive" -OutFile $zip
-          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne '1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6') {
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne 'd2301b25c0356f74ff3fdbcf738a527f0eaec168ede43b5263639e7460073430') {
             throw 'Unexpected NSH archive checksum'
           }
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
@@ -245,7 +245,7 @@ jobs:
         run: |
           archive=nsh-macos-arm64.tar.gz
           curl -fsSL "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/$archive" -o "$RUNNER_TEMP/$archive"
-          (cd "$RUNNER_TEMP" && echo "d9256eac09a4ace10a65efadf1b0251a7bd8da655676c7fa828d42bcad7ecbbd  $archive" | shasum -a 256 -c -)
+          (cd "$RUNNER_TEMP" && echo "630bf19f5a5c056029a3d6d87053ba3432773b0d5abc936663c8932dd75ed5b2  $archive" | shasum -a 256 -c -)
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
 
@@ -301,7 +301,7 @@ jobs:
           $archive = 'nsh-windows-x86_64.zip'
           $zip = Join-Path $env:RUNNER_TEMP $archive
           Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/$archive" -OutFile $zip
-          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne '1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6') {
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne 'd2301b25c0356f74ff3fdbcf738a527f0eaec168ede43b5263639e7460073430') {
             throw 'Unexpected NSH archive checksum'
           }
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
@@ -353,7 +353,7 @@ jobs:
           $archive = 'nsh-windows-x86_64.zip'
           $zip = Join-Path $env:RUNNER_TEMP $archive
           Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/$archive" -OutFile $zip
-          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne '1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6') {
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne 'd2301b25c0356f74ff3fdbcf738a527f0eaec168ede43b5263639e7460073430') {
             throw 'Unexpected NSH archive checksum'
           }
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP

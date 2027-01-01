@@ -1,8 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
-// Run in a private workspace with `nsh test EditorComposition.test.tsx --target macos`.
+// Uses an isolated in-memory workspace harness so local `--target macos|windows`
+// runs never touch the default app data directory even without `KANON_WORKSPACE_PATH`.
 test("confirmed input survives leaving and returning to a composing Document", async () => {
-  const app = await open(".", { width: 1280, height: 800 });
+  const app = await open("./tests/editor-composition.harness.tsx", { width: 1280, height: 800 });
   const quickCreate = "label:快速新建";
   const body = "label:文档正文";
   const documentTab = "label:标签页 输入法验收文档";

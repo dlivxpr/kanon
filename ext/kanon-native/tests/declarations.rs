@@ -96,7 +96,7 @@ fn generated_declarations_expose_only_final_hybrid_contract() {
 
     // Rust-only notes placed below `# Rust` must stay out of TypeScript docs.
     assert!(
-        !dts.contains("nsh-macros 0.11.1 disallows"),
+        !dts.contains("nsh-macros 0.12.0 disallows"),
         "Rust-only `# Rust` section leaked into generated .d.ts:\n{dts}"
     );
 }

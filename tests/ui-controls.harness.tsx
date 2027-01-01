@@ -279,9 +279,7 @@ function Harness() {
               <Popover
                 open={popoverOpen()}
                 onOpenChange={(e) => popoverOpen.set(e.open)}
-                trigger={
-                  <Button variant="soft" label="打开浮层" onPress={() => popoverOpen.set(true)} />
-                }
+                trigger={<Button variant="soft" label="打开浮层" />}
               >
                 <View class="w-48 gap-2 p-2">
                   <Text class="text-sm text-popover-foreground">浮层内容</Text>
