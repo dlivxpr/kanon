@@ -92,11 +92,13 @@ test("ui controls: buttons, field validation, switch, checkbox, task circle, tab
   await app.press("text:复制链接");
   expect(app.texts("id:last-action")[0]).toBe("ctx-copy");
 
-  // Popover open, trigger toggle close, reopen & Escape dismissal.
+  // Popover open, trigger selected state, toggle close, reopen & Escape dismissal.
   await app.press("label:打开浮层");
   await app.waitFor("text:浮层内容");
+  expect(app.accessibility("label:打开浮层")?.selected).toBe(true);
   await app.press("label:打开浮层");
   await app.waitFor("text:浮层内容", { state: "gone" });
+  expect(app.accessibility("label:打开浮层")?.selected).toBe(false);
   await app.press("label:打开浮层");
   await app.waitFor("text:浮层内容");
   await app.keyboard.press("escape");
@@ -122,10 +124,13 @@ test("ui controls: buttons, field validation, switch, checkbox, task circle, tab
   await app.keyboard.press("escape");
   await app.waitFor("role:dialog[全局搜索]", { state: "gone" });
 
-  // AlertDialog confirmation (destructive).
+  // AlertDialog confirmation (destructive) via confirmAction and AlertDialog.show facade.
   app.onDialog(() => "删除");
   await app.press("label:触发确认框");
   await app.waitUntil(() => app.texts("id:alert-result")[0] === "confirmed");
+  app.onDialog(() => "继续");
+  await app.press("id:btn-alert-dialog-show");
+  await app.waitUntil(() => app.texts("id:alert-result")[0] === "show-confirmed");
 
   // Non-prose Field accepts autoCorrect={false} and spellCheck={false}.
   await app.type("id:non-prose-field", "nsh-0.12");
