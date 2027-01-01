@@ -1,8 +1,8 @@
-import { KanonRuntime } from "kanon-native";
 import { ErrorBoundary, Loading, mount, resource, Text, View } from "nsh";
 import { Window, type WindowRef } from "nsh/desktop";
+import { setLocale } from "nsh/i18n";
 
-import { handleMainWindowClosePress } from "./src/desktop";
+import { handleMainWindowClosePress, preloadCompletionSound } from "./src/desktop";
 import { WorkbenchShell } from "./src/shell/workbench";
 import {
   hydrateShellFromWorkspace,
@@ -66,7 +66,9 @@ function CrashFallback(props: { error: unknown; reset: () => void }) {
 /** Live TSX root component for Kanon's hybrid desktop workbench. */
 export function App() {
   // Pin zh-CN locale so Han glyph shaping stays Simplified Chinese regardless of OS locale.
-  KanonRuntime.pinLocale();
+  setLocale("zh-CN");
+  // Preload completion tone once at startup so Task completion playback is immediate.
+  void preloadCompletionSound();
 
   let mainWindow: WindowRef | null = null;
 

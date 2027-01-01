@@ -2,7 +2,7 @@
 //!
 //! Covers disk byte-immutability guarantees for rejected workspace opens
 //! (`ForeignDatabase`, `UnknownWorkspace`, `NewerWorkspace`), thread-local
-//! registry cleanup on drop, and runtime appearance/WAV helpers.
+//! registry cleanup on drop, and runtime appearance/template helpers.
 
 use std::fs;
 use std::path::Path;
@@ -82,7 +82,7 @@ fn workspace_instances_get_unique_ids_and_clean_up_on_drop() {
 }
 
 #[test]
-fn runtime_accent_derivation_and_wav_contract() {
+fn runtime_accent_derivation_and_templates_contract() {
     let presets = KanonRuntime::accent_presets();
     assert_eq!(presets.len(), 5);
     let derived =
@@ -91,8 +91,6 @@ fn runtime_accent_derivation_and_wav_contract() {
     assert!(derived.ink.light.starts_with('#'));
     assert!(derived.ink.dark.starts_with('#'));
 
-    let wav = KanonRuntime::completion_sound_wav();
-    assert!(wav.len() > 44);
-    assert_eq!(&wav[0..4], b"RIFF");
-    assert_eq!(&wav[8..12], b"WAVE");
+    assert_eq!(KanonRuntime::text_size_presets().len(), 4);
+    assert_eq!(KanonRuntime::document_templates().len(), 3);
 }

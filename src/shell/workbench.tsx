@@ -17,7 +17,6 @@ import {
   openTab,
   PANEL_DRAWER_BREAKPOINT,
   PREF_ACCENT,
-  PREF_APPEARANCE,
   PREF_DENSITY,
   PREF_TEXT_SIZE,
   PREF_UI_FONT,
@@ -65,14 +64,11 @@ function usePreferenceSync(): void {
     accentColor();
     colorScheme();
     if (!workspaceInstance()) return;
-    const rawScheme = preference(PREF_APPEARANCE);
-    const scheme = rawScheme === "light" || rawScheme === "dark" ? rawScheme : "system";
     const accent = preference(PREF_ACCENT) ?? "coral";
     const uiFont = preference(PREF_UI_FONT) ?? "system";
     const densityKey = parseDensityMode(preference(PREF_DENSITY));
     const textSize = preference(PREF_TEXT_SIZE) ?? "standard";
     syncAppearanceToRuntime({
-      scheme,
       accentKey: accent,
       uiFontKey: uiFont,
       densityKey,

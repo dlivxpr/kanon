@@ -1,5 +1,7 @@
-import { KanonRuntime, type TaskAggregateDto, type TaskDto } from "kanon-native";
+import type { TaskAggregateDto, TaskDto } from "kanon-native";
 import { computed, Text, View } from "nsh";
+
+import { playCompletionSound } from "../desktop";
 
 import {
   formatDisplayTime,
@@ -30,7 +32,7 @@ export function toggleTaskCircleWithSound(taskId: number): void {
   const ws = requireWorkspace();
   const updated = ws.toggleTaskCircle(taskId);
   if (updated.status === "done" && preferenceEnabled(PREF_COMPLETION_SOUND, true)) {
-    KanonRuntime.playCompletionSound();
+    playCompletionSound();
   }
 }
 

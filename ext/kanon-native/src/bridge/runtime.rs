@@ -4,19 +4,17 @@ use std::path::PathBuf;
 
 use nsh_core::color::Hsla;
 use nsh_core::element::AdaptiveColor;
-use nsh_core::platform::{Appearance, Locale};
 use nsh_core::prelude::*;
 
 use crate::document::templates::TEMPLATES;
-use crate::sound::completion_tone_wav;
 use crate::ui::theme::{
     ACCENT_PRESETS, TEXT_SIZE_PRESETS, apply_text_size, apply_theme_preferences,
     derive_system_accent as theme_derive_system_accent,
 };
 
 use super::dto::{
-    AccentPresetDto, AdaptiveHexDto, AppearanceOptionsDto, ColorSchemeMode, DerivedAccentDto,
-    DocumentTemplateDto, TextSizePresetDto,
+    AccentPresetDto, AdaptiveHexDto, AppearanceOptionsDto, DerivedAccentDto, DocumentTemplateDto,
+    TextSizePresetDto,
 };
 
 /// Stateless platform and appearance runtime module for Kanon.
@@ -41,22 +39,6 @@ impl KanonRuntime {
             return Some(PathBuf::from(explicit).to_string_lossy().into_owned());
         }
         nsh_core::data_dir().map(|dir| dir.join("workspace.sqlite3").to_string_lossy().into_owned())
-    }
-
-    /// Pins the active engine locale to `zh-CN` so platform text engines
-    /// shape Simplified Chinese Han glyph variants regardless of host OS language.
-    pub fn pin_locale(cx: &mut ModuleCx) {
-        cx.set_locale(Locale::parse("zh-CN"));
-    }
-
-    /// Overrides the active color scheme (`system`, `light`, or `dark`).
-    pub fn set_color_scheme(scheme: ColorSchemeMode, cx: &mut ModuleCx) {
-        let appearance = match scheme {
-            ColorSchemeMode::System => Appearance::System,
-            ColorSchemeMode::Light => Appearance::Light,
-            ColorSchemeMode::Dark => Appearance::Dark,
-        };
-        cx.set_color_scheme(appearance);
     }
 
     /// Applies accent, UI font, density, and text-size preferences atomically
@@ -150,24 +132,6 @@ impl KanonRuntime {
     /// when unavailable.
     pub fn system_accent_color(_cx: &mut ModuleCx) -> Option<AdaptiveHexDto> {
         nsh_core::element::accent_color().map(adaptive_to_hex)
-    }
-
-    /// Synthesizes the completion tone as a 16-bit mono PCM WAV byte array.
-    pub fn completion_sound_wav() -> Vec<u8> {
-        completion_tone_wav()
-    }
-
-    /// Synthesizes and plays the soft task-completion tone asynchronously.
-    ///
-    /// Failures (missing audio device or capability) are logged and ignored.
-    pub fn play_completion_sound(_cx: &mut ModuleCx) {
-        let bytes = completion_tone_wav();
-        spawn(async move {
-            match load_sound(SoundSource::Bytes(bytes.into())).await {
-                Ok(sound) => sound.play(1.0, 1.0),
-                Err(error) => log::debug!("completion sound unavailable: {error}"),
-            }
-        });
     }
 }
 

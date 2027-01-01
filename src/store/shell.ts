@@ -1,5 +1,5 @@
-import { type ColorSchemeMode, type DocumentHeadingDto, KanonRuntime } from "kanon-native";
-import { batch, computed, signal } from "nsh";
+import { type DocumentHeadingDto, KanonRuntime } from "kanon-native";
+import { batch, computed, setColorScheme, signal } from "nsh";
 
 import {
   type DensityMode,
@@ -74,6 +74,9 @@ export const PREF_KB_SHELF_LAYOUT = "kb_shelf_layout";
 export const PREF_DAILY_DIGEST = "daily_digest";
 export const PREF_DIGEST_TIME = "digest_time";
 export const PREF_DUE_REMINDER = "due_reminder";
+
+/** Requested color scheme override matching NSH `setColorScheme`. */
+export type ColorSchemeMode = "system" | "light" | "dark";
 
 export type SettingsPage =
   "general" | "appearance" | "editor" | "notifications" | "data" | "shortcuts" | "about";
@@ -599,15 +602,13 @@ function parseStartRoute(value: string | null): Route {
   }
 }
 
-/** Syncs theme tokens directly to `KanonRuntime` without writing reactive signals (effect-safe). */
+/** Syncs dynamic theme tokens via `KanonRuntime` without writing TSX signals (effect-safe). */
 export function syncAppearanceToRuntime(options: {
-  scheme: ColorSchemeMode;
   accentKey: string;
   uiFontKey: string;
   densityKey: DensityMode;
   textSizeKey: string;
 }): void {
-  KanonRuntime.setColorScheme(options.scheme);
   KanonRuntime.applyAppearance({
     accentKey: options.accentKey,
     uiFontKey: options.uiFontKey,
@@ -616,7 +617,7 @@ export function syncAppearanceToRuntime(options: {
   });
 }
 
-/** Applies current appearance tokens through `KanonRuntime` and local density fallback. */
+/** Applies color scheme via NSH and dynamic appearance tokens via `KanonRuntime`. */
 export function applyAppearanceTokens(options: {
   scheme?: ColorSchemeMode;
   accentKey?: string;
@@ -642,8 +643,8 @@ export function applyAppearanceTokens(options: {
     setDensityMode(densityKey);
   }
 
+  setColorScheme(scheme);
   syncAppearanceToRuntime({
-    scheme,
     accentKey: accent,
     uiFontKey: uiFont,
     densityKey,
@@ -654,6 +655,7 @@ export function applyAppearanceTokens(options: {
 export function setAppearanceMode(mode: ColorSchemeMode, persist = true): void {
   if (persist && workspaceInstance()) {
     setPreference(PREF_APPEARANCE, mode);
+    setColorScheme(mode);
     return;
   }
   applyAppearanceTokens({ scheme: mode });
