@@ -2,6 +2,7 @@ import { mount, Scroll, signal, Text, View } from "nsh";
 
 import { activeRoute, routeTitle, searchOpen, setSearchOpen } from "../src/store";
 import {
+  AlertDialog,
   Button,
   Chip,
   ChromeButton,
@@ -289,7 +290,15 @@ function Harness() {
               <Popover
                 open={popoverOpen()}
                 onOpenChange={(e) => popoverOpen.set(e.open)}
-                trigger={<Button variant="soft" label="打开浮层" />}
+                trigger={
+                  <Button
+                    variant="soft"
+                    label="打开浮层"
+                    selected={popoverOpen()}
+                    hasPopup={true}
+                    expanded={popoverOpen()}
+                  />
+                }
               >
                 <View class="w-48 gap-2 p-2">
                   <Text class="text-sm text-popover-foreground">浮层内容</Text>
@@ -316,6 +325,22 @@ function Harness() {
                     confirmLabel: "删除",
                   });
                   alertResult.set(ok ? "confirmed" : "cancelled");
+                }}
+              />
+              <Button
+                testID="btn-alert-dialog-show"
+                variant="soft"
+                label="原生提醒框"
+                onPress={async () => {
+                  const res = await AlertDialog.show({
+                    title: "确认操作？",
+                    description: "演示 AlertDialog.show 门面。",
+                    actions: [
+                      { id: "cancel", label: "取消", role: "cancel" },
+                      { id: "confirm", label: "继续", role: "destructive" },
+                    ],
+                  });
+                  alertResult.set(res.action === "confirm" ? "show-confirmed" : "show-cancelled");
                 }}
               />
             </View>
