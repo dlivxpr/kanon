@@ -133,6 +133,7 @@ const uiFontKeySignal = signal<string>("system");
 const textSizeKeySignal = signal<string>("standard");
 let outlineNonce = 0;
 let hydratedInitCount = -1;
+let lastAppliedColorScheme: ColorSchemeMode | null = null;
 
 // Keep `src/ui/density.ts` derived from SQLite `PREF_DENSITY` whenever a workspace is open.
 registerDensityReader(() =>
@@ -550,7 +551,7 @@ export function requestOutlineJump(tabId: number, ordinal: number): void {
 
 // ---- Appearance synchronization via KanonRuntime ----
 
-function parseAppearanceMode(value: string | null): ColorSchemeMode {
+export function parseAppearanceMode(value: string | null): ColorSchemeMode {
   if (value === "light" || value === "dark") return value;
   return "system";
 }
@@ -602,6 +603,13 @@ function parseStartRoute(value: string | null): Route {
   }
 }
 
+/** Syncs NSH's color scheme only when it differs from the last applied mode. */
+export function syncColorScheme(scheme: ColorSchemeMode): void {
+  if (lastAppliedColorScheme === scheme) return;
+  lastAppliedColorScheme = scheme;
+  setColorScheme(scheme);
+}
+
 /** Syncs dynamic theme tokens via `KanonRuntime` without writing TSX signals (effect-safe). */
 export function syncAppearanceToRuntime(options: {
   accentKey: string;
@@ -643,6 +651,7 @@ export function applyAppearanceTokens(options: {
     setDensityMode(densityKey);
   }
 
+  lastAppliedColorScheme = scheme;
   setColorScheme(scheme);
   syncAppearanceToRuntime({
     accentKey: accent,
@@ -655,6 +664,7 @@ export function applyAppearanceTokens(options: {
 export function setAppearanceMode(mode: ColorSchemeMode, persist = true): void {
   if (persist && workspaceInstance()) {
     setPreference(PREF_APPEARANCE, mode);
+    lastAppliedColorScheme = mode;
     setColorScheme(mode);
     return;
   }
@@ -746,6 +756,7 @@ export function hydrateShellFromWorkspace(force = false): void {
 /** Resets in-memory shell signals to defaults (for isolated unit/UI tests). */
 export function resetShellState(): void {
   hydratedInitCount = -1;
+  lastAppliedColorScheme = null;
   batch(() => {
     stripSignal.set(createTabStrip({ kind: "today" }, initialToday()));
     sidebarCollapsedSignal.set(false);

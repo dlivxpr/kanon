@@ -434,6 +434,10 @@ test("KB chrome falls back to unified SVG book icon when icon is empty and prese
   });
   await app.waitFor("id:nav-知识库");
   await app.press("id:nav-知识库");
+  await app.waitFor("label:打开知识库 无图标库");
+  // Empty icon on KB shelf card falls back to unified SVG icon while custom emoji stays text.
+  expect(app.shows("id:kb-card-fallback-icon")).toBe(true);
+  expect(app.shows("text:📘")).toBe(true);
   await app.press("label:打开知识库 无图标库");
   await app.waitFor("id:home-catalog");
 

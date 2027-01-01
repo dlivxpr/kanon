@@ -259,9 +259,23 @@ function NoteMenu(props: {
   pinned: boolean;
   onConvert: (noteId: number) => void;
 }) {
+  const menuOpen = signal(false);
   const menuLabel = () => `小记操作 ${props.noteId ?? 0}`;
   return (
-    <Menu popupClass="w-45" trigger={<PanelIconButton icon="more" label={menuLabel()} />}>
+    <Menu
+      open={menuOpen()}
+      onOpenChange={(e) => menuOpen.set(e.open)}
+      popupClass="w-45"
+      trigger={
+        <PanelIconButton
+          icon="more"
+          label={menuLabel()}
+          selected={menuOpen()}
+          hasPopup={true}
+          expanded={menuOpen()}
+        />
+      }
+    >
       <MenuItem
         label={props.pinned ? "取消置顶" : "置顶"}
         onSelect={() => {

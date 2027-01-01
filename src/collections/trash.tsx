@@ -2,8 +2,8 @@ import { computed, List, signal, Text, View } from "nsh";
 
 import { requireWorkspace, workspaceInstance, workspaceRevision } from "../store";
 import {
-  AlertDialog,
   Button,
+  confirmAction,
   EmptyState,
   FieldError,
   Icon,
@@ -182,16 +182,13 @@ export function TrashView() {
     purgeFailed.set(false);
     const copy = purgeWarning(target.kind);
     void (async () => {
-      const result = await AlertDialog.show({
+      const confirmed = await confirmAction({
         title: copy.title,
         description: copy.description,
+        confirmLabel: "确认删除",
         closeOnEscape: true,
-        actions: [
-          { id: "cancel", label: "取消", role: "cancel" },
-          { id: "confirm", label: "确认删除", role: "destructive" },
-        ],
       });
-      if (result.action === "confirm" && !confirmPurgeItem(target)) {
+      if (confirmed && !confirmPurgeItem(target)) {
         purgeFailed.set(true);
       }
     })();

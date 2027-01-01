@@ -78,7 +78,7 @@ function BookStatsLine(props: { bookId: number }) {
   });
 
   return (
-    <Text class="text-xs text-fg-muted tabular-nums">
+    <Text style={{ numberOfLines: 1 }} class="text-xs text-fg-muted tabular-nums">
       {stats().documents} 篇文档 · {stats().words} 字
     </Text>
   );
@@ -98,6 +98,7 @@ function BookCard(props: {
   });
 
   const title = () => liveBook().name;
+  const bookIcon = () => liveBook().icon?.trim() ?? "";
   const description = () => {
     const desc = liveBook().description;
     return desc.length > 0 ? desc : "这本知识库还没有简介";
@@ -115,13 +116,18 @@ function BookCard(props: {
       when={props.isEditing}
       else={
         <View
-          class={`flex-row items-center gap-3 rounded-(--radius-card) border px-3 hover:bg-control-hover ${
+          class={`flex-row items-center gap-2.5 rounded-(--radius-card) border px-3 hover:bg-control-hover ${
             props.isGrid
-              ? "w-[216px] shrink-0 border-border-subtle bg-card py-2.5"
+              ? "w-[296px] shrink-0 border-border-subtle bg-card py-2.5"
               : "w-full border-transparent bg-transparent py-1.5"
           }`}
         >
-          <Text class="text-xl">{liveBook().icon}</Text>
+          <If
+            when={bookIcon().length > 0}
+            else={<Icon name="book" size={20} color="fg-muted" testID="kb-card-fallback-icon" />}
+          >
+            <Text class="text-xl">{bookIcon()}</Text>
+          </If>
           <View class="min-w-0 flex-1 gap-1">
             <View
               onAuxClick={(e) => {
@@ -186,7 +192,7 @@ function BookCard(props: {
         </View>
       }
     >
-      <View class={props.isGrid ? "w-[216px] shrink-0" : "w-full"}>
+      <View class={props.isGrid ? "w-[296px] shrink-0" : "w-full"}>
         <BookEditForm bookId={props.book.id} onDone={props.onEndEdit} />
       </View>
     </If>

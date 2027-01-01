@@ -24,11 +24,13 @@ import {
   openTab,
   PANEL_DRAWER_BREAKPOINT,
   PREF_ACCENT,
+  PREF_APPEARANCE,
   PREF_DENSITY,
   PREF_TEXT_SIZE,
   PREF_UI_FONT,
   panelDrawerOpen,
   panelOpen,
+  parseAppearanceMode,
   preference,
   reopenLastTab,
   requireWorkspace,
@@ -37,6 +39,7 @@ import {
   setSearchOpen,
   setSettingsPage,
   syncAppearanceToRuntime,
+  syncColorScheme,
   tabStrip,
   tabs,
   togglePanel,
@@ -82,6 +85,20 @@ function usePreferenceSync(): void {
       uiFontKey: uiFont,
       densityKey,
       textSizeKey: textSize,
+    });
+  });
+
+  // Sync external SQLite PREF_APPEARANCE changes (e.g., backup restore or external mutation)
+  // off the reactive effect turn so NSH does not warn about writing colorScheme inside an effect.
+  effect(() => {
+    workspacePreferencesRevision();
+    if (!workspaceInstance()) return;
+    const scheme = parseAppearanceMode(preference(PREF_APPEARANCE));
+    queueMicrotask(() => {
+      if (!workspaceInstance()) return;
+      if (parseAppearanceMode(preference(PREF_APPEARANCE)) === scheme) {
+        syncColorScheme(scheme);
+      }
     });
   });
 

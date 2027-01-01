@@ -34,6 +34,7 @@ import {
   AlertDialog,
   Button,
   ChromeButton,
+  confirmAction,
   DialogCard,
   EmptyState,
   Icon,
@@ -327,16 +328,13 @@ export function DocumentPage(props: {
     const doc = committed();
     if (!doc) return;
     void (async () => {
-      const result = await AlertDialog.show({
+      const confirmed = await confirmAction({
         title: `将「${doc.title}」移入回收站？`,
         description: "其下的目录分组和文档也会移入回收站，可以一并恢复。",
+        confirmLabel: "确认移入回收站",
         closeOnEscape: true,
-        actions: [
-          { id: "cancel", label: "取消", role: "cancel" },
-          { id: "confirm", label: "确认移入回收站", role: "destructive" },
-        ],
       });
-      if (result.action === "confirm") {
+      if (confirmed) {
         confirmTrashDocument();
       }
     })();

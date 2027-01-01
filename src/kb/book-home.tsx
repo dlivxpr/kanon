@@ -216,7 +216,13 @@ export function BookHome(props: { bookId: number; scope?: number | null; nav: Ca
                 >
                   {description()}
                 </Text>
-                <Button variant="ghost" label="编辑信息" onPress={() => editing.set(true)} />
+                <BareButton
+                  accessibilityLabel="编辑信息"
+                  onPress={() => editing.set(true)}
+                  class="min-h-6 flex-row items-center justify-start rounded-(--radius-row) bg-transparent px-0 py-0.5 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-accent-ink"
+                >
+                  <Text class="text-sm text-fg-muted">编辑信息</Text>
+                </BareButton>
               </View>
             </If>
 

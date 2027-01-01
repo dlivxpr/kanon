@@ -44,7 +44,8 @@ use crate::ui::{
 use super::find::{DocumentFind, find_bar};
 use super::templates::TEMPLATES;
 use super::{
-    CARD_NODE, MARKDOWN, MENTION_KEY, SLASH_KEY, build_session, doc_markdown, reveal_heading,
+    CARD_NODE, MARKDOWN, MENTION_KEY, SLASH_KEY, build_reading_session, build_session,
+    doc_markdown, reveal_heading,
 };
 
 const SAVE_IDLE_MS: u64 = 600;
@@ -1128,7 +1129,7 @@ fn reading_canvas(
                     let epoch_value = epoch.get();
                     let body = shown_body.get_untracked();
                     built_body.replace(body.clone());
-                    let session = build_session(
+                    let session = build_reading_session(
                         &body,
                         NodeViews::new()
                             .with(

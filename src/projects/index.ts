@@ -7,7 +7,6 @@ export {
   groupingCatalogEntries,
   isBoardCardDrag,
   laneKey,
-  normalizeTargetDate,
   PROJECT_COLORS,
   PROJECT_EMOJIS,
   PROJECT_STATUSES,

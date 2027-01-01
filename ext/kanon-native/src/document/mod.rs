@@ -39,9 +39,13 @@ static MARKDOWN: LazyLock<MarkdownFormat> = LazyLock::new(MarkdownFormat::defaul
 /// Checklist Items, marks, history, Markdown shortcuts) plus tables, the
 /// `/` block-insertion suggestion, the Linked Task Card node and the `@`
 /// inline-mention suggestion.
-fn build_extensions() -> ExtensionManager {
+///
+/// When `reading` is `true`, `"render"` is stripped from `taskItem`'s spec
+/// metadata so `RichEditor` does not emit its disabled built-in checkbox
+/// alongside `CanvasReadingTaskItem`'s interactive reading checkbox.
+fn build_extensions(reading: bool) -> ExtensionManager {
     let extensions = vec![
-        Extension::new("starterKit").add_extensions(|_| {
+        Extension::new("starterKit").add_extensions(move |_| {
             starter_kit_extensions()
                 .into_iter()
                 .map(|(name, ext)| {
@@ -53,6 +57,13 @@ fn build_extensions() -> ExtensionManager {
                     } else if name == "image" {
                         // Keep inline images and linked image badges inside paragraphs.
                         ext.configure(serde_json::json!({ "inline": true }))
+                    } else if reading && name == "taskItem" {
+                        // Reading mode renders interactive checkboxes via CanvasReadingTaskItem.
+                        // Removing `extra.render` prevents RichEditor 0.12 from rendering a
+                        // second disabled checkbox beside the custom NodeView.
+                        let mut spec = ext.node_spec().expect("taskItem node spec");
+                        spec.extra.remove("render");
+                        ext.with_node_spec(move |_| spec.clone())
                     } else {
                         ext
                     }
@@ -100,12 +111,22 @@ fn build_extensions() -> ExtensionManager {
     ExtensionManager::with_core(extensions).expect("the kanon editor extensions build")
 }
 
-/// A session over the committed markdown body. `node_views` lets the
-/// caller take over the rendering of chosen node types (the reading tab
-/// renders Checklist Item checkboxes itself; both tabs render Linked
-/// Task Cards).
+/// An editing session over the committed markdown body. `node_views` lets
+/// the caller take over the rendering of chosen node types (both modes
+/// render Linked Task Cards).
 pub(crate) fn build_session(body: &str, node_views: NodeViews) -> EditorSession {
-    let manager = build_extensions();
+    build_session_with_mode(body, node_views, false)
+}
+
+/// A reading-mode session over the committed markdown body that omits
+/// `taskItem`'s built-in `extra.render = "task"` flag so only
+/// `CanvasReadingTaskItem`'s interactive checkbox renders.
+pub(crate) fn build_reading_session(body: &str, node_views: NodeViews) -> EditorSession {
+    build_session_with_mode(body, node_views, true)
+}
+
+fn build_session_with_mode(body: &str, node_views: NodeViews, reading: bool) -> EditorSession {
+    let manager = build_extensions(reading);
     let schema = manager.schema().clone();
     let doc = MARKDOWN.parse(&schema, body).unwrap_or_else(|err| {
         log::warn!("Cannot parse document Markdown; showing source as text: {err}");
@@ -519,6 +540,43 @@ mod tests {
             doc_markdown(&reopened),
             markdown,
             "tilde serialization is idempotent"
+        );
+    }
+
+    #[test]
+    fn reading_session_omits_builtin_task_render_while_editing_keeps_it() {
+        let body = "- [x] 已完成\n- [ ] 待完成";
+        let reading = build_reading_session(body, NodeViews::new());
+        let reading_state = reading.state();
+        let reading_task_item = reading_state
+            .schema()
+            .node_type("taskItem")
+            .expect("taskItem node type in reading schema");
+        assert_eq!(
+            reading_task_item.spec().extra.get("render"),
+            None,
+            "reading schema must omit extra.render so RichEditor skips its disabled built-in checkbox"
+        );
+        assert_eq!(
+            doc_markdown(&reading),
+            body,
+            "reading session preserves checklist Markdown serialization"
+        );
+
+        let editing = build_session(body, NodeViews::new());
+        let editing_state = editing.state();
+        let editing_task_item = editing_state
+            .schema()
+            .node_type("taskItem")
+            .expect("taskItem node type in editing schema");
+        assert_eq!(
+            editing_task_item
+                .spec()
+                .extra
+                .get("render")
+                .and_then(|v| v.as_str()),
+            Some("task"),
+            "editing schema keeps extra.render = \"task\" for RichEditor's editable checkbox"
         );
     }
 }

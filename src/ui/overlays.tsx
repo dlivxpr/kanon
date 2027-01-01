@@ -295,10 +295,12 @@ export async function confirmAction(params: {
   confirmLabel: string;
   cancelLabel?: string;
   destructive?: boolean;
+  closeOnEscape?: boolean;
 }): Promise<boolean> {
   const result = await BaseAlertDialog.show({
     title: params.title,
     description: params.description,
+    closeOnEscape: params.closeOnEscape,
     actions: [
       { id: "cancel", label: params.cancelLabel ?? "取消", role: "cancel" },
       {

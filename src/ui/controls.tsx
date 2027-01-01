@@ -613,11 +613,17 @@ function renderCalendarEntry(entry: CalendarEntry): JSX.Element {
       return <Icon name="right" size={13} color="fg-muted" />;
     case "monthToggle":
     case "month":
-      return <Text class="text-xs font-medium text-fg-primary">{`${entry.value}月`}</Text>;
+      return (
+        <Text style={{ numberOfLines: 1 }} class="text-xs font-medium text-fg-primary">
+          {`${entry.value}月`}
+        </Text>
+      );
     case "yearToggle":
     case "year":
       return (
-        <Text class="text-xs font-medium text-fg-primary tabular-nums">{`${entry.value}年`}</Text>
+        <Text style={{ numberOfLines: 1 }} class="text-xs font-medium text-fg-primary tabular-nums">
+          {`${entry.value}年`}
+        </Text>
       );
     case "weekday":
       return (
@@ -659,11 +665,11 @@ export function DatePicker(props: DatePickerProps) {
         popupEndingStyle={{ opacity: 0 }}
         contentClass="flex-col gap-2"
         calendarClass="gap-1.5"
-        headerClass="flex-row items-center justify-between px-1 pb-1"
+        headerClass="flex-row items-center justify-between gap-1 px-1 pb-1"
         bodyClass="gap-1"
         monthClass="gap-1"
         rowClass="flex-row items-center gap-0.5"
-        itemClass="size-8 items-center justify-center rounded-(--radius-row) text-xs text-fg-primary tabular-nums hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink data-outside:text-fg-muted data-today:border data-today:border-accent-ink selected:bg-accent-soft selected:text-accent-ink selected:font-semibold disabled:opacity-40"
+        itemClass="min-w-8 h-8 px-1.5 items-center justify-center rounded-(--radius-row) text-xs text-fg-primary tabular-nums hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink data-outside:text-fg-muted data-today:border data-today:border-accent-ink selected:bg-accent-soft selected:text-accent-ink selected:font-semibold disabled:opacity-40"
         timeClass="flex-row items-center justify-between border-t border-border-subtle pt-2"
         timeFieldClass="h-8 flex-row items-center rounded-(--radius-row) bg-control-bg px-2"
         segmentClass="min-w-5 rounded-sm px-1 text-sm text-fg-primary tabular-nums focus:bg-accent-soft focus:text-accent-ink"
