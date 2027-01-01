@@ -1,7 +1,13 @@
 import { accentColor, colorScheme, computed, effect, View, windowSize } from "nsh";
 import { FileDialog, isAvailable, type WindowRef } from "nsh/desktop";
 
-import { installDesktopLifecycle, registerDesktopMenus, startReminderWatcher } from "../desktop";
+import {
+  installDesktopLifecycle,
+  type NotificationPressHandlers,
+  registerDesktopMenus,
+  registerNotificationPressHandler,
+  startReminderWatcher,
+} from "../desktop";
 import {
   activeRoute,
   activeTab,
@@ -55,6 +61,7 @@ import {
 import { RouteOutlet } from "./routes";
 import { CommandPalette } from "./search";
 import { Sidebar } from "./sidebar";
+import { openTaskDetail, toggleTaskCircleWithSound } from "./task-row";
 import { Topbar } from "./topbar";
 
 function usePreferenceSync(): void {
@@ -84,6 +91,31 @@ function usePreferenceSync(): void {
       ws.recordDocumentVisit(route.id);
     }
   });
+}
+
+/** Builds notification press callbacks wired to the workbench window and stores. */
+export function createNotificationPressHandlers(
+  getWindow: () => WindowRef | null,
+): NotificationPressHandlers {
+  return {
+    openToday: () => {
+      getWindow()?.focus();
+      openOrFocus({ kind: "today" });
+    },
+    openTask: (taskId) => {
+      getWindow()?.focus();
+      const existing = workspaceInstance()?.task(taskId);
+      if (!existing || existing.task.trashedAt !== null) return;
+      openTaskDetail(taskId);
+    },
+    completeTask: (taskId) => {
+      const existing = workspaceInstance()?.task(taskId);
+      if (!existing || existing.task.trashedAt !== null || existing.task.status === "done") {
+        return;
+      }
+      toggleTaskCircleWithSound(taskId);
+    },
+  };
 }
 
 function useDesktopIntegrations(getWindow: () => WindowRef | null): void {
@@ -192,6 +224,8 @@ function useDesktopIntegrations(getWindow: () => WindowRef | null): void {
     togglePanel: () => togglePanel(windowSize().width),
     cycleTab: () => cycleTab(),
   });
+
+  registerNotificationPressHandler(createNotificationPressHandlers(getWindow));
 
   startReminderWatcher();
 
