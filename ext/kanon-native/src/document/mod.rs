@@ -14,7 +14,7 @@ use std::sync::{Arc, LazyLock};
 use nsh_base::rich_editor::{
     extensions::{
         extension::{Extension, ExtensionManager},
-        kit::{starter_kit_extensions, table_kit},
+        kit::{details_kit, starter_kit_extensions, table_kit},
         search::{SearchOptions, search},
         suggestion::{SuggestionOptions, mention_node, suggestion},
     },
@@ -50,6 +50,9 @@ fn build_extensions() -> ExtensionManager {
                         let mut spec = ext.node_spec().expect("blockquote node spec");
                         spec.content = Some("block*".into());
                         ext.with_node_spec(move |_| spec.clone())
+                    } else if name == "image" {
+                        // Keep inline images and linked image badges inside paragraphs.
+                        ext.configure(serde_json::json!({ "inline": true }))
                     } else {
                         ext
                     }
@@ -57,6 +60,7 @@ fn build_extensions() -> ExtensionManager {
                 .collect()
         }),
         table_kit(),
+        details_kit(),
         Extension::node(kanon::CARD_NODE, |_| kanon::card_spec()),
         Extension::node(kanon::MENTION_NODE, |_| {
             mention_node(kanon::MENTION_NODE, "@").1
@@ -365,5 +369,156 @@ mod tests {
         // A single undo reverts all 3 replaced occurrences.
         assert!(session.run(&command(undo)));
         assert_eq!(doc_markdown(&session), body);
+    }
+
+    #[test]
+    fn inline_and_linked_images_stay_inside_paragraphs_and_round_trip() {
+        let body = "前置 ![示例图标](https://example.com/icon.png) 中间 [![徽章](https://example.com/badge.svg)](https://example.com/docs) 后置";
+        let session = build_session(body, NodeViews::new());
+        let state = session.state();
+        let doc = state.doc();
+        assert_eq!(
+            doc.child_count(),
+            1,
+            "inline and linked images must not split the paragraph"
+        );
+        let para = doc.child(0);
+        assert_eq!(para.ty().name(), "paragraph");
+        let images: Vec<_> = para
+            .content()
+            .iter()
+            .filter(|n| n.ty().name() == "image")
+            .collect();
+        assert_eq!(images.len(), 2, "both images parse as inline image nodes");
+        assert!(
+            images[0].marks().is_empty(),
+            "plain inline image has no link mark"
+        );
+        assert_eq!(
+            images[1]
+                .marks()
+                .iter()
+                .find(|m| m.ty().name() == "link")
+                .and_then(|m| m.attrs().get("href"))
+                .and_then(|v| v.as_str()),
+            Some("https://example.com/docs"),
+            "linked inline image preserves its enclosing link mark"
+        );
+        let markdown = doc_markdown(&session);
+        assert_eq!(markdown, body);
+        let reopened = build_session(&markdown, NodeViews::new());
+        assert_eq!(doc_markdown(&reopened), body);
+    }
+
+    #[test]
+    fn details_blocks_parse_and_round_trip_losslessly() {
+        let body = "<details>\n<summary>折叠标题</summary>\n\n内部正文\n\n</details>\n\n<details open>\n<summary>展开标题</summary>\n\n- 项一\n- 项二\n\n</details>";
+        let session = build_session(body, NodeViews::new());
+        let state = session.state();
+        let doc = state.doc();
+        assert_eq!(doc.child_count(), 2, "two details blocks parse as nodes");
+        for (idx, expected_open, expected_summary) in
+            [(0, false, "折叠标题"), (1, true, "展开标题")]
+        {
+            let block = doc.child(idx);
+            assert_eq!(block.ty().name(), "details");
+            assert_eq!(
+                block.attrs().get("open").and_then(|v| v.as_bool()),
+                Some(expected_open)
+            );
+            assert_eq!(block.child(0).ty().name(), "detailsSummary");
+            assert_eq!(block.child(0).text_content(), expected_summary);
+            assert_eq!(block.child(1).ty().name(), "detailsContent");
+        }
+        assert!(
+            MARKDOWN.losses(doc).is_empty(),
+            "details blocks serialize without loss"
+        );
+        let markdown = doc_markdown(&session);
+        assert_eq!(markdown, body);
+        let reopened = build_session(&markdown, NodeViews::new());
+        assert_eq!(doc_markdown(&reopened), body);
+    }
+
+    #[test]
+    fn cjk_text_adjacent_to_punctuation_with_inline_marks_round_trips() {
+        for (body, mark_name, expected_marked) in [
+            ("**注意：**请看", "bold", "注意："),
+            ("这是*「重点」*吗", "italic", "「重点」"),
+            ("~~删除：~~了", "strike", "删除："),
+        ] {
+            let session = build_session(body, NodeViews::new());
+            let state = session.state();
+            let marked = |doc: &Node| -> Vec<String> {
+                doc.child(0)
+                    .content()
+                    .iter()
+                    .filter(|n| n.marks().iter().any(|m| m.ty().name() == mark_name))
+                    .filter_map(|n| n.text().map(str::to_owned))
+                    .collect()
+            };
+            assert_eq!(marked(state.doc()), vec![expected_marked], "{body}");
+            let markdown = doc_markdown(&session);
+            let reopened = build_session(&markdown, NodeViews::new());
+            let reopened_state = reopened.state();
+            assert_eq!(
+                state.doc().to_json(),
+                reopened_state.doc().to_json(),
+                "{body} round-trips to an identical document (serialized as {markdown:?})"
+            );
+            assert_eq!(
+                marked(reopened_state.doc()),
+                vec![expected_marked],
+                "{body}"
+            );
+            assert_eq!(
+                doc_markdown(&reopened),
+                markdown,
+                "{body} serialization is idempotent"
+            );
+        }
+    }
+
+    #[test]
+    fn single_tilde_stays_literal_while_double_tilde_is_strikethrough() {
+        let body = "范围 ~约数~ 与 1~3天，而 ~~删除内容~~ 是删除线";
+        let session = build_session(body, NodeViews::new());
+        let state = session.state();
+        let split_strike = |doc: &Node| -> (Vec<String>, String) {
+            let para = doc.child(0);
+            let struck = para
+                .content()
+                .iter()
+                .filter(|n| n.marks().iter().any(|m| m.ty().name() == "strike"))
+                .filter_map(|n| n.text().map(str::to_owned))
+                .collect();
+            let plain = para
+                .content()
+                .iter()
+                .filter(|n| n.marks().iter().all(|m| m.ty().name() != "strike"))
+                .filter_map(|n| n.text())
+                .collect();
+            (struck, plain)
+        };
+        let (struck, plain) = split_strike(state.doc());
+        assert_eq!(struck, vec!["删除内容"]);
+        assert!(
+            plain.contains("~约数~") && plain.contains("1~3天"),
+            "single tildes remain literal text: {plain:?}"
+        );
+        let markdown = doc_markdown(&session);
+        let reopened = build_session(&markdown, NodeViews::new());
+        let reopened_state = reopened.state();
+        assert_eq!(
+            state.doc().to_json(),
+            reopened_state.doc().to_json(),
+            "tilde semantics round-trip to an identical document (serialized as {markdown:?})"
+        );
+        assert_eq!(split_strike(reopened_state.doc()), (struck, plain));
+        assert_eq!(
+            doc_markdown(&reopened),
+            markdown,
+            "tilde serialization is idempotent"
+        );
     }
 }

@@ -281,6 +281,12 @@ pub(crate) fn paper_body() -> RichEditorElement {
             ("horizontalRule", "h-px my-4 bg-border"),
             ("bulletList", "pl-6"),
             ("orderedList", "pl-6"),
+            (
+                "details",
+                "my-2 px-3 py-2 rounded-md border border-(--border-subtle) bg-(--panel-subtle)",
+            ),
+            ("detailsSummary", "font-semibold text-(--fg-primary)"),
+            ("detailsContent", "mt-1.5 pl-4"),
         ]
         .map(|(name, class)| (name.into(), class.into()))
         .into(),

@@ -1359,17 +1359,6 @@ pub struct DocumentCanvasStateDto {
 // Runtime appearance & theme DTOs
 // ---------------------------------------------------------------------
 
-/// Requested color scheme override.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum ColorSchemeMode {
-    /// Follow the host operating system appearance.
-    System,
-    /// Force light mode.
-    Light,
-    /// Force dark mode.
-    Dark,
-}
-
 /// Metadata for one starter Document template shared by Rust and TSX.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct DocumentTemplateDto {

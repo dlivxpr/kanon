@@ -1,10 +1,11 @@
-import { type ColorSchemeMode, KanonRuntime } from "kanon-native";
+import { KanonRuntime } from "kanon-native";
 import { colorScheme, Text, View } from "nsh";
 
 import { PRIMARY_NAV } from "../shell/sidebar";
 import {
   accentKey,
   appearanceMode,
+  type ColorSchemeMode,
   PREF_DENSITY,
   PREF_TEXT_SIZE,
   PREF_UI_FONT,
