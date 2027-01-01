@@ -51,7 +51,7 @@ export { exportDocumentFile, sanitizeDocumentFileName } from "./export";
 export { HistoryDrawer } from "./history-drawer";
 export { extractMarkdownOutline, OutlinePopover } from "./outline-popover";
 
-type DocumentDialogKind = "template" | "trash" | "export" | null;
+type DocumentDialogKind = "template" | "export" | null;
 
 function defaultCanvasState(
   title: string,
@@ -319,6 +319,25 @@ export function DocumentPage(props: {
     openOrFocus({ kind: "book", id: doc.bookId });
   };
 
+  const requestTrashDocument = () => {
+    const doc = committed();
+    if (!doc) return;
+    void (async () => {
+      const result = await AlertDialog.show({
+        title: `将「${doc.title}」移入回收站？`,
+        description: "其下的目录分组和文档也会移入回收站，可以一并恢复。",
+        closeOnEscape: true,
+        actions: [
+          { id: "cancel", label: "取消", role: "cancel" },
+          { id: "confirm", label: "确认移入回收站", role: "destructive" },
+        ],
+      });
+      if (result.action === "confirm") {
+        confirmTrashDocument();
+      }
+    })();
+  };
+
   const triggerFind = (replace: boolean) => {
     canvasRef()?.openFind(replace);
   };
@@ -435,7 +454,7 @@ export function DocumentPage(props: {
                 <MenuItem label="导出 Markdown" onSelect={() => runExport("md")} />
                 <MenuItem label="导出 HTML" onSelect={() => runExport("html")} />
                 <MenuSeparator />
-                <MenuDangerItem label="移入回收站" onSelect={() => activeDialog.set("trash")} />
+                <MenuDangerItem label="移入回收站" onSelect={requestTrashDocument} />
               </Menu>
               <Button
                 variant="primary"
@@ -589,31 +608,6 @@ export function DocumentPage(props: {
               }}
             />
           </View>
-        </DialogCard>
-
-        <DialogCard
-          open={activeDialog() === "trash"}
-          role="alertdialog"
-          title={`将「${committed()?.title ?? ""}」移入回收站？`}
-          description="其下的目录分组和文档也会移入回收站，可以一并恢复。"
-          onOpenChange={(open) => {
-            if (!open) activeDialog.set(null);
-          }}
-          footer={
-            <>
-              <Button variant="ghost" label="取消" onPress={() => activeDialog.set(null)} />
-              <Button
-                variant="danger"
-                label="确认移入回收站"
-                onPress={() => {
-                  activeDialog.set(null);
-                  confirmTrashDocument();
-                }}
-              />
-            </>
-          }
-        >
-          <View />
         </DialogCard>
       </View>
     </If>
