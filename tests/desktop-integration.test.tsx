@@ -1,7 +1,7 @@
 import type { MenuItem } from "nsh/desktop";
 import { expect, test } from "nsh/test";
 
-import { createIsolatedWorkspace, openKanon } from "./support/workspace.ts";
+import { createIsolatedWorkspace, floatingLocalTimeMs, openKanon } from "./support/workspace.ts";
 
 function findSubmenuItem(menu: MenuItem[], topLabel: string, itemLabel: string) {
   const top = menu.find((entry): entry is Extract<MenuItem, { submenu?: unknown }> =>
@@ -81,6 +81,150 @@ test("topbar mini calendar button opens calendar mode, switches months, and sele
     () => (app.texts("id:context-pane >> id:mini-calendar-month")[0] ?? "") === initialMonth,
     { timeout: 2000 },
   );
+});
+
+test("notification press routes digest to Today and due-task body/view action to Task Detail", async () => {
+  let taskId = 0;
+  let trashedTaskId = 0;
+  const ctx = createIsolatedWorkspace("kanon-notif-routing");
+  ctx.seed((ws) => {
+    taskId = ws.createTask({
+      title: "通知详情目标任务",
+      dueDate: "2026-11-20",
+      dueTime: "09:30",
+    }).task.id;
+    trashedTaskId = ws.createTask({
+      title: "已删除通知任务",
+      dueDate: "2026-11-20",
+      dueTime: "10:00",
+    }).task.id;
+    ws.moveTaskToTrash(trashedTaskId);
+  }, "2026-11-20 09:00");
+  expect(taskId).toBe(1);
+  expect(trashedTaskId).toBe(2);
+
+  const app = await ctx.openApp("./notification-press.harness.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    clockTime: floatingLocalTimeMs("2026-11-20 09:00"),
+  });
+  await app.waitFor("id:date-strip");
+
+  // Navigate away from Today, then press the morning digest notification.
+  await app.press("id:nav-待办");
+  await app.waitFor("id:date-strip", { state: "gone" });
+  await app.press("id:notif-press-digest");
+  await app.waitFor("id:date-strip");
+  expect(app.texts("id:notif-focus-count")[0]).toBe("focus:1");
+
+  // Press the due-task notification body -> activates window and opens Task Detail.
+  await app.press("id:notif-press-body");
+  await app.waitFor("id:context-pane >> text:任务详情");
+  await app.waitUntil(() => app.value("id:context-pane >> label:任务标题") === "通知详情目标任务", {
+    timeout: 2000,
+  });
+  expect(app.texts("id:notif-focus-count")[0]).toBe("focus:2");
+
+  // Close detail and trigger "view" action -> activates window and reopens Task Detail.
+  await app.press("id:context-pane >> label:关闭任务详情");
+  await app.waitFor("id:context-pane >> text:任务速览");
+  await app.press("id:notif-press-view");
+  await app.waitFor("id:context-pane >> text:任务详情");
+  expect(app.value("id:context-pane >> label:任务标题")).toBe("通知详情目标任务");
+  expect(app.texts("id:notif-focus-count")[0]).toBe("focus:3");
+
+  // Pressing view on a trashed Task activates window without reopening stale detail.
+  await app.press("id:context-pane >> label:关闭任务详情");
+  await app.waitFor("id:context-pane >> text:任务速览");
+  await app.press("id:notif-press-view-trashed");
+  expect(app.shows("id:context-pane >> text:任务速览")).toBe(true);
+  expect(app.texts("id:notif-focus-count")[0]).toBe("focus:4");
+});
+
+test("notification complete action marks Task done with sound, preserves Due Date, and ignores stale Tasks", async () => {
+  let taskId = 0;
+  let trashedTaskId = 0;
+  const ctx = createIsolatedWorkspace("kanon-notif-complete");
+  ctx.seed((ws) => {
+    ws.setPreference("completion_sound", "true");
+    taskId = ws.createTask({
+      title: "通知直接完成任务",
+      dueDate: "2026-11-20",
+      dueTime: "09:30",
+    }).task.id;
+    trashedTaskId = ws.createTask({
+      title: "已回收站完成任务",
+      dueDate: "2026-11-20",
+      dueTime: "09:45",
+    }).task.id;
+    ws.moveTaskToTrash(trashedTaskId);
+  }, "2026-11-20 09:00");
+  expect(taskId).toBe(1);
+  expect(trashedTaskId).toBe(2);
+
+  const app = await ctx.openApp("./notification-press.harness.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    clockTime: floatingLocalTimeMs("2026-11-20 09:00"),
+  });
+  await app.waitFor("id:date-strip");
+
+  // Complete action marks Task done in SQLite, plays preloaded tone, and preserves Due Date/Time.
+  await app.press("id:notif-press-complete");
+  await app.waitUntil(
+    () => ctx.inspect((ws) => ws.task(taskId)?.task.status === "done", "2026-11-20 09:00"),
+    { timeout: 3000 },
+  );
+  await app.waitUntil(() => app.audio().filter((c) => c.command === "play").length === 1, {
+    timeout: 2000,
+  });
+
+  const completed = ctx.inspect((ws) => ws.task(taskId)?.task ?? null, "2026-11-20 09:00");
+  expect(completed?.status).toBe("done");
+  expect(completed?.dueDate).toBe("2026-11-20");
+  expect(completed?.dueTime).toBe("09:30");
+
+  // Pressing complete again on an already-completed Task must stay done without replaying sound.
+  await app.press("id:notif-press-complete");
+  expect(ctx.inspect((ws) => ws.task(taskId)?.task.status, "2026-11-20 09:00")).toBe("done");
+  expect(app.audio().filter((c) => c.command === "play").length).toBe(1);
+
+  // Pressing complete on a trashed or missing Task is a safe no-op.
+  await app.press("id:notif-press-complete-trashed");
+  await app.press("id:notif-press-complete-missing");
+  expect(ctx.inspect((ws) => ws.task(trashedTaskId)?.task.status, "2026-11-20 09:00")).toBe("todo");
+  expect(app.audio().filter((c) => c.command === "play").length).toBe(1);
+});
+
+test("notification complete action stays silent when completion sound preference is disabled", async () => {
+  let taskId = 0;
+  const ctx = createIsolatedWorkspace("kanon-notif-silent");
+  ctx.seed((ws) => {
+    ws.setPreference("completion_sound", "false");
+    taskId = ws.createTask({
+      title: "静音完成通知任务",
+      dueDate: "2026-11-20",
+      dueTime: "09:30",
+    }).task.id;
+  }, "2026-11-20 09:00");
+  expect(taskId).toBe(1);
+
+  const app = await ctx.openApp("./notification-press.harness.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    clockTime: floatingLocalTimeMs("2026-11-20 09:00"),
+  });
+  await app.waitFor("id:date-strip");
+
+  await app.press("id:notif-press-complete");
+  await app.waitUntil(
+    () => ctx.inspect((ws) => ws.task(taskId)?.task.status === "done", "2026-11-20 09:00"),
+    { timeout: 3000 },
+  );
+  expect(app.audio().filter((c) => c.command === "play").length).toBe(0);
 });
 
 test("macOS application menu updates reactively across route, tab, sidebar, and panel changes", async () => {
