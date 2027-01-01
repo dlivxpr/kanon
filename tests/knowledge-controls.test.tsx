@@ -21,6 +21,7 @@ test("KB shelf supports grid/list toggle persistence, favorites, create, inline 
   const app = await ctx.openApp("..", {
     width: 1280,
     height: 800,
+    platform: "macos",
     clockTime: FIXED_TIME,
     reducedMotion: true,
   });
@@ -46,10 +47,18 @@ test("KB shelf supports grid/list toggle persistence, favorites, create, inline 
   await app.press("label:收藏 货架手册");
   await app.waitFor("role:header[常用知识库]");
 
-  // Inline rename and description edit via card menu.
+  // Inline rename and description edit via card menu (verifying open state & no double-toggle).
+  expect(app.accessibility("label:更多 货架手册 >> nth=0")?.selected).toBe(false);
+  await app.press("label:更多 货架手册 >> nth=0");
+  await app.waitFor("role:menuitem[编辑信息]");
+  expect(app.accessibility("label:更多 货架手册 >> nth=0")?.selected).toBe(true);
+  await app.press("label:更多 货架手册 >> nth=0");
+  await app.waitFor("role:menuitem[编辑信息]", { state: "gone" });
+  expect(app.accessibility("label:更多 货架手册 >> nth=0")?.selected).toBe(false);
   await app.press("label:更多 货架手册 >> nth=0");
   await app.waitFor("role:menuitem[编辑信息]");
   await app.press("role:menuitem[编辑信息]");
+  expect(app.accessibility("label:更多 货架手册 >> nth=0")?.selected).toBe(false);
   await app.waitFor("id:kb-edit-save");
   await app.clear("label:名称");
   await app.type("label:名称", "货架 v2");
@@ -63,6 +72,7 @@ test("KB shelf supports grid/list toggle persistence, favorites, create, inline 
   const reopened = await ctx.reopen("..", {
     width: 1280,
     height: 800,
+    platform: "macos",
     clockTime: FIXED_TIME,
     reducedMotion: true,
   });
@@ -98,8 +108,15 @@ test("catalog sidebar CRUD, book switcher, expand/collapse, DocumentCanvas openi
     reducedMotion: true,
   });
 
-  // Create book A and add top-level doc + group + child doc.
+  // Create book A and add top-level doc + group + child doc (verifying catalog-new open state).
   await createBookFromShelf(app, "甲库");
+  expect(app.accessibility("id:catalog-new")?.selected).toBe(false);
+  await app.press("id:catalog-new");
+  await app.waitFor("role:menuitem[在顶部新建文档]");
+  expect(app.accessibility("id:catalog-new")?.selected).toBe(true);
+  await app.press("id:catalog-new");
+  await app.waitFor("role:menuitem[在顶部新建文档]", { state: "gone" });
+  expect(app.accessibility("id:catalog-new")?.selected).toBe(false);
   await app.press("id:catalog-new");
   await app.waitFor("role:menuitem[在顶部新建文档]");
   await app.press("role:menuitem[在顶部新建文档]");
@@ -141,6 +158,13 @@ test("catalog sidebar CRUD, book switcher, expand/collapse, DocumentCanvas openi
   await app.waitFor("label:编辑");
 
   // Trash node from catalog menu and restore from sidebar's 最近删除 section.
+  expect(app.accessibility("label:节点菜单 >> nth=0")?.selected).toBe(false);
+  await app.press("label:节点菜单 >> nth=0");
+  await app.waitFor("role:menuitem[移入回收站]");
+  expect(app.accessibility("label:节点菜单 >> nth=0")?.selected).toBe(true);
+  await app.press("label:节点菜单 >> nth=0");
+  await app.waitFor("role:menuitem[移入回收站]", { state: "gone" });
+  expect(app.accessibility("label:节点菜单 >> nth=0")?.selected).toBe(false);
   await app.press("label:节点菜单 >> nth=0");
   await app.waitFor("role:menuitem[移入回收站]");
   await app.press("role:menuitem[移入回收站]");
@@ -150,9 +174,16 @@ test("catalog sidebar CRUD, book switcher, expand/collapse, DocumentCanvas openi
   await app.waitFor("id:catalog-tree >> text:未命名文档");
   await app.waitFor("text:最近删除", { state: "gone" });
 
-  // Switch between books via book switcher.
+  // Switch between books via book switcher (verifying open state).
   await app.press("id:nav-知识库");
   await createBookFromShelf(app, "乙库");
+  expect(app.accessibility("id:book-switcher")?.selected).toBe(false);
+  await app.press("id:book-switcher");
+  await app.waitFor("role:menuitem[📕 甲库]");
+  expect(app.accessibility("id:book-switcher")?.selected).toBe(true);
+  await app.press("id:book-switcher");
+  await app.waitFor("role:menuitem[📕 甲库]", { state: "gone" });
+  expect(app.accessibility("id:book-switcher")?.selected).toBe(false);
   await app.press("id:book-switcher");
   await app.waitFor("role:menuitem[📕 甲库]");
   await app.press("role:menuitem[📕 甲库]");
@@ -383,4 +414,40 @@ test("trash view restores and permanently deletes Catalog Nodes per ADR-0001", a
   }, "2026-11-20 09:00");
   expect(result.outline).toEqual(["待删分组", "组内文稿"]);
   expect(result.trashedNodes).toEqual([]);
+});
+
+test("KB chrome falls back to unified SVG book icon when icon is empty and preserves user-selected emoji as data", async () => {
+  const ctx = createIsolatedWorkspace("kb-fallback-icon");
+  ctx.seed((ws) => {
+    const emptyBook = ws.createKnowledgeBase("无图标库");
+    ws.updateKnowledgeBase(emptyBook.id, { icon: "" });
+    const emojiBook = ws.createKnowledgeBase("自定义图标库");
+    ws.updateKnowledgeBase(emojiBook.id, { icon: "📘" });
+  }, "2026-11-20 09:00");
+
+  const app = await ctx.openApp("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    clockTime: FIXED_TIME,
+    reducedMotion: true,
+  });
+  await app.waitFor("id:nav-知识库");
+  await app.press("id:nav-知识库");
+  await app.press("label:打开知识库 无图标库");
+  await app.waitFor("id:home-catalog");
+
+  // Empty icon falls back to unified SVG icon (never hardcoded 📕).
+  expect(app.shows("id:book-switcher-fallback-icon")).toBe(true);
+  expect(app.shows("id:book-home-fallback-icon")).toBe(true);
+  expect(app.texts("id:book-switcher")).not.toContain("📕");
+
+  // Switch to custom-emoji KB: user-selected emoji renders as data and SVG fallback hides.
+  await app.press("id:book-switcher");
+  await app.waitFor("role:menuitem[📘 自定义图标库]");
+  await app.press("role:menuitem[📘 自定义图标库]");
+  await app.waitFor("id:book-switcher >> text:📘");
+  expect(app.shows("id:book-switcher-fallback-icon")).toBe(false);
+  expect(app.shows("id:book-home-fallback-icon")).toBe(false);
+  expect(app.shows("text:📘")).toBe(true);
 });

@@ -91,6 +91,7 @@ function BookCard(props: {
   onStartEdit: () => void;
   onEndEdit: () => void;
 }) {
+  const menuOpen = signal(false);
   const liveBook = computed(() => {
     workspaceRevision();
     return workspaceInstance()?.knowledgeBase(props.book.id) ?? props.book;
@@ -154,11 +155,33 @@ function BookCard(props: {
             />
           </BareButton>
           <Menu
+            open={menuOpen()}
+            onOpenChange={(e) => menuOpen.set(e.open)}
             popupClass="w-[180px]"
-            trigger={<PanelIconButton icon="more" label={`更多 ${title()}`} onPress={() => {}} />}
+            trigger={
+              <PanelIconButton
+                icon="more"
+                label={`更多 ${title()}`}
+                selected={menuOpen()}
+                hasPopup={true}
+                expanded={menuOpen()}
+              />
+            }
           >
-            <MenuItem label="编辑信息" onSelect={props.onStartEdit} />
-            <MenuDangerItem label="移入回收站" onSelect={trashBook} />
+            <MenuItem
+              label="编辑信息"
+              onSelect={() => {
+                menuOpen.set(false);
+                props.onStartEdit();
+              }}
+            />
+            <MenuDangerItem
+              label="移入回收站"
+              onSelect={() => {
+                menuOpen.set(false);
+                trashBook();
+              }}
+            />
           </Menu>
         </View>
       }

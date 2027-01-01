@@ -49,6 +49,7 @@ type PendingCreate =
   { kind: "document"; parentId: number | null } | { kind: "group"; parentId: number | null };
 
 function BookSwitcher(props: { bookId: number }) {
+  const menuOpen = signal(false);
   const books = computed(() => {
     workspaceRevision();
     return workspaceInstance()?.knowledgeBases() ?? [];
@@ -57,17 +58,30 @@ function BookSwitcher(props: { bookId: number }) {
     workspaceRevision();
     return workspaceInstance()?.knowledgeBase(props.bookId) ?? null;
   });
+  const currentIcon = () => current()?.icon?.trim() ?? "";
 
   return (
     <Menu
+      open={menuOpen()}
+      onOpenChange={(e) => menuOpen.set(e.open)}
       popupClass="max-w-[260px]"
       trigger={
         <BareButton
           testID="book-switcher"
           accessibilityLabel="切换知识库"
-          class="min-h-7.5 min-w-0 flex-1 flex-row items-center justify-start gap-2 rounded-(--radius-row) bg-transparent px-2 py-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+          selected={menuOpen()}
+          hasPopup={true}
+          expanded={menuOpen()}
+          class="min-h-7.5 min-w-0 flex-1 flex-row items-center justify-start gap-2 rounded-(--radius-row) bg-transparent px-2 py-0.5 hover:bg-control-hover selected:bg-control-bg focus-visible:outline-2 focus-visible:outline-accent-ink"
         >
-          <Text class="text-sm">{current()?.icon ?? "📕"}</Text>
+          <If
+            when={currentIcon().length > 0}
+            else={
+              <Icon name="book" size={14} color="fg-muted" testID="book-switcher-fallback-icon" />
+            }
+          >
+            <Text class="text-sm">{currentIcon()}</Text>
+          </If>
           <Text
             style={{ numberOfLines: 1 }}
             class="min-w-0 flex-1 text-sm font-semibold text-fg-primary"
@@ -81,8 +95,10 @@ function BookSwitcher(props: { bookId: number }) {
       <Each of={books()} key={(kb) => kb.id}>
         {(kb) => (
           <MenuItem
-            label={`${kb().icon} ${kb().name}`}
+            icon={kb().icon.trim().length > 0 ? undefined : "book"}
+            label={kb().icon.trim().length > 0 ? `${kb().icon} ${kb().name}` : kb().name}
             onSelect={() => {
+              menuOpen.set(false);
               if (kb().id !== props.bookId) {
                 openOrFocus({ kind: "book", id: kb().id });
               }
@@ -94,7 +110,10 @@ function BookSwitcher(props: { bookId: number }) {
       <MenuItem
         icon="plus"
         label="新建知识库"
-        onSelect={() => openOrFocus({ kind: "knowledgeBases" })}
+        onSelect={() => {
+          menuOpen.set(false);
+          openOrFocus({ kind: "knowledgeBases" });
+        }}
       />
     </Menu>
   );
@@ -195,6 +214,8 @@ function CatalogRow(props: {
   renameDraft: (nodeId: number) => string;
   draggingNodeId: () => number | null;
   dropTarget: () => CatalogDropTarget | null;
+  openMenuNodeId: () => number | null;
+  onMenuOpenChange: (nodeId: number, open: boolean) => void;
   onSetRenameDraft: (nodeId: number, text: string) => void;
   onStartChildDoc: (parentId: number) => void;
   onStartChildGroup: (parentId: number) => void;
@@ -226,6 +247,7 @@ function CatalogRow(props: {
     return workspaceInstance()?.editorLockFor(docId) !== null;
   };
   const isDragging = () => props.draggingNodeId() === nodeId();
+  const isMenuOpen = () => props.openMenuNodeId() === nodeId();
   const dropZone = (): CatalogDropZone | null => {
     const target = props.dropTarget();
     return target && target.nodeId === nodeId() ? target.zone : null;
@@ -381,8 +403,18 @@ function CatalogRow(props: {
           <Icon name="plus" size={12} color="fg-muted" />
         </BareButton>
         <Menu
+          open={isMenuOpen()}
+          onOpenChange={(e) => props.onMenuOpenChange(untracked(nodeId), e.open)}
           popupClass="w-[180px]"
-          trigger={<PanelIconButton icon="more" label="节点菜单" onPress={() => {}} />}
+          trigger={
+            <PanelIconButton
+              icon="more"
+              label="节点菜单"
+              selected={isMenuOpen()}
+              hasPopup={true}
+              expanded={isMenuOpen()}
+            />
+          }
         >
           <NodeMenuItems
             bookId={props.bookId}
@@ -436,6 +468,8 @@ export function CatalogSidebar(props: {
   const renameDrafts = signal<Record<number, string>>({});
   const draggingNodeId = signal<number | null>(null);
   const dropTarget = signal<CatalogDropTarget | null>(null);
+  const openMenuNodeId = signal<number | null>(null);
+  const newMenuOpen = signal(false);
   let dragSeq = 0;
   let listRef: ListRef | undefined;
   let createRef: InputRef | undefined;
@@ -544,6 +578,7 @@ export function CatalogSidebar(props: {
   });
 
   const trashNode = (nodeId: number) => {
+    if (openMenuNodeId() === nodeId) openMenuNodeId.set(null);
     const ws = requireWorkspace();
     const entries = ws.catalogOutline(props.bookId);
     const affectedDocIds = subtreeDocumentIds(entries, nodeId);
@@ -601,23 +636,33 @@ export function CatalogSidebar(props: {
                 onChange={(e) => filter.set(e.value)}
               />
               <Menu
+                open={newMenuOpen()}
+                onOpenChange={(e) => newMenuOpen.set(e.open)}
                 popupClass="w-[200px]"
                 trigger={
                   <PanelIconButton
                     testID="catalog-new"
                     icon="plus"
                     label="新建"
-                    onPress={() => {}}
+                    selected={newMenuOpen()}
+                    hasPopup={true}
+                    expanded={newMenuOpen()}
                   />
                 }
               >
                 <MenuItem
                   label="在顶部新建文档"
-                  onSelect={() => pending.set({ kind: "document", parentId: null })}
+                  onSelect={() => {
+                    newMenuOpen.set(false);
+                    pending.set({ kind: "document", parentId: null });
+                  }}
                 />
                 <MenuItem
                   label="在顶部新建分组"
-                  onSelect={() => pending.set({ kind: "group", parentId: null })}
+                  onSelect={() => {
+                    newMenuOpen.set(false);
+                    pending.set({ kind: "group", parentId: null });
+                  }}
                 />
               </Menu>
             </View>
@@ -725,12 +770,18 @@ export function CatalogSidebar(props: {
             renameDraft={(id) => renameDrafts()[id] ?? ""}
             draggingNodeId={draggingNodeId}
             dropTarget={dropTarget}
+            openMenuNodeId={openMenuNodeId}
+            onMenuOpenChange={(id, open) => {
+              if (open) openMenuNodeId.set(id);
+              else if (openMenuNodeId() === id) openMenuNodeId.set(null);
+            }}
             onSetRenameDraft={(id, text) =>
               renameDrafts.update((prev) => ({ ...prev, [id]: text }))
             }
             onStartChildDoc={(parentId) => pending.set({ kind: "document", parentId })}
             onStartChildGroup={(parentId) => pending.set({ kind: "group", parentId })}
             onStartRename={(id, currentTitle) => {
+              if (openMenuNodeId() === id) openMenuNodeId.set(null);
               renameDrafts.update((prev) => ({ ...prev, [id]: currentTitle }));
               renamingId.set(id);
             }}

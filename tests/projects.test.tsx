@@ -114,9 +114,17 @@ test("project editor creates, validates, edits, stars, trashes (keeping tasks), 
   await app.waitFor("id:project-view >> text:Q4 产品发布");
   await app.waitFor("text:汇总核心目标与里程碑");
 
-  // Star project and edit its metadata.
+  // Star project and edit its metadata (verifying 项目菜单 open state & no double-toggle).
   await app.press("label:收藏项目");
+  expect(app.accessibility("label:项目菜单")?.selected).toBe(false);
   await app.press("label:项目菜单");
+  await app.waitFor("text:编辑与关联");
+  expect(app.accessibility("label:项目菜单")?.selected).toBe(true);
+  await app.press("label:项目菜单");
+  await app.waitFor("text:编辑与关联", { state: "gone" });
+  expect(app.accessibility("label:项目菜单")?.selected).toBe(false);
+  await app.press("label:项目菜单");
+  await app.waitFor("text:编辑与关联");
   await app.press("text:编辑与关联");
   await app.waitFor("text:编辑项目");
   await app.clear("label:项目名称");
@@ -391,8 +399,16 @@ test("kanban board supports native DnD, Escape cancel, menu move, card metadata,
   await app.drag("id:kanban-doing >> text:画稿", { x: 8, y: 6 });
   await app.waitFor("id:kanban-doing >> text:画稿");
 
-  // 4. Accessible menu fallback moves 走查 -> 已完成.
+  // 4. Accessible menu fallback moves 走查 -> 已完成 (verifying open state & no double-toggle).
+  expect(app.accessibility("label:移动 走查")?.selected).toBe(false);
   await app.press("label:移动 走查");
+  await app.waitFor("text:移到已完成");
+  expect(app.accessibility("label:移动 走查")?.selected).toBe(true);
+  await app.press("label:移动 走查");
+  await app.waitFor("text:移到已完成", { state: "gone" });
+  expect(app.accessibility("label:移动 走查")?.selected).toBe(false);
+  await app.press("label:移动 走查");
+  await app.waitFor("text:移到已完成");
   await app.press("text:移到已完成");
   await app.waitFor("id:kanban-done >> text:走查");
 
@@ -662,4 +678,33 @@ test("project editor binds existing KB or catalog group, and linked documents co
   await narrowApp.waitFor("id:catalog-overlay >> text:外部文档");
   await narrowApp.keyboard.press("escape");
   await narrowApp.waitFor("id:catalog-overlay", { state: "gone", timeout: 1500 });
+});
+
+test("project header falls back to unified SVG project icon when emoji is empty and preserves user-selected emoji as data", async () => {
+  const ctx = createIsolatedWorkspace("proj-fallback-icon");
+  ctx.seed((ws) => {
+    ws.createProject("无图标项目", "#547093", "", null, null);
+    ws.createProject("火箭项目", "#80ad8d", "🚀", null, null);
+  }, "2026-11-20 09:00");
+
+  const app = await ctx.openApp("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    clockTime: FIXED_TIME,
+    reducedMotion: true,
+  });
+
+  // Empty emoji falls back to unified SVG icon (never hardcoded 📌).
+  await app.waitFor("id:sidebar-project >> text:无图标项目");
+  await app.press("id:sidebar-project >> text:无图标项目");
+  await app.waitFor("id:project-view >> text:无图标项目");
+  expect(app.shows("id:project-fallback-icon")).toBe(true);
+  expect(app.shows("id:project-view >> text:📌")).toBe(false);
+
+  // User-selected emoji renders as domain data and SVG fallback hides.
+  await app.press("id:sidebar-project >> text:火箭项目");
+  await app.waitFor("id:project-view >> text:火箭项目");
+  expect(app.shows("id:project-fallback-icon")).toBe(false);
+  expect(app.shows("id:project-view >> text:🚀")).toBe(true);
 });

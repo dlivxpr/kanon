@@ -37,16 +37,30 @@ test("reading outline popover, checklist local toggle (ADR-0002), and persistenc
   const ws = createIsolatedWorkspace("kanon-doc-read");
   const clockTime = floatingLocalTimeMs("2026-11-20 09:30");
 
-  const app = await ws.openApp("./document.probe.tsx", { clockTime });
+  const app = await ws.openApp("./document.probe.tsx", { platform: "macos", clockTime });
   await app.waitFor("text:测试文档");
   await app.waitFor("label:文档正文");
 
-  // Outline semantic popover lists headings from live EditorSession.
+  // Outline semantic popover lists headings from live EditorSession and reflects open state.
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(false);
   await app.press("id:document-outline-trigger");
   await app.waitFor("id:document-outline-menu >> text:第一章 概览");
   await app.waitFor("id:document-outline-menu >> text:第二节 细节");
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(true);
+  await app.press("id:document-outline-trigger");
+  await app.waitFor("id:document-outline-menu", { state: "gone" });
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(false);
+  await app.press("id:document-outline-trigger");
+  await app.waitFor("id:document-outline-menu >> text:第二节 细节");
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:document-outline-menu", { state: "gone" });
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(false);
+  await app.press("id:document-outline-trigger");
+  await app.waitFor("id:document-outline-menu >> text:第二节 细节");
   await app.press("id:document-outline-menu >> label:第二节 细节");
   await app.waitFor("id:document-outline-menu", { state: "gone" });
+  expect(app.accessibility("id:document-outline-trigger")?.selected).toBe(false);
 
   // Right-panel Outline also displays synced headings.
   await app.press("id:toggle-outline-panel");
@@ -203,9 +217,19 @@ test("document markdown and html export invoke native save dialog and stay silen
   });
 
   await app.waitFor("label:更多");
+  expect(app.accessibility("label:更多")?.selected).toBe(false);
   await app.press("label:更多");
+  await app.waitFor("text:导出 Markdown");
+  expect(app.accessibility("label:更多")?.selected).toBe(true);
+  await app.press("label:更多");
+  await app.waitFor("text:导出 Markdown", { state: "gone" });
+  expect(app.accessibility("label:更多")?.selected).toBe(false);
+  await app.press("label:更多");
+  await app.waitFor("text:导出 Markdown");
+  expect(app.accessibility("label:更多")?.selected).toBe(true);
   await app.press("text:导出 Markdown");
   await app.waitUntil(() => calls.length === 1, { timeout: 5000 });
+  expect(app.accessibility("label:更多")?.selected).toBe(false);
   expect(calls[0].fileName).toBe("测试文档.md");
 
   await app.press("label:更多");

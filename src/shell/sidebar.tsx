@@ -114,7 +114,7 @@ function NavRow(props: { route: Route; collapsed: boolean }) {
       <BareButton
         testID={`nav-${label()}`}
         accessibilityLabel={label()}
-        tooltip={<Hint label={label()} />}
+        tooltip={props.collapsed ? <Hint label={label()} /> : undefined}
         onPress={() => openOrFocus(props.route)}
         style={{ minHeight: sideRowMinHeight() }}
         class={`flex-row items-center gap-2 rounded-(--radius-row) px-2 py-1 hover:bg-shell-surface-active transition-colors ${DURATION_INSTANT_CLASS} ease-out focus-visible:outline-2 focus-visible:outline-accent-ink ${

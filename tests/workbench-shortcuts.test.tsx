@@ -87,3 +87,43 @@ test("document-scoped shortcuts mod+e, mod+f, and cmd+alt+f control read/edit an
   await app.keyboard.press("escape");
   await app.waitFor("id:document-replace-input", { state: "gone" });
 });
+
+test("sidebar nav rows omit redundant tooltips when expanded and show them when collapsed", async () => {
+  const app = await openKanon("../App.tsx", {
+    width: 1280,
+    height: 800,
+    platform: "macos",
+    reducedMotion: true,
+  });
+  await app.waitFor("id:nav-即将到来");
+  const expandedWidth = app.layout("id:nav-即将到来")!.width;
+
+  // Expanded sidebar row: hovering must not show a redundant Tooltip.
+  expect(app.texts("text:即将到来").length).toBe(1);
+  await app.hover("id:nav-即将到来");
+  await app.wait(1000);
+  expect(app.texts("text:即将到来").length).toBe(1);
+
+  // Move pointer away, collapse sidebar, then hover: tooltip must show.
+  await app.hover("id:window-topbar");
+  await app.keyboard.press("cmd+\\");
+  await app.waitUntil(
+    () => (app.layout("id:nav-即将到来")?.width ?? expandedWidth) < expandedWidth,
+    { timeout: 2000 },
+  );
+  expect(app.texts("text:即将到来").length).toBe(0);
+  await app.hover("id:nav-即将到来");
+  await app.waitFor("text:即将到来");
+  expect(app.texts("text:即将到来").length).toBe(1);
+
+  // Move pointer away, re-expand sidebar, then hover: redundant Tooltip disappears again.
+  await app.hover("id:window-topbar");
+  await app.keyboard.press("cmd+\\");
+  await app.waitUntil(() => (app.layout("id:nav-即将到来")?.width ?? 0) >= expandedWidth, {
+    timeout: 2000,
+  });
+  expect(app.texts("text:即将到来").length).toBe(1);
+  await app.hover("id:nav-即将到来");
+  await app.wait(1000);
+  expect(app.texts("text:即将到来").length).toBe(1);
+});

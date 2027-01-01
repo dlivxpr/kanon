@@ -109,6 +109,10 @@ export function DocumentPage(props: {
     void props.documentId;
     return null;
   });
+  const moreMenuOpen = linkedSignal<boolean>(() => {
+    void props.documentId;
+    return false;
+  });
   const notice = linkedSignal<string | null>(() => {
     void props.documentId;
     return null;
@@ -447,8 +451,18 @@ export function DocumentPage(props: {
                 }
               />
               <Menu
+                open={moreMenuOpen()}
+                onOpenChange={(e) => moreMenuOpen.set(e.open)}
                 popupClass="w-[180px]"
-                trigger={<PanelIconButton icon="more" label="更多" onPress={() => {}} />}
+                trigger={
+                  <PanelIconButton
+                    icon="more"
+                    label="更多"
+                    selected={moreMenuOpen()}
+                    hasPopup={true}
+                    expanded={moreMenuOpen()}
+                  />
+                }
               >
                 <MenuItem label="从模板新建…" onSelect={() => activeDialog.set("template")} />
                 <MenuItem label="导出 Markdown" onSelect={() => runExport("md")} />
