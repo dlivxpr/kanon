@@ -240,6 +240,8 @@ function DocumentMoreMenu(props: {
   return (
     <Menu
       open={props.open}
+      placement="bottom"
+      align="end"
       onOpenChange={(e) => props.onOpenChange(e.open)}
       popupClass="w-[180px]"
       trigger={

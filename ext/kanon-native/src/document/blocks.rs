@@ -6,9 +6,9 @@
 use std::time::Duration;
 
 use nsh_base::rich_editor::{
-    commands::tiptap,
+    commands::{BoxCommand, command, tiptap},
     model::{Attrs, Fragment, Node},
-    state::Decoration,
+    state::{Decoration, Selection},
     tables::commands::{
         HeaderKind, add_column_after, add_column_before, add_row_after, add_row_before,
         delete_column, delete_row, delete_table, merge_or_split, selected_rect, toggle_header,
@@ -559,19 +559,63 @@ pub(super) fn insert_asset_node(
     session.focus();
 }
 
+/// Inserts a Callout block without splitting an enclosing `details` /
+/// `detailsSummary` container (inserts cleanly right after `details`).
+pub(super) fn insert_callout_command() -> BoxCommand {
+    command(|state, dispatch| {
+        let Ok(callout) = state.schema().node_from_json(&json!({
+            "type": super::CALLOUT_NODE,
+            "attrs": { "tone": "info", "icon": "💡" },
+            "content": [{ "type": "paragraph" }]
+        })) else {
+            return false;
+        };
+        let resolved = state.selection().resolved_from();
+        let details_depth = (1..=resolved.depth)
+            .rev()
+            .find(|&d| resolved.node(d).ty().name() == "details");
+        if let Some(depth) = details_depth {
+            let after = resolved.after(depth);
+            let Some(dispatch) = dispatch else {
+                return true;
+            };
+            let mut tr = state.tr();
+            if tr.insert(after, Fragment::from(callout)).is_ok() {
+                let target = (after + 2).min(tr.doc().content().size());
+                if let Ok(pos) = tr.doc().resolve(target) {
+                    tr.set_selection(Selection::near(&pos, 1));
+                }
+                dispatch(tr);
+                return true;
+            }
+            return false;
+        }
+        let fallback = tiptap::insert_content(Fragment::from(callout), Default::default());
+        fallback(state, dispatch)
+    })
+}
+
 /// Compact popover letting the user pick foreground text color or background highlight.
-pub(super) fn color_popover(session: EditorSession, composing: Memo<bool>) -> impl IntoElement {
-    let open = signal(false);
+pub(super) fn color_popover(
+    session: EditorSession,
+    active_popup: Signal<Option<&'static str>>,
+    composing: Memo<bool>,
+) -> impl IntoElement {
     let fg_session = session.clone();
     let clear_fg_session = session.clone();
     let hl_session = session.clone();
     let clear_hl_session = session;
 
     app_popover()
-        .open(move || open.get())
+        .open(move || active_popup.get() == Some("color"))
         .on_open_change(move |e: &crate::ui::controls::PopoverEvent| {
-            if let crate::ui::controls::PopoverEvent::OpenChange(next, _) = e {
-                open.set(*next);
+            let crate::ui::controls::PopoverEvent::OpenChange(next, _) = e else {
+                return;
+            };
+            if *next {
+                active_popup.set(Some("color"));
+            } else if active_popup.get_untracked() == Some("color") {
+                active_popup.set(None);
             }
         })
         .flex_none()
@@ -616,7 +660,7 @@ pub(super) fn color_popover(session: EditorSession, composing: Memo<bool>) -> im
                                         s.run(&tiptap::set_mark(ty, attrs));
                                         s.focus();
                                     }
-                                    open.set(false);
+                                    active_popup.set(None);
                                 })
                                 .child(hint(name))
                         }))
@@ -628,7 +672,7 @@ pub(super) fn color_popover(session: EditorSession, composing: Memo<bool>) -> im
                                     clear_fg_session.run(&tiptap::unset_mark(ty, false));
                                     clear_fg_session.focus();
                                 }
-                                open.set(false);
+                                active_popup.set(None);
                             })
                             .accessibility_label("恢复默认文字颜色"),
                         ),
@@ -660,7 +704,7 @@ pub(super) fn color_popover(session: EditorSession, composing: Memo<bool>) -> im
                                         s.run(&tiptap::set_mark(ty, attrs));
                                         s.focus();
                                     }
-                                    open.set(false);
+                                    active_popup.set(None);
                                 })
                                 .child(hint(name))
                         }))
@@ -672,7 +716,7 @@ pub(super) fn color_popover(session: EditorSession, composing: Memo<bool>) -> im
                                     clear_hl_session.run(&tiptap::unset_mark(ty, false));
                                     clear_hl_session.focus();
                                 }
-                                open.set(false);
+                                active_popup.set(None);
                             })
                             .accessibility_label("清除背景高亮"),
                         ),
@@ -681,7 +725,11 @@ pub(super) fn color_popover(session: EditorSession, composing: Memo<bool>) -> im
 }
 
 /// Text alignment dropdown menu for paragraphs and headings.
-pub(super) fn align_menu(session: EditorSession, composing: Memo<bool>) -> impl IntoElement {
+pub(super) fn align_menu(
+    session: EditorSession,
+    active_popup: Signal<Option<&'static str>>,
+    composing: Memo<bool>,
+) -> impl IntoElement {
     let items = [
         ("left", "左对齐", Icon::AlignLeft),
         ("center", "居中", Icon::AlignCenter),
@@ -725,7 +773,9 @@ pub(super) fn align_menu(session: EditorSession, composing: Memo<bool>) -> impl 
             .child(text(label).text_size(px(13.0)))
             .into_element()
     });
-    editor_ui::format_menu(
+    editor_ui::format_menu_controlled(
+        "align",
+        active_popup,
         editor_ui::tool_face(false)
             .label("对齐方式")
             .disabled(composing)
@@ -1171,6 +1221,7 @@ fn active_top_level_block(
 /// Active-block quick-action menu (convert block type, move up/down, duplicate, delete).
 pub(super) fn block_actions_menu(
     session: EditorSession,
+    active_popup: Signal<Option<&'static str>>,
     composing: Memo<bool>,
 ) -> impl IntoElement {
     let make_convert = |label: &'static str, kind: &'static str, level: Option<u64>| {
@@ -1340,7 +1391,9 @@ pub(super) fn block_actions_menu(
             .into_element()
     };
 
-    editor_ui::format_menu(
+    editor_ui::format_menu_controlled(
+        "block_actions",
+        active_popup,
         editor_ui::tool_face(false)
             .test_id("toolbar-block-actions")
             .px_1p5()
@@ -1367,4 +1420,36 @@ pub(super) fn block_actions_menu(
             action_item("删除当前块", del_s, "del"),
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use nsh_base::rich_editor::state::TextSelection;
+    use nsh_base::rich_editor::view::NodeViews;
+
+    use super::*;
+    use crate::document::build_session;
+
+    #[test]
+    fn insert_callout_inside_details_summary_preserves_details_and_inserts_after() {
+        let body = "<details open>\n<summary>折叠标题说明</summary>\n\n内部正文\n\n</details>";
+        let session = build_session(body, NodeViews::new());
+        let state = session.state();
+        let summary_start = 4; // inside detailsSummary text
+        let mut tr = state.tr();
+        tr.set_selection(TextSelection::create(
+            tr.doc(),
+            summary_start,
+            Some(summary_start + 2),
+        ));
+        session.dispatch(tr).expect("select inside summary");
+
+        assert!(session.run(&insert_callout_command()));
+        let after = session.state();
+        let doc = after.doc();
+        assert!(doc.child_count() >= 2, "expected details + callout");
+        assert_eq!(doc.child(0).ty().name(), "details");
+        assert_eq!(doc.child(0).child(0).text_content(), "折叠标题说明");
+        assert_eq!(doc.child(1).ty().name(), super::super::CALLOUT_NODE);
+    }
 }

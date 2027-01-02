@@ -8,7 +8,7 @@ import {
   workspaceRevision,
 } from "../store";
 import { BareButton, Button, Input, PanelIconButton, Select, type SelectItem } from "../ui";
-import { computeLineDiff, type PreviewBlock, parsePreviewBlocks } from "./diff";
+import { computeLineDiff, type PreviewBlock, parseInlineRuns, parsePreviewBlocks } from "./diff";
 
 const CURRENT_TARGET = "__current__";
 
@@ -26,41 +26,67 @@ function headingClass(level: 1 | 2 | 3 | 4 | 5 | 6): string {
   }
 }
 
+function InlineText(props: { text: string; class: string }) {
+  const runs = () => parseInlineRuns(props.text);
+  return (
+    <Text class={props.class}>
+      <Each of={runs()} key={(run, i) => `${i}-${run.kind}`}>
+        {(run) => {
+          const style = () => {
+            switch (run().kind) {
+              case "bold":
+                return "font-semibold";
+              case "italic":
+                return "italic";
+              case "strike":
+                return "line-through";
+              case "code":
+                return "font-mono rounded-sm bg-control-bg px-1";
+              default:
+                return "";
+            }
+          };
+          return <Text class={style()}>{run().text}</Text>;
+        }}
+      </Each>
+    </Text>
+  );
+}
+
 function renderPreviewBlock(block: PreviewBlock) {
   switch (block.kind) {
     case "heading":
-      return <Text class={headingClass(block.level)}>{block.text}</Text>;
+      return <InlineText text={block.text} class={headingClass(block.level)} />;
     case "check":
       return (
         <View class="flex-row items-start gap-1.5">
           <Text class="text-xs text-fg-muted">{block.checked ? "☑" : "☐"}</Text>
-          <Text
+          <InlineText
+            text={block.text}
             class={`min-w-0 flex-1 text-xs leading-5 ${
               block.checked ? "line-through text-fg-muted" : "text-fg-body"
             }`}
-          >
-            {block.text}
-          </Text>
+          />
         </View>
       );
     case "bullet":
       return (
         <View class="flex-row items-start gap-1.5 pl-1">
           <Text class="text-xs text-fg-muted">•</Text>
-          <Text class="min-w-0 flex-1 text-xs leading-5 text-fg-body">{block.text}</Text>
+          <InlineText text={block.text} class="min-w-0 flex-1 text-xs leading-5 text-fg-body" />
         </View>
       );
     case "ordered":
       return (
         <View class="flex-row items-start gap-1.5 pl-1">
           <Text class="text-xs text-fg-muted tabular-nums">{block.marker}</Text>
-          <Text class="min-w-0 flex-1 text-xs leading-5 text-fg-body">{block.text}</Text>
+          <InlineText text={block.text} class="min-w-0 flex-1 text-xs leading-5 text-fg-body" />
         </View>
       );
     case "quote":
       return (
         <View class="border-l-2 border-border-default pl-2">
-          <Text class="text-xs leading-5 text-fg-muted">{block.text}</Text>
+          <InlineText text={block.text} class="text-xs leading-5 text-fg-muted" />
         </View>
       );
     case "code":
@@ -75,7 +101,7 @@ function renderPreviewBlock(block: PreviewBlock) {
     case "divider":
       return <View class="my-1 h-px bg-border-subtle" />;
     case "paragraph":
-      return <Text class="text-xs leading-5 text-fg-body">{block.text}</Text>;
+      return <InlineText text={block.text} class="text-xs leading-5 text-fg-body" />;
   }
 }
 

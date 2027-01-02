@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 
-import { computeLineDiff, parsePreviewBlocks } from "./diff";
+import { computeLineDiff, parseInlineRuns, parsePreviewBlocks } from "./diff";
 
 test("computeLineDiff handles empty, unchanged, CRLF, and edited lines", () => {
   expect(computeLineDiff("", "")).toEqual([]);
@@ -63,4 +63,28 @@ test("parsePreviewBlocks parses markdown block structures for read-only preview"
     { kind: "code", language: "ts", code: "const x = 1;" },
   ]);
   expect(parsePreviewBlocks("   \n\n")).toEqual([]);
+});
+
+test("parseInlineRuns parses inline markdown and strips Kanon archive markers", () => {
+  expect(
+    parseInlineRuns(
+      "@align{center} 这是 **粗体**、*斜体*、~~删除~~、`代码` 与 [链接](https://a.com)",
+    ),
+  ).toEqual([
+    { kind: "text", text: "这是 " },
+    { kind: "bold", text: "粗体" },
+    { kind: "text", text: "、" },
+    { kind: "italic", text: "斜体" },
+    { kind: "text", text: "、" },
+    { kind: "strike", text: "删除" },
+    { kind: "text", text: "、" },
+    { kind: "code", text: "代码" },
+    { kind: "text", text: " 与 " },
+    { kind: "text", text: "链接" },
+  ]);
+  expect(parseInlineRuns("@s{hl=#fef08a}(高亮) 和 @m{task:1}(任务)")).toEqual([
+    { kind: "text", text: "高亮 和 @任务" },
+  ]);
+  expect(parseInlineRuns("未闭合 **文本")).toEqual([{ kind: "text", text: "未闭合 **文本" }]);
+  expect(parseInlineRuns("")).toEqual([]);
 });

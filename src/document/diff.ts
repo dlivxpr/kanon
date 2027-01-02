@@ -9,6 +9,64 @@ export interface DiffLine {
   newLine: number | null;
 }
 
+/** Inline formatting run parsed for read-only history preview. */
+export interface InlineRun {
+  kind: "text" | "bold" | "italic" | "strike" | "code";
+  text: string;
+}
+
+const ALIGN_PREFIX_RE = /^@align\{(?:left|center|right|justify)\}\s?/;
+const STYLED_RUN_RE = /@s\{[^}]+\}\(((?:\\.|[^)])*)\)/g;
+const MENTION_RUN_RE = /@m\{[^}]+\}\(((?:\\.|[^)])*)\)/g;
+const INLINE_TOKEN_RE =
+  /(`[^`]+`|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*]+\*|\[([^\]]+)\]\((?:https?:\/\/|mailto:|#|\/)[^)]*\))/g;
+
+function normalizeArchiveText(input: string): string {
+  return input
+    .replace(ALIGN_PREFIX_RE, "")
+    .replace(STYLED_RUN_RE, (_, inner: string) => inner.replace(/\\([\\)])/g, "$1"))
+    .replace(MENTION_RUN_RE, (_, label: string) => `@${label.replace(/\\([\\)])/g, "$1")}`);
+}
+
+/**
+ * Parses lightweight inline Markdown formatting (`**bold**`, `*italic*`,
+ * `~~strike~~`, `` `code` ``, `[label](url)`) for history drawer preview,
+ * stripping Kanon archive wrappers (`@align`, `@s`, `@m`).
+ */
+export function parseInlineRuns(input: string): InlineRun[] {
+  const cleaned = normalizeArchiveText(input);
+  if (cleaned.length === 0) return [];
+  const out: InlineRun[] = [];
+  let lastIndex = 0;
+  INLINE_TOKEN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null = INLINE_TOKEN_RE.exec(cleaned);
+  while (match !== null) {
+    if (match.index > lastIndex) {
+      out.push({ kind: "text", text: cleaned.slice(lastIndex, match.index) });
+    }
+    const token = match[0];
+    if (token.startsWith("`") && token.endsWith("`")) {
+      out.push({ kind: "code", text: token.slice(1, -1) });
+    } else if (token.startsWith("**") && token.endsWith("**")) {
+      out.push({ kind: "bold", text: token.slice(2, -2) });
+    } else if (token.startsWith("~~") && token.endsWith("~~")) {
+      out.push({ kind: "strike", text: token.slice(2, -2) });
+    } else if (token.startsWith("*") && token.endsWith("*")) {
+      out.push({ kind: "italic", text: token.slice(1, -1) });
+    } else if (match[2] !== undefined) {
+      out.push({ kind: "text", text: match[2] });
+    } else {
+      out.push({ kind: "text", text: token });
+    }
+    lastIndex = match.index + token.length;
+    match = INLINE_TOKEN_RE.exec(cleaned);
+  }
+  if (lastIndex < cleaned.length) {
+    out.push({ kind: "text", text: cleaned.slice(lastIndex) });
+  }
+  return out;
+}
+
 /** Structured block parsed from Markdown for read-only history preview. */
 export type PreviewBlock =
   | { kind: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6; text: string }

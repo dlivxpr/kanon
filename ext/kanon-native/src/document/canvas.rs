@@ -1502,7 +1502,20 @@ fn editing_canvas(
     let card_picker_open = signal(false);
     let card_from_slash = signal(false);
     let card_filter = signal(String::new());
+    let active_popup: Signal<Option<&'static str>> = signal(None);
     let link_open = signal(false);
+    effect(move || {
+        if link_open.get() {
+            active_popup.set(Some("link"));
+        } else if active_popup.get_untracked() == Some("link") {
+            active_popup.set(None);
+        }
+    });
+    effect(move || {
+        if active_popup.get() != Some("link") && link_open.get_untracked() {
+            link_open.set(false);
+        }
+    });
     let painter_marks: Signal<Option<Vec<nsh_base::rich_editor::model::Mark>>> = signal(None);
     let open_card_picker = move |from_slash: bool| {
         card_from_slash.set(from_slash);
@@ -1621,6 +1634,7 @@ fn editing_canvas(
             composing,
             promote_open,
             card_picker_open,
+            active_popup,
             link_open,
             painter_marks,
             move || open_card_picker(false),
@@ -2276,6 +2290,7 @@ fn toolbar(
     composing: Memo<bool>,
     promote_open: Signal<bool>,
     card_picker_open: Signal<bool>,
+    active_popup: Signal<Option<&'static str>>,
     link_open: Signal<bool>,
     painter_marks: Signal<Option<Vec<nsh_base::rich_editor::model::Mark>>>,
     open_card_picker: impl Fn() + Copy + 'static,
@@ -2349,18 +2364,7 @@ fn toolbar(
     let callout = FormatAction::new(
         "高亮块",
         Icon::Callout,
-        tiptap::insert_content(
-            Fragment::from(
-                schema
-                    .node_from_json(&json!({
-                        "type": super::CALLOUT_NODE,
-                        "attrs": { "tone": "info", "icon": "💡" },
-                        "content": [{ "type": "paragraph" }]
-                    }))
-                    .expect("callout node"),
-            ),
-            Default::default(),
-        ),
+        super::blocks::insert_callout_command(),
     );
     let code_block = FormatAction::new(
         "代码块",
@@ -2473,6 +2477,7 @@ fn toolbar(
         .border_color(tokens::border_subtle)
         .child(super::insert::toolbar_panel(
             session.clone(),
+            active_popup,
             composing,
             open_card_picker,
             open_asset_picker,
@@ -2490,7 +2495,9 @@ fn toolbar(
         )))
         .child(painter_button)
         .child(editor_ui::divider())
-        .child(editor_ui::format_menu(
+        .child(editor_ui::format_menu_controlled(
+            "heading",
+            active_popup,
             editor_ui::tool_face(false)
                 .w(px(84.0))
                 .px_2()
@@ -2503,8 +2510,16 @@ fn toolbar(
         .child(editor_ui::divider())
         .child(direct(&bold))
         .child(direct(&italic))
-        .child(super::blocks::color_popover(session.clone(), composing))
-        .child(super::blocks::align_menu(session.clone(), composing))
+        .child(super::blocks::color_popover(
+            session.clone(),
+            active_popup,
+            composing,
+        ))
+        .child(super::blocks::align_menu(
+            session.clone(),
+            active_popup,
+            composing,
+        ))
         .child(super::blocks::link_popover(
             session.clone(),
             link_open,
@@ -2512,11 +2527,14 @@ fn toolbar(
         ))
         .child(super::blocks::block_actions_menu(
             session.clone(),
+            active_popup,
             composing,
         ))
         .child(dynamic(move || {
             if compact.get() {
-                editor_ui::format_menu(
+                editor_ui::format_menu_controlled(
+                    "more_format",
+                    active_popup,
                     editor_ui::tool_face(false)
                         .label("更多格式")
                         .child(icon(|| Icon::More, px(16.0)))

@@ -108,6 +108,53 @@ fn parse_callout_header(text: &str) -> Option<(&str, &str)> {
     }
 }
 
+fn parse_callout_header_line(
+    schema: &Schema,
+    first: &Node,
+) -> Option<(&'static str, String, Option<Node>)> {
+    let raw = first.text_content();
+    if let Some((tone, icon)) = parse_callout_header(&raw) {
+        let static_tone = CALLOUT_TONES.into_iter().find(|t| *t == tone)?;
+        return Some((static_tone, icon.to_owned(), None));
+    }
+    let first_child = first.content().first_child()?;
+    if let Some(text) = first_child.text() {
+        if let Some((header_line, rest_text)) = text.split_once('\n')
+            && let Some((tone, icon)) = parse_callout_header(header_line)
+        {
+            let static_tone = CALLOUT_TONES.into_iter().find(|t| *t == tone)?;
+            let mut inlines = Vec::new();
+            if !rest_text.is_empty() {
+                inlines.push(schema.text(rest_text, first_child.marks().to_vec()));
+            }
+            for i in 1..first.child_count() {
+                inlines.push(first.child(i).clone());
+            }
+            let body_p = first
+                .ty()
+                .create(None, Fragment::from(inlines), first.marks().to_vec())
+                .ok()?;
+            return Some((static_tone, icon.to_owned(), Some(body_p)));
+        }
+        if first.child_count() >= 2
+            && first.child(1).ty().name() == "hardBreak"
+            && let Some((tone, icon)) = parse_callout_header(text)
+        {
+            let static_tone = CALLOUT_TONES.into_iter().find(|t| *t == tone)?;
+            let mut inlines = Vec::new();
+            for i in 2..first.child_count() {
+                inlines.push(first.child(i).clone());
+            }
+            let body_p = first
+                .ty()
+                .create(None, Fragment::from(inlines), first.marks().to_vec())
+                .ok()?;
+            return Some((static_tone, icon.to_owned(), Some(body_p)));
+        }
+    }
+    None
+}
+
 fn parse_align_prefix(text: &str) -> Option<(&'static str, usize)> {
     let rest = text.strip_prefix("@align{")?;
     let close = rest.find('}')?;
@@ -361,15 +408,19 @@ fn materialize_node(schema: &Schema, node: &Node, top_level: bool) -> Node {
     if node.ty().name() == "blockquote" {
         if let Some(first) = node.content().first_child()
             && first.ty().name() == "paragraph"
-            && let Some((tone, icon)) = parse_callout_header(&first.text_content())
+            && let Some((tone, icon, first_body)) = parse_callout_header_line(schema, first)
             && let Some(ty) = schema.node_type(CALLOUT_NODE)
         {
-            let mut body_children: Vec<Node> = node
-                .content()
-                .iter()
-                .skip(1)
-                .map(|c| materialize_node(schema, c, false))
-                .collect();
+            let mut body_children: Vec<Node> = Vec::new();
+            if let Some(lead) = first_body {
+                body_children.push(materialize_node(schema, &lead, false));
+            }
+            body_children.extend(
+                node.content()
+                    .iter()
+                    .skip(1)
+                    .map(|c| materialize_node(schema, c, false)),
+            );
             if body_children.is_empty()
                 && let Some(p_ty) = schema.node_type("paragraph")
                 && let Ok(empty_p) = p_ty.create(None, Fragment::empty(), vec![])
@@ -757,6 +808,24 @@ mod tests {
                 })
         });
         assert!(has_hl, "highlight lost in paragraph: {:?}", p.to_json());
+    }
+
+    #[test]
+    fn callout_accepts_single_newline_blockquote_header() {
+        let body = "> [!callout:tip:💡]\n> 正文内容";
+        let session = build_session(body, NodeViews::new());
+        let state = session.state();
+        let doc = state.doc();
+        assert_eq!(doc.child(0).ty().name(), CALLOUT_NODE);
+        assert_eq!(
+            doc.child(0).attrs().get("tone").and_then(Value::as_str),
+            Some("tip")
+        );
+        assert_eq!(
+            doc.child(0).attrs().get("icon").and_then(Value::as_str),
+            Some("💡")
+        );
+        assert_eq!(doc.child(0).text_content(), "正文内容");
     }
 
     #[test]

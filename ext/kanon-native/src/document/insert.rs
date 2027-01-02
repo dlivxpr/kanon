@@ -137,6 +137,11 @@ impl Block {
 }
 
 fn apply_block(session: &EditorSession, block: Block, slash: bool) {
+    if !slash && block == Block::Callout {
+        session.run(&super::blocks::insert_callout_command());
+        session.focus();
+        return;
+    }
     let state = session.state();
     let Ok(node) = state.schema().node_from_json(&block.content()) else {
         return;
@@ -152,11 +157,18 @@ fn apply_block(session: &EditorSession, block: Block, slash: bool) {
 
 pub(super) fn toolbar_panel(
     session: EditorSession,
+    active_popup: Signal<Option<&'static str>>,
     composing: Memo<bool>,
     open_task_picker: impl Fn() + Copy + 'static,
     open_asset_picker: impl Fn(bool) + Copy + 'static,
 ) -> impl IntoElement {
     let open = signal(false);
+    effect(move || {
+        let should_open = active_popup.get() == Some("insert");
+        if open.get_untracked() != should_open {
+            open.set(should_open);
+        }
+    });
     let query = signal(String::new());
     let selected = linked_signal(move || {
         open.get();
@@ -173,6 +185,7 @@ pub(super) fn toolbar_panel(
             .collect::<Vec<_>>()
     });
     let apply = stored(move |block| {
+        active_popup.set(None);
         open.set(false);
         if block == Block::LinkedTask {
             open_task_picker();
@@ -208,6 +221,9 @@ pub(super) fn toolbar_panel(
             };
             if *next {
                 query.set(String::new());
+                active_popup.set(Some("insert"));
+            } else if active_popup.get_untracked() == Some("insert") {
+                active_popup.set(None);
             }
             open.set(*next);
         })

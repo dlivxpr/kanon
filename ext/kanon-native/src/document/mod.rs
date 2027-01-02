@@ -20,8 +20,10 @@ use nsh_base::rich_editor::{
         suggestion::{SuggestionOptions, mention_node, suggestion},
     },
     formats::{DocFormat, MarkdownFormat, PlainTextFormat},
-    model::Node,
-    state::{EditorState, EditorStateConfig},
+    model::{Attrs, Node},
+    state::{
+        Decoration, DecorationSet, EditorState, EditorStateConfig, Plugin, PluginKey, PluginSpec,
+    },
     view::{EditorSession, NodeViews},
 };
 
@@ -132,8 +134,86 @@ fn build_extensions(reading: bool) -> ExtensionManager {
             options.active_match_class = Some(SEARCH_ACTIVE_MATCH_CLASS.into());
             vec![search(options)]
         }),
+        Extension::new("kanonRichMarks").add_plugins(|_| vec![rich_marks_plugin()]),
     ];
     ExtensionManager::with_core(extensions).expect("the kanon editor extensions build")
+}
+
+struct RichMarksPlugin;
+
+fn rich_marks_decorations(state: &EditorState) -> DecorationSet {
+    let mut decorations = Vec::new();
+    state
+        .doc()
+        .descendants(&mut |node: &Node, pos: usize, _, _| {
+            if !node.is_text() {
+                return true;
+            }
+            let mut fg: Option<&str> = None;
+            let mut bg: Option<&str> = None;
+            let mut hl: Option<&str> = None;
+            for mark in node.marks() {
+                match mark.ty().name() {
+                    "textStyle" => {
+                        if let Some(c) = mark
+                            .attrs()
+                            .get("color")
+                            .and_then(serde_json::Value::as_str)
+                            .and_then(kanon::safe_hex_color)
+                        {
+                            fg = Some(c);
+                        }
+                        if let Some(b) = mark
+                            .attrs()
+                            .get("backgroundColor")
+                            .and_then(serde_json::Value::as_str)
+                            .and_then(kanon::safe_hex_color)
+                        {
+                            bg = Some(b);
+                        }
+                    }
+                    "highlight" => {
+                        if let Some(c) = mark
+                            .attrs()
+                            .get("color")
+                            .and_then(serde_json::Value::as_str)
+                            .and_then(kanon::safe_hex_color)
+                        {
+                            hl = Some(c);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut decls = Vec::new();
+            if let Some(c) = fg {
+                decls.push(format!("color: {c}"));
+            }
+            if let Some(b) = hl.or(bg) {
+                decls.push(format!("background-color: {b}"));
+            }
+            if !decls.is_empty() {
+                let mut attrs = Attrs::new();
+                attrs.insert("style".to_owned(), serde_json::json!(decls.join("; ")));
+                decorations.push(Decoration::inline(pos, pos + node.node_size(), attrs));
+            }
+            true
+        });
+    DecorationSet::create(state.doc(), decorations)
+}
+
+impl PluginSpec for RichMarksPlugin {
+    fn key(&self) -> PluginKey {
+        PluginKey::new("kanonRichMarks")
+    }
+
+    fn decorations(&self, state: &EditorState) -> Option<DecorationSet> {
+        Some(rich_marks_decorations(state))
+    }
+}
+
+fn rich_marks_plugin() -> Plugin {
+    Arc::new(RichMarksPlugin)
 }
 
 /// An editing session over the committed markdown body. `node_views` lets
@@ -1019,6 +1099,35 @@ mod tests {
             doc_markdown(&reopened),
             markdown,
             "tilde serialization is idempotent"
+        );
+    }
+
+    #[test]
+    fn rich_marks_plugin_emits_inline_color_and_highlight_decorations() {
+        let body = "测试 @s{hl=#fef08a}(高亮) 和 @s{c=#2563eb}(蓝字)";
+        let session = build_reading_session(body, NodeViews::new());
+        let state = session.state();
+        let deco = rich_marks_decorations(&state);
+        let found = deco.find(None, None);
+        let styles: Vec<String> = found
+            .iter()
+            .filter_map(|d| match &d.kind {
+                nsh_base::rich_editor::state::DecorationKind::Inline { attrs, .. } => attrs
+                    .get("style")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            styles
+                .iter()
+                .any(|s| s.contains("background-color: #fef08a")),
+            "expected highlight decoration, got {styles:?}"
+        );
+        assert!(
+            styles.iter().any(|s| s.contains("color: #2563eb")),
+            "expected text color decoration, got {styles:?}"
         );
     }
 
