@@ -454,3 +454,43 @@ test("editor toolbar exposes rich controls, link popover, callout, and code bloc
   await app.press("label:完成");
   await app.waitFor("label:编辑");
 });
+
+test("custom templates save/list/delete, math block insert, and block actions menu work", async () => {
+  const ws = createIsolatedWorkspace("kanon-doc-p2");
+  const clockTime = floatingLocalTimeMs("2026-11-20 16:00");
+
+  const app = await ws.openApp("./document.probe.tsx", {
+    platform: "macos",
+    clockTime,
+  });
+  await app.waitFor("label:文档正文");
+
+  // Save current document as custom template via more menu.
+  await app.press("label:更多");
+  await app.waitFor("role:menuitem[另存为模板]");
+  await app.press("role:menuitem[另存为模板]");
+  await app.waitFor("text:已保存为自定义模板");
+  expect(ws.inspect((db) => db.customTemplates().map((t) => t.title))).toEqual(["测试文档"]);
+
+  // Open template dialog and verify custom template appears + deletes cleanly.
+  await app.press("label:更多");
+  await app.waitFor("role:menuitem[从模板新建…]");
+  await app.press("role:menuitem[从模板新建…]");
+  await app.waitFor("text:自定义模板");
+  await app.press("label:删除模板 测试文档");
+  await app.waitUntil(() => ws.inspect((db) => db.customTemplates().length === 0), {
+    timeout: 5000,
+  });
+  await app.keyboard.press("escape");
+
+  // Enter edit mode: verify block actions menu and math block insertion.
+  await app.press("label:编辑");
+  await app.waitFor("id:toolbar-block-actions");
+  await app.press("label:插入卡片");
+  await app.waitFor("label:数学公式");
+  await app.press("label:数学公式");
+  await app.waitFor("id:document-math-block");
+  await app.waitFor("label:编辑公式源码");
+  await app.press("label:完成");
+  await app.waitFor("label:编辑");
+});

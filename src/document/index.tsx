@@ -232,6 +232,7 @@ function DocumentMoreMenu(props: {
   paperWidthLabel: string;
   onToggleWidth: () => void;
   onTemplate: () => void;
+  onSaveAsTemplate: () => void;
   onExportMd: () => void;
   onExportHtml: () => void;
   onTrash?: () => void;
@@ -254,6 +255,7 @@ function DocumentMoreMenu(props: {
       <MenuItem label={props.paperWidthLabel} onSelect={props.onToggleWidth} />
       <MenuSeparator />
       <MenuItem label="从模板新建…" onSelect={props.onTemplate} />
+      <MenuItem label="另存为模板" onSelect={props.onSaveAsTemplate} />
       <MenuItem label="导出 Markdown" onSelect={props.onExportMd} />
       <MenuItem label="导出 HTML" onSelect={props.onExportHtml} />
       <If when={props.onTrash !== undefined}>
@@ -349,6 +351,41 @@ export function DocumentPage(props: {
     workspaceRevision();
     return workspaceInstance()?.documentTags(docId) ?? [];
   });
+
+  const customTemplates = computed(() => {
+    workspaceRevision();
+    return workspaceInstance()?.customTemplates() ?? [];
+  });
+
+  const adjacentDocs = computed<{
+    prev: { id: number; title: string } | null;
+    next: { id: number; title: string } | null;
+  }>(() => {
+    const doc = committed();
+    if (!doc) return { prev: null, next: null };
+    workspaceRevision();
+    const outline = workspaceInstance()?.catalogOutline(doc.bookId) ?? [];
+    const docs = outline
+      .filter((entry) => entry.node.documentId !== null)
+      .map((entry) => ({ id: entry.node.documentId!, title: entry.node.title }));
+    const idx = docs.findIndex((item) => item.id === doc.id);
+    if (idx < 0) return { prev: null, next: null };
+    return {
+      prev: idx > 0 ? docs[idx - 1] : null,
+      next: idx + 1 < docs.length ? docs[idx + 1] : null,
+    };
+  });
+
+  const saveAsTemplate = () => {
+    const ws = workspaceInstance();
+    if (!ws) return;
+    try {
+      ws.saveDocumentAsTemplate(props.documentId, null);
+      showNotice("已保存为自定义模板");
+    } catch (err) {
+      showNotice(`保存模板失败：${String(err).replace(/^\[[^\]]+\]\s*/, "")}`);
+    }
+  };
 
   const state = computed<DocumentCanvasStateDto>(() => {
     const fromCanvas = canvasState();
@@ -650,6 +687,7 @@ export function DocumentPage(props: {
                 paperWidthLabel={paperWidthLabel()}
                 onToggleWidth={togglePaperWidth}
                 onTemplate={() => activeDialog.set("template")}
+                onSaveAsTemplate={saveAsTemplate}
                 onExportMd={() => runExport("md")}
                 onExportHtml={() => runExport("html")}
                 onTrash={requestTrashDocument}
@@ -707,6 +745,7 @@ export function DocumentPage(props: {
               paperWidthLabel={paperWidthLabel()}
               onToggleWidth={togglePaperWidth}
               onTemplate={() => activeDialog.set("template")}
+              onSaveAsTemplate={saveAsTemplate}
               onExportMd={() => runExport("md")}
               onExportHtml={() => runExport("html")}
             />
@@ -819,6 +858,44 @@ export function DocumentPage(props: {
           </If>
         </View>
 
+        <If when={!isEditing() && (adjacentDocs().prev !== null || adjacentDocs().next !== null)}>
+          <View
+            testID="document-prev-next"
+            class="flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-2"
+          >
+            <If when={adjacentDocs().prev} else={<View />}>
+              {(prev) => (
+                <BareButton
+                  testID="document-nav-prev"
+                  accessibilityLabel={`上一篇：${prev().title}`}
+                  onPress={() => openOrFocus({ kind: "document", id: prev().id })}
+                  class="min-w-0 flex-row items-center gap-1.5 rounded-(--radius-row) px-2 py-1 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+                >
+                  <Icon name="left" size={13} color="fg-muted" />
+                  <Text style={{ numberOfLines: 1 }} class="text-xs text-fg-body">
+                    上一篇：{prev().title}
+                  </Text>
+                </BareButton>
+              )}
+            </If>
+            <If when={adjacentDocs().next} else={<View />}>
+              {(next) => (
+                <BareButton
+                  testID="document-nav-next"
+                  accessibilityLabel={`下一篇：${next().title}`}
+                  onPress={() => openOrFocus({ kind: "document", id: next().id })}
+                  class="min-w-0 flex-row items-center gap-1.5 rounded-(--radius-row) px-2 py-1 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+                >
+                  <Text style={{ numberOfLines: 1 }} class="text-xs text-fg-body">
+                    下一篇：{next().title}
+                  </Text>
+                  <Icon name="right" size={13} color="fg-muted" />
+                </BareButton>
+              )}
+            </If>
+          </View>
+        </If>
+
         <DialogCard
           open={activeDialog() === "template"}
           title="从模板新建"
@@ -844,6 +921,33 @@ export function DocumentPage(props: {
                 />
               )}
             </Each>
+            <If when={customTemplates().length > 0}>
+              <View class="gap-1.5 border-t border-border-subtle pt-2">
+                <Text class="text-xs font-medium text-fg-muted">自定义模板</Text>
+                <Each of={customTemplates()} key={(tpl) => tpl.id}>
+                  {(tpl) => (
+                    <View class="flex-row items-center gap-1.5">
+                      <Button
+                        variant="soft"
+                        label={tpl().title}
+                        class="min-w-0 flex-1 justify-start"
+                        onPress={() => {
+                          const title = tpl().title;
+                          const body = tpl().markdown;
+                          activeDialog.set(null);
+                          createFromTemplate(title, body);
+                        }}
+                      />
+                      <PanelIconButton
+                        icon="trash"
+                        label={`删除模板 ${tpl().title}`}
+                        onPress={() => requireWorkspace().deleteCustomTemplate(tpl().id)}
+                      />
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
           </View>
         </DialogCard>
 

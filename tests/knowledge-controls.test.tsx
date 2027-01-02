@@ -461,6 +461,51 @@ test("KB chrome falls back to unified SVG book icon when icon is empty and prese
   expect(app.shows("text:📘")).toBe(true);
 });
 
+test("reading prev/next document footer navigates catalog order and book menu exposes folder export", async () => {
+  const ctx = createIsolatedWorkspace("kb-p2-nav-export");
+  ctx.seed((ws) => {
+    const book = ws.createKnowledgeBase("导出库");
+    const d1 = ws.createDocument(book.id, null, "第一篇");
+    ws.saveDocument(d1.id, "第一篇", "内容一");
+    const d2 = ws.createDocument(book.id, null, "第二篇");
+    ws.saveDocument(d2.id, "第二篇", "内容二");
+  }, "2026-11-20 09:00");
+
+  const folderCalls: string[] = [];
+  const app = await ctx.openApp("..", {
+    width: 1440,
+    height: 800,
+    platform: "macos",
+    clockTime: FIXED_TIME,
+    reducedMotion: true,
+    modules: {
+      "nsh/desktop": {
+        "FileDialog.openFolder": async (opts: { title?: string }) => {
+          folderCalls.push(opts.title ?? "");
+          return `${ctx.dir}/kb-export`;
+        },
+      },
+    },
+  });
+  await app.waitFor("id:nav-知识库");
+  await app.press("id:nav-知识库");
+  await app.press("label:打开知识库 导出库");
+  await app.waitFor("id:catalog-tree >> text:第二篇");
+  await app.press("id:catalog-tree >> text:第二篇");
+  await app.waitFor("id:document-prev-next");
+  await app.press("id:document-nav-next");
+  await app.waitFor("text:内容一");
+  await app.press("id:document-nav-prev");
+  await app.waitFor("text:内容二");
+
+  await app.press("id:book-more-menu");
+  await app.waitFor("role:menuitem[导出知识库 (Markdown)…]");
+  await app.waitFor("role:menuitem[导出知识库 (HTML)…]");
+  await app.press("role:menuitem[导出知识库 (Markdown)…]");
+  await app.waitUntil(() => folderCalls.length === 1, { timeout: 5000 });
+  await app.waitFor(`text:已导出 2 篇文档到 ${ctx.dir}/kb-export`);
+});
+
 test("KB shelf search, custom group/icon edit, and catalog pin/duplicate/move-to-book persist", async () => {
   const ctx = createIsolatedWorkspace("kb-parity-2a");
   const ids = ctx.seed((ws) => {

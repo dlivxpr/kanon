@@ -10,8 +10,10 @@ import {
   openOrFocus,
   requireWorkspace,
   setTabEditingDocument,
+  workspaceInstance,
+  workspaceRevision,
 } from "../store";
-import { BareButton, Button, Dialog, Field, Icon, Select } from "../ui";
+import { BareButton, Button, Dialog, Field, Icon, PanelIconButton, Select } from "../ui";
 import { openTaskDetail } from "./task-row";
 
 const pendingTemplateSignal = signal<DocumentTemplateDto | null>(null);
@@ -149,6 +151,11 @@ function CreateDialogBody(props: { mode: "menu" | "task" | "book" | "document" |
     closeCreate();
   };
 
+  const customTemplates = computed(() => {
+    workspaceRevision();
+    return workspaceInstance()?.customTemplates() ?? [];
+  });
+
   return (
     <Dialog
       open={true}
@@ -207,6 +214,35 @@ function CreateDialogBody(props: { mode: "menu" | "task" | "book" | "document" |
               />
             )}
           </Each>
+          <If when={customTemplates().length > 0}>
+            <View class="mt-2 gap-1 border-t border-border-subtle pt-2">
+              <Text class="px-2 text-xs font-medium text-fg-muted">自定义模板</Text>
+              <Each of={customTemplates()} key={(tpl) => tpl.id}>
+                {(tpl) => (
+                  <View class="flex-row items-center gap-1">
+                    <View class="min-w-0 flex-1">
+                      <CreateChoice
+                        icon="document"
+                        label={tpl().title}
+                        onPress={() =>
+                          openDocumentCreateWithTemplate({
+                            title: tpl().title,
+                            sections: [],
+                            markdown: tpl().markdown,
+                          })
+                        }
+                      />
+                    </View>
+                    <PanelIconButton
+                      icon="trash"
+                      label={`删除模板 ${tpl().title}`}
+                      onPress={() => requireWorkspace().deleteCustomTemplate(tpl().id)}
+                    />
+                  </View>
+                )}
+              </Each>
+            </View>
+          </If>
         </View>
       </If>
       <If when={props.mode === "task" || props.mode === "book" || props.mode === "document"}>

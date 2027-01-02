@@ -1003,3 +1003,313 @@ pub(super) fn apply_painter_marks(
     }
     session.dispatch(tr).is_ok()
 }
+
+/// LaTeX display math block NodeView rendered via `nsh-base`'s built-in RaTeX engine.
+pub(super) struct CanvasMathBlockView {
+    pub(super) editable: bool,
+}
+
+impl NodeView for CanvasMathBlockView {
+    fn create(&self, cx: &NodeViewCx, _node: &Node) -> AnyElement {
+        let editable = self.editable;
+        let session = cx.session.clone();
+        let pos = cx.get_pos();
+        let node = cx.node();
+        let editing_tex = signal(false);
+        let draft = signal(String::new());
+
+        let tex = computed(move || {
+            node.with(|n| {
+                n.attrs()
+                    .get("tex")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned()
+            })
+        });
+
+        let save_session = session.clone();
+        let save_pos = pos.clone();
+        let save_tex = stored(move || {
+            let Some(at) = save_pos() else {
+                editing_tex.set(false);
+                return;
+            };
+            let next = draft.get_untracked();
+            let mut tr = save_session.state().tr();
+            if tr.set_node_attribute(at, "tex", json!(next)).is_ok() {
+                let _ = save_session.dispatch(tr);
+            }
+            editing_tex.set(false);
+            save_session.focus();
+        });
+
+        view()
+            .test_id("document-math-block")
+            .my_2()
+            .p_3()
+            .flex_col()
+            .gap_2()
+            .rounded(tokens::radius_card)
+            .border_1()
+            .border_color(tokens::border_subtle)
+            .bg(tokens::panel_subtle)
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        text("LaTeX 公式")
+                            .text_size(px(11.0))
+                            .text_color(tokens::fg_muted),
+                    )
+                    .child(when(
+                        move || editable && !editing_tex.get(),
+                        move || {
+                            app_button(ButtonKind::Soft, "编辑公式", move || {
+                                draft.set(tex.get_untracked());
+                                editing_tex.set(true);
+                            })
+                            .accessibility_label("编辑公式源码")
+                        },
+                    )),
+            )
+            .child(dynamic(move || {
+                if editing_tex.get() {
+                    view()
+                        .flex_col()
+                        .gap_1p5()
+                        .child(
+                            bare_input()
+                                .test_id("math-tex-input")
+                                .auto_focus(true)
+                                .auto_correct(false)
+                                .spell_check(false)
+                                .value(move || draft.get())
+                                .on_change(move |v: &str| draft.set(v.to_owned()))
+                                .on_submit(move |_: &str| save_tex.with(|f| f()))
+                                .placeholder("输入 LaTeX，例如 E = mc^2")
+                                .placeholder_color(move || color(tokens::muted_fg()))
+                                .min_h(tokens::control_h())
+                                .px_2()
+                                .text_size(px(13.0))
+                                .rounded(tokens::radius_row)
+                                .bg(tokens::control_bg)
+                                .label("公式源码"),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .justify_end()
+                                .gap_1p5()
+                                .child(
+                                    app_button(ButtonKind::Soft, "取消", move || {
+                                        editing_tex.set(false)
+                                    })
+                                    .accessibility_label("取消编辑公式"),
+                                )
+                                .child(
+                                    app_button(ButtonKind::Positive, "保存公式", move || {
+                                        save_tex.with(|f| f())
+                                    })
+                                    .accessibility_label("保存公式源码"),
+                                ),
+                        )
+                        .into_element()
+                } else {
+                    let source = tex.get();
+                    if source.trim().is_empty() {
+                        text("（空公式）")
+                            .text_size(px(12.0))
+                            .text_color(tokens::fg_muted)
+                            .into_element()
+                    } else {
+                        nsh_base::text_view()
+                            .markdown(format!("$$\n{source}\n$$"))
+                            .into_element()
+                    }
+                }
+            }))
+            .into_element()
+    }
+
+    fn update(&self, _node: &Node, _decorations: &[Decoration]) -> bool {
+        true
+    }
+}
+
+fn active_top_level_block(
+    state: &nsh_base::rich_editor::state::EditorState,
+) -> Option<(usize, usize, Node, usize)> {
+    let from = state.selection().from();
+    let doc = state.doc();
+    let mut pos = 0_usize;
+    for idx in 0..doc.child_count() {
+        let child = doc.child(idx);
+        let size = child.node_size();
+        if from >= pos && from <= pos + size {
+            return Some((idx, pos, child.clone(), pos + size));
+        }
+        pos += size;
+    }
+    None
+}
+
+/// Active-block quick-action menu (convert block type, move up/down, duplicate, delete).
+pub(super) fn block_actions_menu(
+    session: EditorSession,
+    composing: Memo<bool>,
+) -> impl IntoElement {
+    let make_convert = |label: &'static str, kind: &'static str, level: Option<u64>| {
+        let s = session.clone();
+        crate::ui::controls::app_menu_item_row()
+            .accessibility_label(format!("转换为{label}"))
+            .disabled(composing)
+            .min_h(px(28.0))
+            .px_2()
+            .flex_row()
+            .items_center()
+            .on_select(move || {
+                let state = s.state();
+                let schema = state.schema();
+                let Some((_, start, block, end)) = active_top_level_block(&state) else {
+                    return;
+                };
+                let text = block.text_content();
+                let text_node = if text.is_empty() {
+                    Fragment::empty()
+                } else {
+                    Fragment::from(schema.text(&text, vec![]))
+                };
+                let replacement = match kind {
+                    "heading" => schema.node_type("heading").and_then(|ty| {
+                        let attrs: Attrs = [("level".to_owned(), json!(level.unwrap_or(1)))]
+                            .into_iter()
+                            .collect();
+                        ty.create(Some(attrs), text_node, vec![]).ok()
+                    }),
+                    "blockquote" => schema.node_type("blockquote").and_then(|bq| {
+                        let p = schema
+                            .node_type("paragraph")?
+                            .create(None, text_node, vec![])
+                            .ok()?;
+                        bq.create(None, Fragment::from(p), vec![]).ok()
+                    }),
+                    "callout" => schema.node_type(super::CALLOUT_NODE).and_then(|co| {
+                        let p = schema
+                            .node_type("paragraph")?
+                            .create(None, text_node, vec![])
+                            .ok()?;
+                        let attrs: Attrs = [
+                            ("tone".to_owned(), json!("info")),
+                            ("icon".to_owned(), json!("💡")),
+                        ]
+                        .into_iter()
+                        .collect();
+                        co.create(Some(attrs), Fragment::from(p), vec![]).ok()
+                    }),
+                    "codeBlock" => schema
+                        .node_type("codeBlock")
+                        .and_then(|cb| cb.create(None, text_node, vec![]).ok()),
+                    _ => schema
+                        .node_type("paragraph")
+                        .and_then(|p| p.create(None, text_node, vec![]).ok()),
+                };
+                if let Some(next_node) = replacement {
+                    let mut tr = state.tr();
+                    if tr
+                        .replace_with(start, end, Fragment::from(next_node))
+                        .is_ok()
+                    {
+                        let _ = s.dispatch(tr);
+                        s.focus();
+                    }
+                }
+            })
+            .child(
+                text(label)
+                    .text_size(px(12.0))
+                    .text_color(tokens::fg_primary),
+            )
+            .into_element()
+    };
+
+    let move_up_s = session.clone();
+    let move_down_s = session.clone();
+    let dup_s = session.clone();
+    let del_s = session.clone();
+
+    let action_item = |label: &'static str, s: EditorSession, op: &'static str| {
+        crate::ui::controls::app_menu_item_row()
+            .accessibility_label(label)
+            .disabled(composing)
+            .min_h(px(28.0))
+            .px_2()
+            .flex_row()
+            .items_center()
+            .on_select(move || {
+                let state = s.state();
+                let doc = state.doc();
+                let Some((idx, start, block, end)) = active_top_level_block(&state) else {
+                    return;
+                };
+                let mut tr = state.tr();
+                let ok = match op {
+                    "up" if idx > 0 => {
+                        let prev = doc.child(idx - 1);
+                        let prev_start = start - prev.node_size();
+                        tr.replace_with(prev_start, end, Fragment::from(vec![block, prev.clone()]))
+                            .is_ok()
+                    }
+                    "down" if idx + 1 < doc.child_count() => {
+                        let next = doc.child(idx + 1);
+                        let next_end = end + next.node_size();
+                        tr.replace_with(start, next_end, Fragment::from(vec![next.clone(), block]))
+                            .is_ok()
+                    }
+                    "dup" => tr.insert(end, Fragment::from(block)).is_ok(),
+                    "del" if doc.child_count() > 1 => tr.delete(start, end).is_ok(),
+                    _ => false,
+                };
+                if ok {
+                    let _ = s.dispatch(tr);
+                    s.focus();
+                }
+            })
+            .child(
+                text(label)
+                    .text_size(px(12.0))
+                    .text_color(tokens::fg_primary),
+            )
+            .into_element()
+    };
+
+    editor_ui::format_menu(
+        editor_ui::tool_face(false)
+            .test_id("toolbar-block-actions")
+            .px_1p5()
+            .label("块操作")
+            .disabled(composing)
+            .child(
+                text("块")
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::MEDIUM),
+            )
+            .child(icon(|| Icon::Down, px(11.0)))
+            .child(hint("块转换与操作")),
+        vec![
+            make_convert("正文", "paragraph", None),
+            make_convert("一级标题", "heading", Some(1)),
+            make_convert("二级标题", "heading", Some(2)),
+            make_convert("三级标题", "heading", Some(3)),
+            make_convert("引用", "blockquote", None),
+            make_convert("高亮块", "callout", None),
+            make_convert("代码块", "codeBlock", None),
+            action_item("上移当前块", move_up_s, "up"),
+            action_item("下移当前块", move_down_s, "down"),
+            action_item("复制当前块", dup_s, "dup"),
+            action_item("删除当前块", del_s, "del"),
+        ],
+    )
+}

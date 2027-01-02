@@ -16,14 +16,14 @@ use crate::text_import::{portable_markdown, read_text};
 
 use super::dto::{
     BackupInspectionDto, BookStatsDto, CatalogEntryDto, CatalogNodeDto, ClockSnapshotDto,
-    ConflictResolutionDto, DocumentAssetMetaDto, DocumentBacklinkDto, DocumentDto,
-    DocumentReferenceDto, DocumentRevisionDto, EditorLockInfoDto, EditorLockOutcomeDto,
-    FavoriteEntryDto, FlushAllResultDto, GlobalSearchResultDto, KnowledgeBaseDto,
-    KnowledgeBasePatchDto, LeaveTabCheckDto, MilestoneDto, NewTaskDto, PriorityDto,
-    ProjectBindingDto, ProjectDocsTargetDto, ProjectDto, ProjectPatchDto, PromotionDto,
-    QuickNoteDto, QuickNoteRowDto, RecentDocumentDto, RecentScopeDto, SearchHitDto, SubtaskDto,
-    TagDto, TagUsageDto, TaskAggregateDto, TaskDto, TaskGroupsDto, TaskPatchDto, TaskQueryDto,
-    WorkspaceStatusDto, parse_date, parse_datetime,
+    ConflictResolutionDto, CustomTemplateDto, DocumentAssetMetaDto, DocumentBacklinkDto,
+    DocumentDto, DocumentReferenceDto, DocumentRevisionDto, EditorLockInfoDto,
+    EditorLockOutcomeDto, FavoriteEntryDto, FlushAllResultDto, GlobalSearchResultDto,
+    KnowledgeBaseDto, KnowledgeBasePatchDto, LeaveTabCheckDto, MilestoneDto, NewTaskDto,
+    PriorityDto, ProjectBindingDto, ProjectDocsTargetDto, ProjectDto, ProjectPatchDto,
+    PromotionDto, QuickNoteDto, QuickNoteRowDto, RecentDocumentDto, RecentScopeDto, SearchHitDto,
+    SubtaskDto, TagDto, TagUsageDto, TaskAggregateDto, TaskDto, TaskGroupsDto, TaskPatchDto,
+    TaskQueryDto, WorkspaceStatusDto, parse_date, parse_datetime,
 };
 use super::registry::{
     format_workspace_error, register_workspace, unregister_workspace, with_workspace,
@@ -2140,6 +2140,237 @@ impl KanonWorkspace {
         })?
     }
 
+    /// Lists all user-saved custom Document templates, newest first.
+    pub fn custom_templates(&self) -> Result<Vec<CustomTemplateDto>, String> {
+        with_workspace(self.id, |entry| {
+            Ok(entry
+                .workspace
+                .document_templates()
+                .map_err(format_workspace_error)?
+                .into_iter()
+                .map(Into::into)
+                .collect())
+        })?
+    }
+
+    /// Saves a live Document's Markdown body as a reusable custom template.
+    pub fn save_document_as_template(
+        &mut self,
+        document_id: i64,
+        title: Option<String>,
+    ) -> Result<CustomTemplateDto, String> {
+        with_workspace_mut(self.id, |entry| {
+            let doc = entry
+                .workspace
+                .document(document_id)
+                .map_err(format_workspace_error)?
+                .ok_or_else(|| format!("[NotFound] document {document_id} not found"))?;
+            let draft_override = entry
+                .drafts
+                .iter()
+                .find(|d| d.document_id == document_id)
+                .map(|d| (d.title.clone(), d.body.clone()));
+            let (base_title, body) = draft_override.unwrap_or((doc.title, doc.body));
+            let chosen_title = title
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(base_title.as_str());
+            let created = entry
+                .workspace
+                .create_document_template(chosen_title, &body)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(created.into())
+        })?
+    }
+
+    /// Creates a custom Document template from an explicit title and Markdown body.
+    pub fn create_custom_template(
+        &mut self,
+        title: String,
+        markdown: String,
+    ) -> Result<CustomTemplateDto, String> {
+        with_workspace_mut(self.id, |entry| {
+            let created = entry
+                .workspace
+                .create_document_template(&title, &markdown)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(created.into())
+        })?
+    }
+
+    /// Deletes one user-saved custom Document template by ID.
+    pub fn delete_custom_template(&mut self, template_id: i64) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            entry
+                .workspace
+                .delete_document_template(template_id)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
+    /// Exports every live Document in a Knowledge Base to `destinationDir` preserving
+    /// its Catalog Node directory hierarchy as `.md` or standalone `.html` files.
+    pub async fn export_knowledge_base(
+        this: Instance<Self>,
+        book_id: i64,
+        destination_dir: String,
+        format: String,
+    ) -> Result<u32, String> {
+        let ext = match format.as_str() {
+            "md" => "md",
+            "html" => "html",
+            _ => return Err("[InvalidOperation] 不支持的导出格式".to_owned()),
+        };
+        let id = this.with(|ws| ws.id);
+        let jobs = with_workspace(id, |entry| {
+            let _book = entry
+                .workspace
+                .knowledge_base(book_id)
+                .map_err(format_workspace_error)?
+                .ok_or_else(|| format!("[NotFound] knowledge base {book_id} not found"))?;
+            let outline = entry
+                .workspace
+                .catalog_outline(book_id)
+                .map_err(format_workspace_error)?;
+            let mut node_by_id = std::collections::HashMap::new();
+            for item in &outline {
+                node_by_id.insert(item.node.id, &item.node);
+            }
+            let mut used_paths = std::collections::HashSet::new();
+            let mut exports = Vec::new();
+            for item in &outline {
+                let Some(doc_id) = item.node.document_id else {
+                    continue;
+                };
+                let Some(doc) = entry
+                    .workspace
+                    .document(doc_id)
+                    .map_err(format_workspace_error)?
+                else {
+                    continue;
+                };
+                let mut rel_dirs = Vec::new();
+                let mut parent_cursor = item.node.parent_id;
+                while let Some(pid) = parent_cursor {
+                    if let Some(pnode) = node_by_id.get(&pid) {
+                        rel_dirs.push(sanitize_export_segment(&pnode.title));
+                        parent_cursor = pnode.parent_id;
+                    } else {
+                        break;
+                    }
+                }
+                rel_dirs.reverse();
+                let base_name = sanitize_export_segment(&doc.title);
+                let mut candidate_rel = rel_dirs.clone();
+                let mut suffix = 1_usize;
+                let final_name = loop {
+                    let name = if suffix == 1 {
+                        format!("{base_name}.{ext}")
+                    } else {
+                        format!("{base_name} ({suffix}).{ext}")
+                    };
+                    let mut key = rel_dirs.clone();
+                    key.push(name.clone());
+                    if used_paths.insert(key.join("/")) {
+                        break name;
+                    }
+                    suffix += 1;
+                };
+                candidate_rel.push(final_name);
+
+                let mut tasks = std::collections::HashMap::new();
+                let mut assets = std::collections::HashMap::new();
+                if ext == "html" {
+                    for (task_id, _) in crate::domain::scan_task_card_markers(&doc.body) {
+                        if let Some(agg) = entry
+                            .workspace
+                            .task(task_id)
+                            .map_err(format_workspace_error)?
+                            && agg.task.trashed_at.is_none()
+                        {
+                            tasks.insert(
+                                task_id,
+                                (
+                                    agg.task.title,
+                                    agg.task.status == crate::domain::TaskStatus::Done,
+                                ),
+                            );
+                        }
+                    }
+                    for meta in entry
+                        .workspace
+                        .document_assets(doc_id)
+                        .map_err(format_workspace_error)?
+                    {
+                        let is_safe_raster = matches!(
+                            meta.mime_type.as_str(),
+                            "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp"
+                        );
+                        let data_uri = if is_safe_raster {
+                            entry
+                                .workspace
+                                .document_asset(meta.id)
+                                .map_err(format_workspace_error)?
+                                .map(|full| {
+                                    format!(
+                                        "data:{};base64,{}",
+                                        full.mime_type,
+                                        encode_base64(&full.data)
+                                    )
+                                })
+                        } else {
+                            None
+                        };
+                        assets.insert(
+                            meta.id,
+                            crate::document::ResolvedExportAsset {
+                                file_name: meta.file_name,
+                                byte_size: meta.byte_size,
+                                data_uri,
+                            },
+                        );
+                    }
+                }
+                exports.push((candidate_rel, doc.title, doc.body, tasks, assets));
+            }
+            Ok::<_, String>(exports)
+        })??;
+        let root = PathBuf::from(&destination_dir);
+        let is_html = ext == "html";
+        blocking(move || {
+            std::fs::create_dir_all(&root).map_err(|err| format!("[Io] {err}"))?;
+            let mut count = 0_u32;
+            for (rel, title, body, tasks, assets) in jobs {
+                let mut dest = root.clone();
+                for seg in rel {
+                    dest.push(seg);
+                }
+                if let Some(parent) = dest.parent() {
+                    std::fs::create_dir_all(parent).map_err(|err| format!("[Io] {err}"))?;
+                }
+                let content = if is_html {
+                    render_document_html_with_context(&title, &body, &tasks, &assets)
+                } else {
+                    let mut md = format!("# {title}\n\n{body}");
+                    if !md.ends_with('\n') {
+                        md.push('\n');
+                    }
+                    md
+                };
+                std::fs::write(&dest, content).map_err(|err| format!("[Io] {err}"))?;
+                count += 1;
+            }
+            Ok(count)
+        })
+        .await
+        .map_err(|err| format!("[Internal] knowledge base export task failed: {err}"))?
+    }
+
     /// Exports a committed Document to a safe standalone HTML file on a blocking thread.
     pub async fn export_document_html(
         this: Instance<Self>,
@@ -2622,6 +2853,16 @@ summary { font-weight: 600; cursor: pointer; }
 }
 .kanon-asset .asset-size { color: #656c61; font-size: 0.88em; margin-left: auto; }
 .kanon-asset.is-missing { color: #656c61; font-style: italic; }
+.kanon-math {
+  margin: 0.8em 0;
+  padding: 12px 16px;
+  border: 1px solid #e4e7de;
+  border-radius: 8px;
+  background: #f5f6f1;
+  text-align: center;
+  overflow-x: auto;
+}
+.kanon-math code { background: none; padding: 0; font-size: 0.95em; }
 img { max-width: 100%; border-radius: 6px; }
 @media print {
   body { padding: 0; background: #fff; color: #000; font-size: 13px; }
@@ -2630,6 +2871,25 @@ img { max-width: 100%; border-radius: 6px; }
   a { color: #000; text-decoration: none; }
 }
 "#;
+
+pub(crate) fn sanitize_export_segment(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|ch| {
+            if matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_end_matches(['.', ' ']).trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        "未命名".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
 
 pub(crate) fn encode_base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -2795,6 +3055,15 @@ mod tests {
         assert!(html.contains("class=\"kanon-asset\""));
         assert!(html.contains("spec.pdf"));
         assert!(html.contains("2.0 KB"));
+    }
+
+    #[test]
+    fn html_export_renders_math_block_and_sanitizes_segments() {
+        let html = render_document_html("公式文档", "```math\nE = mc^2\n```");
+        assert!(html.contains("class=\"kanon-math\""));
+        assert!(html.contains("$$E = mc^2$$"));
+        assert_eq!(sanitize_export_segment("a/b:c*d?"), "a_b_c_d_");
+        assert_eq!(sanitize_export_segment(".."), "未命名");
     }
 
     #[test]

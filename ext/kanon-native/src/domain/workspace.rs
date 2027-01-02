@@ -174,6 +174,16 @@ pub struct Document {
     pub version: i64,
 }
 
+/// User-saved custom Document template stored in `document_templates`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentTemplate {
+    pub id: i64,
+    pub title: String,
+    pub markdown: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 /// Metadata for one local image or attachment BLOB stored in `document_assets`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentAssetMeta {
@@ -1759,6 +1769,64 @@ impl Workspace {
         )?;
         if changed == 0 {
             return Err(WorkspaceError::NotFound(format!("revision {revision_id}")));
+        }
+        Ok(())
+    }
+
+    /// Lists all user-saved custom Document templates, newest first.
+    pub fn document_templates(&self) -> Result<Vec<DocumentTemplate>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, markdown, created_at, updated_at \
+             FROM document_templates ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(DocumentTemplate {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                markdown: row.get(2)?,
+                created_at: row.get(3)?,
+                updated_at: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// Creates a user-saved custom Document template.
+    pub fn create_document_template(
+        &mut self,
+        title: &str,
+        markdown: &str,
+    ) -> Result<DocumentTemplate> {
+        let clean_title = title.trim().to_owned();
+        if clean_title.is_empty() {
+            return Err(WorkspaceError::InvalidOperation(
+                "template title must not be empty".to_owned(),
+            ));
+        }
+        let now = self.stamp();
+        self.conn.execute(
+            "INSERT INTO document_templates (title, markdown, created_at, updated_at) \
+             VALUES (?, ?, ?, ?)",
+            params![clean_title, markdown, now, now],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        Ok(DocumentTemplate {
+            id,
+            title: clean_title,
+            markdown: markdown.to_owned(),
+            created_at: now.clone(),
+            updated_at: now,
+        })
+    }
+
+    /// Deletes one user-saved custom Document template by ID.
+    pub fn delete_document_template(&mut self, template_id: i64) -> Result<()> {
+        let changed = self.conn.execute(
+            "DELETE FROM document_templates WHERE id = ?",
+            params![template_id],
+        )?;
+        if changed == 0 {
+            return Err(WorkspaceError::NotFound(format!("template {template_id}")));
         }
         Ok(())
     }

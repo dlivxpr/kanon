@@ -1285,6 +1285,10 @@ fn reading_canvas(
                                     export_asset: export_asset_sig,
                                     nonce: emit_nonce,
                                 }),
+                            )
+                            .with(
+                                super::MATH_NODE,
+                                Arc::new(super::blocks::CanvasMathBlockView { editable: false }),
                             ),
                     );
                     let headings = extract_headings(session.state().doc());
@@ -1390,6 +1394,10 @@ fn editing_canvas(
                     export_asset: export_asset_sig,
                     nonce: emit_nonce,
                 }),
+            )
+            .with(
+                super::MATH_NODE,
+                Arc::new(super::blocks::CanvasMathBlockView { editable: true }),
             ),
     );
     let outline_session = session.clone();
@@ -1706,6 +1714,7 @@ fn editing_canvas(
                                     editor_events,
                                     body_focused,
                                     composing,
+                                    link_open,
                                     move || open_card_picker(true),
                                     open_asset_picker,
                                 ))
@@ -2501,6 +2510,10 @@ fn toolbar(
             link_open,
             composing,
         ))
+        .child(super::blocks::block_actions_menu(
+            session.clone(),
+            composing,
+        ))
         .child(dynamic(move || {
             if compact.get() {
                 editor_ui::format_menu(
@@ -2939,6 +2952,7 @@ fn caret_bubble_menu(
     editor_events: Signal<u64>,
     focused: Signal<bool>,
     composing: Memo<bool>,
+    link_open: Signal<bool>,
     open_task_picker: impl Fn() + Copy + 'static,
     open_asset_picker: impl Fn(bool) + Copy + 'static,
 ) -> impl IntoElement {
@@ -3035,7 +3049,73 @@ fn caret_bubble_menu(
         });
     });
 
+    let slash_active_session = session.clone();
+    let sel_session = session.clone();
+    let show_selection_bar = computed(move || {
+        editor_events.get();
+        if !focused.get() || composing.get() || show_mention.get() {
+            return false;
+        }
+        let state = sel_session.state();
+        let slash_on =
+            suggestion_state(&slash_active_session.state(), SLASH_KEY).is_some_and(|s| s.active);
+        !slash_on && !state.selection().empty()
+    });
+    let bubble_session = session.clone();
+
     view()
+        .child(when(show_selection_bar, move || {
+            let toggle = |label: &'static str, glyph: Icon, mark_name: &'static str| {
+                let s = bubble_session.clone();
+                let check = bubble_session.clone();
+                editor_ui::format_button(
+                    label,
+                    glyph,
+                    move || {
+                        editor_events.get();
+                        check.is_active(Some(mark_name), None)
+                    },
+                    move || composing.get(),
+                    move || {
+                        if let Some(ty) = s.state().schema().mark_type(mark_name) {
+                            s.run(&toggle_mark(ty, None, true));
+                            s.focus();
+                        }
+                    },
+                )
+            };
+            let clear_s = bubble_session.clone();
+            crate::ui::controls::popup_surface(view())
+                .test_id("document-selection-bubble")
+                .flex_row()
+                .items_center()
+                .gap_0p5()
+                .px_1p5()
+                .py_1()
+                .child(toggle("加粗", Icon::Bold, "bold"))
+                .child(toggle("斜体", Icon::Italic, "italic"))
+                .child(toggle("下划线", Icon::Underline, "underline"))
+                .child(toggle("删除线", Icon::Strike, "strike"))
+                .child(toggle("行内代码", Icon::Code, "code"))
+                .child(toggle("高亮", Icon::Palette, "highlight"))
+                .child(editor_ui::format_button(
+                    "插入链接",
+                    Icon::Links,
+                    move || link_open.get(),
+                    move || composing.get(),
+                    move || link_open.set(true),
+                ))
+                .child(editor_ui::format_button(
+                    "清除格式",
+                    Icon::ClearFormat,
+                    || false,
+                    move || composing.get(),
+                    move || {
+                        clear_s.run(&chain(vec![tiptap::unset_all_marks()]));
+                        clear_s.focus();
+                    },
+                ))
+        }))
         .child(when(show_mention, move || {
             editor_ui::slash_popup(dynamic(move || {
                 let rows = mention_items_memo.with(|rows| {

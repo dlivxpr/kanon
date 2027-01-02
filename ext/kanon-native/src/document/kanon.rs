@@ -27,6 +27,10 @@ pub(crate) const ASSET_NODE: &str = "assetCard";
 /// `tone` and `icon` attrs).
 pub(crate) const CALLOUT_NODE: &str = "callout";
 
+/// The LaTeX display math block node (`group: "block"`, atom carrying `tex`).
+/// Serializes as a fenced `math` code block for 100% lossless Markdown round-trip.
+pub(crate) const MATH_NODE: &str = "mathBlock";
+
 /// The inline `@` mention node (the stock tiptap mention).
 pub(crate) const MENTION_NODE: &str = "mention";
 
@@ -61,6 +65,17 @@ pub(crate) fn callout_spec() -> NodeSpec {
     let mut icon_attr = nsh_base::rich_editor::model::AttrSpec::default();
     icon_attr.default = Some(json!("💡"));
     spec.attrs = vec![("tone".into(), tone_attr), ("icon".into(), icon_attr)];
+    spec
+}
+
+/// The block node spec of a LaTeX display math formula block.
+pub(crate) fn math_block_spec() -> NodeSpec {
+    let mut spec = NodeSpec::default();
+    spec.group = Some("block".into());
+    spec.atom = true;
+    let mut tex_attr = nsh_base::rich_editor::model::AttrSpec::default();
+    tex_attr.default = Some(json!(""));
+    spec.attrs = vec![("tex".into(), tex_attr)];
     spec
 }
 
@@ -303,6 +318,20 @@ pub(crate) fn materialize_markers(schema: &Schema, doc: &Node) -> Node {
 
 fn materialize_node(schema: &Schema, node: &Node, top_level: bool) -> Node {
     if node.ty().name() == "codeBlock" {
+        if node
+            .attrs()
+            .get("language")
+            .and_then(Value::as_str)
+            .is_some_and(|l| l.eq_ignore_ascii_case("math"))
+            && let Some(ty) = schema.node_type(MATH_NODE)
+        {
+            let attrs: Attrs = [("tex".to_owned(), json!(node.text_content()))]
+                .into_iter()
+                .collect();
+            if let Ok(math) = ty.create(Some(attrs), Fragment::empty(), vec![]) {
+                return math;
+            }
+        }
         return node.clone();
     }
     if node.ty().name() == "paragraph" {
@@ -474,6 +503,25 @@ pub(crate) fn dematerialize_markers(schema: &Schema, doc: &Node) -> Node {
 fn dematerialize_node(schema: &Schema, node: &Node) -> Node {
     if node.ty().name() == "codeBlock" {
         return node.clone();
+    }
+    if node.ty().name() == MATH_NODE {
+        let tex = node
+            .attrs()
+            .get("tex")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let code_ty = schema.node_type("codeBlock").expect("the codeBlock type");
+        let attrs: Attrs = [("language".to_owned(), json!("math"))]
+            .into_iter()
+            .collect();
+        let content = if tex.is_empty() {
+            Fragment::empty()
+        } else {
+            Fragment::from(schema.text(tex, vec![]))
+        };
+        return code_ty
+            .create(Some(attrs), content, vec![])
+            .expect("a math codeBlock builds");
     }
     if node.text().is_some() {
         return dematerialize_text(schema, node);
@@ -709,6 +757,15 @@ mod tests {
                 })
         });
         assert!(has_hl, "highlight lost in paragraph: {:?}", p.to_json());
+    }
+
+    #[test]
+    fn math_block_round_trips_as_fenced_math_code_block() {
+        let body = "前言\n\n```math\nE = mc^2\n```";
+        let session = build_session(body, NodeViews::new());
+        let names = node_names(session.state().doc());
+        assert!(names.contains(&MATH_NODE.to_owned()), "got {names:?}");
+        assert_eq!(doc_markdown(&session), body);
     }
 
     #[test]

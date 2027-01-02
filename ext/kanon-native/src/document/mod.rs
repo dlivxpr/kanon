@@ -32,7 +32,7 @@ pub(crate) const MENTION_KEY: &str = "mention";
 pub(crate) const SEARCH_MATCH_CLASS: &str = "bg-(--warning-soft) rounded-sm";
 pub(crate) const SEARCH_ACTIVE_MATCH_CLASS: &str =
     "bg-(--accent-soft) text-(--accent-ink) rounded-sm";
-pub(crate) use kanon::{ASSET_NODE, CALLOUT_NODE, CARD_NODE};
+pub(crate) use kanon::{ASSET_NODE, CALLOUT_NODE, CARD_NODE, MATH_NODE};
 
 /// Resolved local asset metadata (and optional `data:` URI for images) used
 /// when exporting a Document to standalone HTML.
@@ -96,6 +96,7 @@ fn build_extensions(reading: bool) -> ExtensionManager {
         Extension::node(kanon::CARD_NODE, |_| kanon::card_spec()),
         Extension::node(kanon::ASSET_NODE, |_| kanon::asset_card_spec()),
         Extension::node(kanon::CALLOUT_NODE, |_| kanon::callout_spec()),
+        Extension::node(kanon::MATH_NODE, |_| kanon::math_block_spec()),
         Extension::node(kanon::MENTION_NODE, |_| {
             mention_node(kanon::MENTION_NODE, "@").1
         }),
@@ -606,6 +607,17 @@ fn render_export_node(
                 )),
                 None => out.push_str("<div class=\"kanon-asset is-missing\">附件已移除</div>\n"),
             }
+        }
+        kanon::MATH_NODE => {
+            let tex = node
+                .attrs()
+                .get("tex")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            out.push_str(&format!(
+                "<div class=\"kanon-math\"><code>$${}$$</code></div>\n",
+                escape_html(tex)
+            ));
         }
         kanon::CARD_NODE => {
             let task_id = node

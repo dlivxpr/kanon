@@ -2,7 +2,7 @@ import type { CatalogEntryDto, CatalogNodeDto } from "kanon-native";
 import { computed, type InputRef, List, type ListRef, signal, Text, untracked, View } from "nsh";
 import { FileDialog, isAvailable } from "nsh/desktop";
 
-import { exportDocumentFile } from "../document/export";
+import { exportDocumentFile, exportKnowledgeBaseFolder } from "../document/export";
 import {
   activeTab,
   fallbackTabsForTrashedBook,
@@ -767,6 +767,23 @@ export function CatalogSidebar(props: {
               bookMenuOpen.set(false);
               dismissOverlay();
               openOrFocus({ kind: "book", id: props.bookId });
+            }}
+          />
+          <MenuSeparator />
+          <MenuItem
+            label="导出知识库 (Markdown)…"
+            onSelect={() => {
+              bookMenuOpen.set(false);
+              const name = workspaceInstance()?.knowledgeBase(props.bookId)?.name ?? "知识库";
+              void exportKnowledgeBaseFolder(props.bookId, name, "md", (msg) => notice.set(msg));
+            }}
+          />
+          <MenuItem
+            label="导出知识库 (HTML)…"
+            onSelect={() => {
+              bookMenuOpen.set(false);
+              const name = workspaceInstance()?.knowledgeBase(props.bookId)?.name ?? "知识库";
+              void exportKnowledgeBaseFolder(props.bookId, name, "html", (msg) => notice.set(msg));
             }}
           />
           <MenuSeparator />

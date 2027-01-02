@@ -3599,3 +3599,22 @@ fn document_assets_crud_duplicate_rewriting_and_backup_round_trip() {
     assert_eq!(restored.document_assets(doc.id).unwrap().len(), 1);
     assert!(restored.delete_document_asset(file_meta.id).is_err());
 }
+
+#[test]
+fn custom_document_templates_crud() {
+    let (mut ws, _path, _clock) = workspace_at("doc-templates-v6", "2026-11-20 09:00");
+    assert!(ws.create_document_template("   ", "body").is_err());
+    let t1 = ws
+        .create_document_template("周报模板", "# 本周进展\n\n- 完成事项")
+        .unwrap();
+    let t2 = ws
+        .create_document_template("复盘模板", "# 复盘\n\n- 问题")
+        .unwrap();
+    let list = ws.document_templates().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].id, t2.id);
+    assert_eq!(list[1].id, t1.id);
+    ws.delete_document_template(t1.id).unwrap();
+    assert_eq!(ws.document_templates().unwrap().len(), 1);
+    assert!(ws.delete_document_template(t1.id).is_err());
+}

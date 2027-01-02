@@ -23,6 +23,7 @@ enum Block {
     Quote,
     Callout,
     Code,
+    Math,
     Table,
     Details,
     Image,
@@ -52,6 +53,7 @@ const GROUPS: [(&str, &[Block]); 3] = [
         &[
             Block::Table,
             Block::Code,
+            Block::Math,
             Block::Details,
             Block::Image,
             Block::Attachment,
@@ -79,6 +81,7 @@ impl Block {
                 "callout alert note tip warning glk",
             ),
             Self::Code => ("代码块", Icon::CodeBlock, "code dmk"),
+            Self::Math => ("数学公式", Icon::Code, "math latex formula tex gs"),
             Self::Table => ("表格", Icon::Table, "table bg"),
             Self::Details => ("折叠块", Icon::Down, "details toggle fold collapse zdk"),
             Self::Image => ("图片", Icon::Image, "image img photo tp"),
@@ -112,6 +115,7 @@ impl Block {
                 "content": [p()]
             }),
             Self::Code => json!({"type": "codeBlock"}),
+            Self::Math => json!({"type": super::MATH_NODE, "attrs": { "tex": "E = mc^2" }}),
             Self::Table => {
                 let cell = |kind| json!({"type": kind, "content": [p()]});
                 let row = |kind| json!({"type": "tableRow", "content": [cell(kind), cell(kind)]});

@@ -705,6 +705,33 @@ impl From<Document> for DocumentDto {
     }
 }
 
+/// User-saved custom Document template stored in SQLite.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct CustomTemplateDto {
+    /// Unique custom template identifier.
+    pub id: i64,
+    /// Display title of the template.
+    pub title: String,
+    /// Saved Markdown body inserted when creating a Document from this template.
+    pub markdown: String,
+    /// Creation timestamp (`YYYY-MM-DD HH:MM`).
+    pub created_at: String,
+    /// Last update timestamp (`YYYY-MM-DD HH:MM`).
+    pub updated_at: String,
+}
+
+impl From<crate::domain::DocumentTemplate> for CustomTemplateDto {
+    fn from(t: crate::domain::DocumentTemplate) -> Self {
+        Self {
+            id: t.id,
+            title: t.title,
+            markdown: t.markdown,
+            created_at: t.created_at,
+            updated_at: t.updated_at,
+        }
+    }
+}
+
 /// Metadata for a local image or attachment BLOB stored inside SQLite.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct DocumentAssetMetaDto {

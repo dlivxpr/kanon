@@ -181,3 +181,25 @@ fn bridge_document_assets_save_list_and_delete() {
     ws.delete_document_asset(saved.id).expect("delete asset");
     assert!(ws.list_document_assets(doc.id).expect("empty").is_empty());
 }
+
+#[test]
+fn bridge_custom_templates_round_trip() {
+    let mut ws = KanonWorkspace::open_in_memory(Some("2026-11-20 09:00".to_owned())).expect("ws");
+    let book = ws.create_knowledge_base("模板库".to_owned()).expect("book");
+    let doc = ws
+        .create_document_with_body(
+            book.id,
+            None,
+            "评审清单".to_owned(),
+            "- [ ] 检查边界".to_owned(),
+        )
+        .expect("doc");
+    let saved = ws
+        .save_document_as_template(doc.id, None)
+        .expect("save template");
+    assert_eq!(saved.title, "评审清单");
+    assert_eq!(saved.markdown, "- [ ] 检查边界");
+    assert_eq!(ws.custom_templates().expect("list").len(), 1);
+    ws.delete_custom_template(saved.id).expect("delete");
+    assert!(ws.custom_templates().expect("empty").is_empty());
+}
