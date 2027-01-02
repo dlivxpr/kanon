@@ -1407,30 +1407,20 @@ fn editing_canvas(
             if last_asset_nonce.replace(nonce) == nonce {
                 return;
             }
-            let p = std::path::PathBuf::from(&path);
-            let Ok(meta) = std::fs::metadata(&p) else {
-                return;
-            };
-            if meta.len() as usize > crate::domain::MAX_DOCUMENT_ASSET_BYTES {
-                return;
-            }
-            let Ok(bytes) = std::fs::read(&p) else {
-                return;
-            };
-            let file_name = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("attachment")
-                .to_owned();
-            let mime = crate::bridge::workspace::mime_from_extension(&p);
-            if let Some(saved) = backend.save_asset(document_id, &file_name, mime, &bytes) {
-                super::blocks::insert_asset_node(
-                    &asset_session,
-                    saved.id,
-                    &saved.file_name,
-                    &saved.mime_type,
-                );
-            }
+            let asset_session = asset_session.clone();
+            untracked(|| {
+                if let Ok((file_name, mime, bytes)) =
+                    crate::bridge::workspace::read_asset_file(&path)
+                    && let Some(saved) = backend.save_asset(document_id, &file_name, mime, &bytes)
+                {
+                    super::blocks::insert_asset_node(
+                        &asset_session,
+                        saved.id,
+                        &saved.file_name,
+                        &saved.mime_type,
+                    );
+                }
+            });
         });
     }
     {
@@ -1531,20 +1521,7 @@ fn editing_canvas(
             }
         },
     );
-    effect(move || {
-        if painter_marks.get().is_none() {
-            return;
-        }
-        on_key_with(
-            "escape",
-            KeyOptions {
-                when: When::Always,
-                over_focused: OverFocused::Always,
-                ..Default::default()
-            },
-            move |_| painter_marks.set(None),
-        );
-    });
+    // Format painter Escape binding mounts only while active and no bar/picker owns Escape.
 
     let finish_if_available = move || {
         if !composing.get_untracked()
@@ -1610,6 +1587,26 @@ fn editing_canvas(
         .flex_1()
         .min_h(px(0.0))
         .flex_col()
+        .child(when(
+            move || {
+                painter_marks.with(Option::is_some)
+                    && !find.open.get()
+                    && !card_picker_open.get()
+                    && !link_open.get()
+            },
+            move || {
+                on_key_with(
+                    "escape",
+                    KeyOptions {
+                        when: When::Always,
+                        over_focused: OverFocused::Always,
+                        ..Default::default()
+                    },
+                    move |_| painter_marks.set(None),
+                );
+                view().hidden()
+            },
+        ))
         .child(toolbar(
             session.clone(),
             editor_events,
@@ -2367,15 +2364,31 @@ fn toolbar(
     )
     .toggle("codeBlock");
     let table = FormatAction::new("表格", Icon::Table, insert_table(3, 2, true));
+    let sink_list = nsh_base::rich_editor::commands::sink_list_item(node("listItem"));
+    let sink_task = nsh_base::rich_editor::commands::sink_list_item(node("taskItem"));
     let indent = FormatAction::new(
         "增加缩进",
         Icon::Indent,
-        nsh_base::rich_editor::commands::sink_list_item(node("listItem")),
+        command(move |state, dispatch| {
+            if sink_list(state, None) {
+                sink_list(state, dispatch)
+            } else {
+                sink_task(state, dispatch)
+            }
+        }),
     );
+    let lift_list = nsh_base::rich_editor::commands::lift_list_item(node("listItem"));
+    let lift_task = nsh_base::rich_editor::commands::lift_list_item(node("taskItem"));
     let outdent = FormatAction::new(
         "减少缩进",
         Icon::Outdent,
-        nsh_base::rich_editor::commands::lift_list_item(node("listItem")),
+        command(move |state, dispatch| {
+            if lift_list(state, None) {
+                lift_list(state, dispatch)
+            } else {
+                lift_task(state, dispatch)
+            }
+        }),
     );
     let clear = FormatAction::new(
         "清除格式",
@@ -2414,7 +2427,19 @@ fn toolbar(
                 return;
             }
             let state = painter_session.state();
-            let marks = state.selection().resolved_from().marks();
+            let sel = state.selection();
+            let mut captured = None;
+            if !sel.empty() {
+                state
+                    .doc()
+                    .nodes_between(sel.from(), sel.to(), &mut |node: &Node, _, _, _| {
+                        if captured.is_none() && node.is_text() {
+                            captured = Some(node.marks().to_vec());
+                        }
+                        captured.is_none()
+                    });
+            }
+            let marks = captured.unwrap_or_else(|| sel.resolved_from().marks());
             painter_marks.set(Some(marks));
         },
     );
@@ -2936,12 +2961,13 @@ fn caret_bubble_menu(
             })
         })
     });
-    let mention_selected = linked_signal(move || {
+    let mention_query = computed(move || {
         mention_suggestion.with(|s| {
-            let _ = s.as_ref().and_then(|x| x.query.as_deref());
-            0_usize
+            s.as_ref()
+                .map(|x| x.query.as_deref().unwrap_or("").to_owned())
         })
     });
+    let mention_selected = linked_signal(move || mention_query.with(|_| 0_usize));
     let show_mention = computed(move || {
         focused.get() && !composing.get() && !mention_items_memo.with(Vec::is_empty)
     });

@@ -221,7 +221,7 @@ pub(crate) fn escape_html(input: &str) -> String {
     out
 }
 
-fn safe_url(raw: &str, allow_mailto: bool) -> Option<&str> {
+pub(super) fn safe_url(raw: &str, allow_mailto: bool) -> Option<&str> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.starts_with("//") {
         return None;

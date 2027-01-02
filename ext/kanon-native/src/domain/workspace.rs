@@ -1543,7 +1543,7 @@ impl Workspace {
             if trimmed.is_empty() {
                 "application/octet-stream".to_owned()
             } else {
-                trimmed.to_owned()
+                trimmed.to_ascii_lowercase()
             }
         };
         let now = self.stamp();

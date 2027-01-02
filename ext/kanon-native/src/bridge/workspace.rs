@@ -2075,21 +2075,7 @@ impl KanonWorkspace {
         document_id: i64,
         source_path: String,
     ) -> Result<DocumentAssetMetaDto, String> {
-        let path = PathBuf::from(&source_path);
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("attachment")
-            .to_owned();
-        let meta = std::fs::metadata(&path).map_err(|err| format!("[Io] {err}"))?;
-        if meta.len() as usize > crate::domain::MAX_DOCUMENT_ASSET_BYTES {
-            return Err(format!(
-                "[InvalidOperation] 文件大小超过 {} MB 上限",
-                crate::domain::MAX_DOCUMENT_ASSET_BYTES / (1024 * 1024)
-            ));
-        }
-        let bytes = std::fs::read(&path).map_err(|err| format!("[Io] {err}"))?;
-        let mime = mime_from_extension(&path);
+        let (file_name, mime, bytes) = read_asset_file(&source_path)?;
         with_workspace_mut(self.id, |entry| {
             let stored = entry
                 .workspace
@@ -2190,7 +2176,11 @@ impl KanonWorkspace {
                 .document_assets(document_id)
                 .map_err(format_workspace_error)?
             {
-                let data_uri = if meta.mime_type.starts_with("image/") {
+                let is_safe_raster = matches!(
+                    meta.mime_type.as_str(),
+                    "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp"
+                );
+                let data_uri = if is_safe_raster {
                     entry
                         .workspace
                         .document_asset(meta.id)
@@ -2692,6 +2682,31 @@ pub(crate) fn mime_from_extension(path: &std::path::Path) -> &'static str {
         Some("pptx") => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         _ => "application/octet-stream",
     }
+}
+
+pub(crate) fn read_asset_file(path_str: &str) -> Result<(String, &'static str, Vec<u8>), String> {
+    if path_str.trim().is_empty() {
+        return Err("[InvalidOperation] 文件路径不能为空".to_owned());
+    }
+    let path = PathBuf::from(path_str);
+    let meta = std::fs::metadata(&path).map_err(|err| format!("[Io] {err}"))?;
+    if !meta.is_file() {
+        return Err("[InvalidOperation] 请选择有效的本地文件".to_owned());
+    }
+    if meta.len() as usize > crate::domain::MAX_DOCUMENT_ASSET_BYTES {
+        return Err(format!(
+            "[InvalidOperation] 文件大小超过 {} MB 上限",
+            crate::domain::MAX_DOCUMENT_ASSET_BYTES / (1024 * 1024)
+        ));
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("attachment")
+        .to_owned();
+    let bytes = std::fs::read(&path).map_err(|err| format!("[Io] {err}"))?;
+    let mime = mime_from_extension(&path);
+    Ok((file_name, mime, bytes))
 }
 
 fn render_document_html_with_context(

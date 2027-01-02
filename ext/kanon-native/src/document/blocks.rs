@@ -401,13 +401,12 @@ impl NodeView for CanvasImageView {
             })
         };
         let resolved = computed(move || {
+            backend.revision.get();
             let raw = src.get();
             if let Some(asset_id) = parse_asset_url(&raw) {
                 backend.asset_data_uri(asset_id)
-            } else if raw.is_empty() {
-                None
             } else {
-                Some(raw)
+                super::safe_url(&raw, false).map(str::to_owned)
             }
         });
 
@@ -508,11 +507,14 @@ impl NodeView for CanvasAssetCardView {
                                 .tabular_nums()
                                 .text_color(tokens::fg_muted),
                         )
-                        .child(app_button(ButtonKind::Soft, "另存为", move || {
-                            let next = nonce.get_untracked().wrapping_add(1);
-                            nonce.set(next);
-                            export_asset.set(Some((asset_id, save_name.clone(), next)));
-                        }))
+                        .child(
+                            app_button(ButtonKind::Soft, "另存为", move || {
+                                let next = nonce.get_untracked().wrapping_add(1);
+                                nonce.set(next);
+                                export_asset.set(Some((asset_id, save_name.clone(), next)));
+                            })
+                            .accessibility_label("另存为附件"),
+                        )
                         .into_element()
                 }
                 None => text("附件已移除")
@@ -618,15 +620,18 @@ pub(super) fn color_popover(session: EditorSession, composing: Memo<bool>) -> im
                                 })
                                 .child(hint(name))
                         }))
-                        .child(app_button(ButtonKind::Soft, "默认", move || {
-                            if let Some(ty) =
-                                clear_fg_session.state().schema().mark_type("textStyle")
-                            {
-                                clear_fg_session.run(&tiptap::unset_mark(ty, false));
-                                clear_fg_session.focus();
-                            }
-                            open.set(false);
-                        })),
+                        .child(
+                            app_button(ButtonKind::Soft, "默认", move || {
+                                if let Some(ty) =
+                                    clear_fg_session.state().schema().mark_type("textStyle")
+                                {
+                                    clear_fg_session.run(&tiptap::unset_mark(ty, false));
+                                    clear_fg_session.focus();
+                                }
+                                open.set(false);
+                            })
+                            .accessibility_label("恢复默认文字颜色"),
+                        ),
                 )
                 .child(
                     text("背景高亮")
@@ -659,15 +664,18 @@ pub(super) fn color_popover(session: EditorSession, composing: Memo<bool>) -> im
                                 })
                                 .child(hint(name))
                         }))
-                        .child(app_button(ButtonKind::Soft, "清除", move || {
-                            if let Some(ty) =
-                                clear_hl_session.state().schema().mark_type("highlight")
-                            {
-                                clear_hl_session.run(&tiptap::unset_mark(ty, false));
-                                clear_hl_session.focus();
-                            }
-                            open.set(false);
-                        })),
+                        .child(
+                            app_button(ButtonKind::Soft, "清除", move || {
+                                if let Some(ty) =
+                                    clear_hl_session.state().schema().mark_type("highlight")
+                                {
+                                    clear_hl_session.run(&tiptap::unset_mark(ty, false));
+                                    clear_hl_session.focus();
+                                }
+                                open.set(false);
+                            })
+                            .accessibility_label("清除背景高亮"),
+                        ),
                 ),
         )
 }
@@ -727,19 +735,6 @@ pub(super) fn align_menu(session: EditorSession, composing: Memo<bool>) -> impl 
     )
 }
 
-fn is_safe_link_href(raw: &str) -> bool {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.starts_with("//") {
-        return false;
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    lower.starts_with("http://")
-        || lower.starts_with("https://")
-        || lower.starts_with("mailto:")
-        || trimmed.starts_with('#')
-        || trimmed.starts_with('/')
-}
-
 /// Hyperlink insert/edit popover (bound to `mod+shift+k`, preserving `mod+k` for global search).
 pub(super) fn link_popover(
     session: EditorSession,
@@ -757,7 +752,7 @@ pub(super) fn link_popover(
 
     let apply = stored(move || {
         let raw_url = href.get_untracked().trim().to_owned();
-        if !is_safe_link_href(&raw_url) {
+        if super::safe_url(&raw_url, true).is_none() {
             err.set(Some(
                 "请输入以 https://、http://、mailto:、# 或 / 开头的有效链接".into(),
             ));
@@ -770,26 +765,40 @@ pub(super) fn link_popover(
         };
         let attrs: Attrs = [("href".to_owned(), json!(raw_url))].into_iter().collect();
         let custom_label = label.get_untracked().trim().to_owned();
-        if state.selection().empty() && !custom_label.is_empty() {
+        let sel = state.selection();
+        if sel.empty() {
             let Ok(mark) = link_ty.create(Some(attrs)) else {
                 return;
             };
-            let node = state.schema().text(&custom_label, vec![mark]);
+            let display = if custom_label.is_empty() {
+                raw_url.as_str()
+            } else {
+                custom_label.as_str()
+            };
+            let node = state.schema().text(display, vec![mark]);
             apply_session.run(&tiptap::insert_content(
                 Fragment::from(node),
                 Default::default(),
             ));
-        } else if !state.selection().empty() {
-            apply_session.run(&tiptap::set_mark(link_ty, attrs));
         } else {
-            let Ok(mark) = link_ty.create(Some(attrs)) else {
-                return;
-            };
-            let node = state.schema().text(&raw_url, vec![mark]);
-            apply_session.run(&tiptap::insert_content(
-                Fragment::from(node),
-                Default::default(),
-            ));
+            let current_text = state
+                .doc()
+                .text_between(sel.from(), sel.to(), Some(" "), None);
+            if !custom_label.is_empty() && custom_label != current_text {
+                let Ok(mark) = link_ty.create(Some(attrs)) else {
+                    return;
+                };
+                let node = state.schema().text(&custom_label, vec![mark]);
+                let mut tr = state.tr();
+                if tr
+                    .replace_with(sel.from(), sel.to(), Fragment::from(node))
+                    .is_ok()
+                {
+                    let _ = apply_session.dispatch(tr);
+                }
+            } else {
+                apply_session.run(&tiptap::set_mark(link_ty, attrs));
+            }
         }
         open.set(false);
         apply_session.focus();

@@ -266,15 +266,15 @@ fn parse_styled_run(text: &str) -> Option<(&str, String, usize)> {
     Some((spec, unescaped, byte_len))
 }
 
-fn strip_leading_align(schema: &Schema, node: &Node) -> (Option<&'static str>, Node) {
+fn strip_leading_align(schema: &Schema, node: &Node) -> Node {
     let Some(first) = node.content().first_child() else {
-        return (None, node.clone());
+        return node.clone();
     };
     let Some(raw) = first.text() else {
-        return (None, node.clone());
+        return node.clone();
     };
     let Some((align, consumed)) = parse_align_prefix(raw) else {
-        return (None, node.clone());
+        return node.clone();
     };
     let mut children = Vec::with_capacity(node.child_count());
     let remainder = &raw[consumed..];
@@ -286,11 +286,9 @@ fn strip_leading_align(schema: &Schema, node: &Node) -> (Option<&'static str>, N
     }
     let mut attrs = node.attrs().clone();
     attrs.insert("textAlign".to_owned(), json!(align));
-    let updated = node
-        .ty()
+    node.ty()
         .create(Some(attrs), Fragment::from(children), node.marks().to_vec())
-        .unwrap_or_else(|_| node.clone());
-    (Some(align), updated)
+        .unwrap_or_else(|_| node.clone())
 }
 
 /// Swaps archive markers in the parsed `doc` for editor nodes and marks.
@@ -304,9 +302,13 @@ pub(crate) fn materialize_markers(schema: &Schema, doc: &Node) -> Node {
 }
 
 fn materialize_node(schema: &Schema, node: &Node, top_level: bool) -> Node {
-    if top_level && node.ty().name() == "paragraph" {
+    if node.ty().name() == "codeBlock" {
+        return node.clone();
+    }
+    if node.ty().name() == "paragraph" {
         let raw = node.text_content();
-        if let Some(task_id) = parse_task_card_marker(&raw)
+        if top_level
+            && let Some(task_id) = parse_task_card_marker(&raw)
             && let Some(ty) = schema.node_type(CARD_NODE)
         {
             let attrs: Attrs = [("taskId".to_owned(), json!(task_id))]
@@ -365,7 +367,7 @@ fn materialize_node(schema: &Schema, node: &Node, top_level: bool) -> Node {
         }
     }
     let aligned_node = if matches!(node.ty().name(), "paragraph" | "heading") {
-        strip_leading_align(schema, node).1
+        strip_leading_align(schema, node)
     } else {
         node.clone()
     };
@@ -470,6 +472,9 @@ pub(crate) fn dematerialize_markers(schema: &Schema, doc: &Node) -> Node {
 }
 
 fn dematerialize_node(schema: &Schema, node: &Node) -> Node {
+    if node.ty().name() == "codeBlock" {
+        return node.clone();
+    }
     if node.text().is_some() {
         return dematerialize_text(schema, node);
     }
@@ -628,7 +633,7 @@ mod tests {
     #[test]
     fn callout_asset_card_rich_marks_and_alignment_round_trip_losslessly() {
         let body = [
-            "@align{center} # 居中标题",
+            "# @align{center} 居中标题",
             "",
             "> [!callout:warning:⚠️]",
             ">",
@@ -637,6 +642,10 @@ mod tests {
             "@asset(12)",
             "",
             "普通 **@s{u;c=#b92e2d}(红字下划线)** 和 @s{hl=#fff6d9}(高亮) 以及 @s{sup}(2) @s{sub}(n)",
+            "",
+            "```md",
+            "@m{task:1}(literal) @s{u}(literal)",
+            "```",
         ]
         .join("\n");
 
@@ -649,6 +658,7 @@ mod tests {
         let session2 = build_session(&round_tripped, NodeViews::new());
         let state2 = session2.state();
         let doc2 = state2.doc();
+        assert_eq!(doc2.child(0).ty().name(), "heading");
         assert_eq!(
             doc2.child(0)
                 .attrs()
@@ -656,6 +666,9 @@ mod tests {
                 .and_then(Value::as_str),
             Some("center")
         );
+        let code = doc2.child(4);
+        assert_eq!(code.ty().name(), "codeBlock");
+        assert_eq!(code.text_content(), "@m{task:1}(literal) @s{u}(literal)");
         let callout = doc2.child(1);
         assert_eq!(callout.ty().name(), CALLOUT_NODE);
         assert_eq!(
