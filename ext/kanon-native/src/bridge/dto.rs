@@ -559,6 +559,8 @@ pub struct KnowledgeBaseDto {
     pub icon: String,
     /// Accent color hex string.
     pub color: String,
+    /// Optional custom shelf grouping label.
+    pub group_name: String,
     /// Whether the Knowledge Base is starred in Favorites.
     pub favorited: bool,
 }
@@ -571,6 +573,7 @@ impl From<KnowledgeBase> for KnowledgeBaseDto {
             description: b.description,
             icon: b.icon,
             color: b.color,
+            group_name: b.group_name,
             favorited: b.favorited,
         }
     }
@@ -587,6 +590,8 @@ pub struct KnowledgeBasePatchDto {
     pub icon: Option<String>,
     /// Replaces the color when provided.
     pub color: Option<String>,
+    /// Replaces the custom shelf grouping label when provided.
+    pub group_name: Option<String>,
 }
 
 /// Live statistics for one Knowledge Base.
@@ -624,6 +629,8 @@ pub struct CatalogNodeDto {
     pub title: String,
     /// Whether child nodes are expanded in the catalog tree.
     pub expanded: bool,
+    /// Whether the node is pinned to the top of its sibling level.
+    pub pinned: bool,
     /// Last modification timestamp (`YYYY-MM-DD HH:MM`).
     pub updated_at: String,
 }
@@ -637,6 +644,7 @@ impl From<CatalogNode> for CatalogNodeDto {
             document_id: n.document_id,
             title: n.title,
             expanded: n.expanded,
+            pinned: n.pinned,
             updated_at: n.updated_at,
         }
     }
@@ -693,6 +701,63 @@ impl From<Document> for DocumentDto {
             updated_at: d.updated_at,
             word_count: d.word_count,
             version: d.version,
+        }
+    }
+}
+
+/// User-saved custom Document template stored in SQLite.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct CustomTemplateDto {
+    /// Unique custom template identifier.
+    pub id: i64,
+    /// Display title of the template.
+    pub title: String,
+    /// Saved Markdown body inserted when creating a Document from this template.
+    pub markdown: String,
+    /// Creation timestamp (`YYYY-MM-DD HH:MM`).
+    pub created_at: String,
+    /// Last update timestamp (`YYYY-MM-DD HH:MM`).
+    pub updated_at: String,
+}
+
+impl From<crate::domain::DocumentTemplate> for CustomTemplateDto {
+    fn from(t: crate::domain::DocumentTemplate) -> Self {
+        Self {
+            id: t.id,
+            title: t.title,
+            markdown: t.markdown,
+            created_at: t.created_at,
+            updated_at: t.updated_at,
+        }
+    }
+}
+
+/// Metadata for a local image or attachment BLOB stored inside SQLite.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct DocumentAssetMetaDto {
+    /// Unique asset identifier.
+    pub id: i64,
+    /// Owning Document identifier.
+    pub document_id: i64,
+    /// Original file name without directory components.
+    pub file_name: String,
+    /// MIME media type (for example `image/png` or `application/pdf`).
+    pub mime_type: String,
+    /// Byte length of the stored BLOB payload.
+    pub byte_size: u64,
+    /// Timestamp when the asset was stored (`YYYY-MM-DD HH:MM`).
+    pub created_at: String,
+}
+
+impl From<crate::domain::DocumentAssetMeta> for DocumentAssetMetaDto {
+    fn from(a: crate::domain::DocumentAssetMeta) -> Self {
+        Self {
+            id: a.id,
+            document_id: a.document_id,
+            file_name: a.file_name,
+            mime_type: a.mime_type,
+            byte_size: a.byte_size,
+            created_at: a.created_at,
         }
     }
 }

@@ -1,11 +1,17 @@
 import type { CatalogEntryDto, CatalogNodeDto } from "kanon-native";
 import { computed, type InputRef, List, type ListRef, signal, Text, untracked, View } from "nsh";
+import { FileDialog, isAvailable } from "nsh/desktop";
 
+import { exportDocumentFile, exportKnowledgeBaseFolder } from "../document/export";
 import {
+  activeTab,
+  fallbackTabsForTrashedBook,
   fallbackTabsForTrashedNodes,
+  openCreate,
   openOrFocus,
   openTab,
   requireWorkspace,
+  setTabEditingDocument,
   setTabProjectDocument,
   workspaceInstance,
   workspaceRevision,
@@ -14,6 +20,7 @@ import {
   BareButton,
   Button,
   ContextMenu,
+  DialogCard,
   DragPreviewCapsule,
   EmptyState,
   Icon,
@@ -160,10 +167,15 @@ function HomeRow(props: {
 function NodeMenuItems(props: {
   bookId: number;
   nodeId: () => number;
+  documentId: () => number | null;
+  pinned: () => boolean;
   title: () => string;
   renameLocked: () => boolean;
   onStartChildGroup: (parentId: number) => void;
   onStartRename: (nodeId: number, currentTitle: string) => void;
+  onDuplicateDoc: (docId: number) => void;
+  onRequestMoveDoc: (docId: number, title: string) => void;
+  onExportDoc: (docId: number, title: string, format: "md" | "html") => void;
   onTrashNode: (nodeId: number) => void;
 }) {
   return (
@@ -185,6 +197,10 @@ function NodeMenuItems(props: {
         }}
       />
       <MenuItem
+        label={props.pinned() ? "取消置顶" : "置顶节点"}
+        onSelect={() => requireWorkspace().setCatalogNodePinned(props.nodeId(), !props.pinned())}
+      />
+      <MenuItem
         label="上移"
         onSelect={() => moveCatalogNodeRel(requireWorkspace(), props.nodeId(), -1)}
       />
@@ -196,6 +212,37 @@ function NodeMenuItems(props: {
         label="移到目录顶层"
         onSelect={() => moveCatalogNodeToTop(requireWorkspace(), props.nodeId())}
       />
+      <If when={props.documentId() !== null}>
+        <MenuSeparator />
+        <MenuItem
+          label="复制文档"
+          onSelect={() => {
+            const docId = props.documentId();
+            if (docId !== null) props.onDuplicateDoc(docId);
+          }}
+        />
+        <MenuItem
+          label="移动到其他知识库…"
+          onSelect={() => {
+            const docId = props.documentId();
+            if (docId !== null) props.onRequestMoveDoc(docId, props.title());
+          }}
+        />
+        <MenuItem
+          label="导出 Markdown"
+          onSelect={() => {
+            const docId = props.documentId();
+            if (docId !== null) props.onExportDoc(docId, props.title(), "md");
+          }}
+        />
+        <MenuItem
+          label="导出 HTML"
+          onSelect={() => {
+            const docId = props.documentId();
+            if (docId !== null) props.onExportDoc(docId, props.title(), "html");
+          }}
+        />
+      </If>
       <MenuSeparator />
       <MenuDangerItem label="移入回收站" onSelect={() => props.onTrashNode(props.nodeId())} />
     </>
@@ -222,6 +269,9 @@ function CatalogRow(props: {
   onStartRename: (nodeId: number, currentTitle: string) => void;
   onCommitRename: (nodeId: number, text: string) => void;
   onCancelRename: (nodeId: number) => void;
+  onDuplicateDoc: (docId: number) => void;
+  onRequestMoveDoc: (docId: number, title: string) => void;
+  onExportDoc: (docId: number, title: string, format: "md" | "html") => void;
   onTrashNode: (nodeId: number) => void;
   onDragEnterNode: (draggedId: number) => void;
   onDragOverNode: (draggedId: number, targetId: number, zone: CatalogDropZone) => void;
@@ -369,6 +419,9 @@ function CatalogRow(props: {
               class="min-w-0 flex-1 flex-row items-center justify-start gap-2 focus-visible:outline-2 focus-visible:outline-accent-ink"
             >
               <Icon name={isDocument() ? "document" : "folder"} size={14} color="fg-muted" />
+              <If when={props.entry().node.pinned}>
+                <Icon name="pin" size={12} color="accent-ink" />
+              </If>
               <Text style={{ numberOfLines: 1 }} class="min-w-0 flex-1 text-sm text-fg-primary">
                 {title()}
               </Text>
@@ -395,50 +448,66 @@ function CatalogRow(props: {
       </If>
 
       <If when={!isRenaming()}>
-        <BareButton
-          accessibilityLabel="新建子文档"
-          onPress={() => props.onStartChildDoc(untracked(nodeId))}
-          class="size-5.5 shrink-0 items-center justify-center rounded-full hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+        <View
+          class={`flex-row items-center gap-0.5 transition-opacity hover:opacity-100 ${
+            isMenuOpen() || isCurrent() ? "opacity-100" : "opacity-45"
+          }`}
         >
-          <Icon name="plus" size={12} color="fg-muted" />
-        </BareButton>
-        <Menu
-          open={isMenuOpen()}
-          onOpenChange={(e) => props.onMenuOpenChange(untracked(nodeId), e.open)}
-          popupClass="w-[180px]"
-          trigger={
-            <PanelIconButton
-              icon="more"
-              label="节点菜单"
-              selected={isMenuOpen()}
-              hasPopup={true}
-              expanded={isMenuOpen()}
+          <BareButton
+            accessibilityLabel="新建子文档"
+            onPress={() => props.onStartChildDoc(untracked(nodeId))}
+            class="size-5.5 shrink-0 items-center justify-center rounded-full hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+          >
+            <Icon name="plus" size={12} color="fg-muted" />
+          </BareButton>
+          <Menu
+            open={isMenuOpen()}
+            onOpenChange={(e) => props.onMenuOpenChange(untracked(nodeId), e.open)}
+            popupClass="w-[196px]"
+            trigger={
+              <PanelIconButton
+                icon="more"
+                label="节点菜单"
+                selected={isMenuOpen()}
+                hasPopup={true}
+                expanded={isMenuOpen()}
+              />
+            }
+          >
+            <NodeMenuItems
+              bookId={props.bookId}
+              nodeId={nodeId}
+              documentId={() => props.entry().node.documentId}
+              pinned={() => props.entry().node.pinned}
+              title={title}
+              renameLocked={isRenameLocked}
+              onStartChildGroup={props.onStartChildGroup}
+              onStartRename={props.onStartRename}
+              onDuplicateDoc={props.onDuplicateDoc}
+              onRequestMoveDoc={props.onRequestMoveDoc}
+              onExportDoc={props.onExportDoc}
+              onTrashNode={props.onTrashNode}
             />
-          }
-        >
-          <NodeMenuItems
-            bookId={props.bookId}
-            nodeId={nodeId}
-            title={title}
-            renameLocked={isRenameLocked}
-            onStartChildGroup={props.onStartChildGroup}
-            onStartRename={props.onStartRename}
-            onTrashNode={props.onTrashNode}
-          />
-        </Menu>
+          </Menu>
+        </View>
       </If>
     </View>
   );
 
   return (
-    <ContextMenu popupClass="w-[180px]" trigger={rowElement}>
+    <ContextMenu popupClass="w-[196px]" trigger={rowElement}>
       <NodeMenuItems
         bookId={props.bookId}
         nodeId={nodeId}
+        documentId={() => props.entry().node.documentId}
+        pinned={() => props.entry().node.pinned}
         title={title}
         renameLocked={isRenameLocked}
         onStartChildGroup={props.onStartChildGroup}
         onStartRename={props.onStartRename}
+        onDuplicateDoc={props.onDuplicateDoc}
+        onRequestMoveDoc={props.onRequestMoveDoc}
+        onExportDoc={props.onExportDoc}
         onTrashNode={props.onTrashNode}
       />
     </ContextMenu>
@@ -470,9 +539,49 @@ export function CatalogSidebar(props: {
   const dropTarget = signal<CatalogDropTarget | null>(null);
   const openMenuNodeId = signal<number | null>(null);
   const newMenuOpen = signal(false);
+  const bookMenuOpen = signal(false);
+  const moveTarget = signal<{ docId: number; title: string } | null>(null);
+  const notice = signal<string | null>(null);
   let dragSeq = 0;
   let listRef: ListRef | undefined;
   let createRef: InputRef | undefined;
+
+  const otherBooks = computed(() => {
+    workspaceRevision();
+    return (workspaceInstance()?.knowledgeBases() ?? []).filter((kb) => kb.id !== props.bookId);
+  });
+
+  const runImportIntoBook = () => {
+    if (!isAvailable) {
+      notice.set("当前平台不支持文件选择对话框。");
+      return;
+    }
+    notice.set(null);
+    void (async () => {
+      try {
+        const filePath = await FileDialog.openFile({
+          title: "导入文本文档",
+          buttonLabel: "选择文件",
+          filters: [{ name: "Markdown 或文本", extensions: ["md", "markdown", "txt"] }],
+        });
+        if (!filePath) return;
+        const doc = await requireWorkspace().importTextDocument(
+          props.bookId,
+          rootParentId(),
+          filePath,
+          null,
+        );
+        dismissOverlay();
+        if (props.nav.kind === "book") {
+          openOrFocus({ kind: "document", id: doc.id });
+        } else {
+          setTabProjectDocument(doc.id);
+        }
+      } catch (err) {
+        notice.set(`导入失败：${String(err).replace(/^\[[^\]]+\]\s*/, "")}`);
+      }
+    })();
+  };
 
   const dismissOverlay = () => {
     if (props.overlay) props.onClose();
@@ -548,11 +657,24 @@ export function CatalogSidebar(props: {
     const ws = requireWorkspace();
     const parent = item.parentId ?? rootParentId();
     if (item.kind === "document") {
-      ws.createDocument(props.bookId, parent, trimmed);
-    } else {
-      if (parent !== null) ws.setCatalogNodeExpanded(parent, true);
-      ws.createCatalogNode(props.bookId, parent, trimmed);
+      const created = ws.createDocument(props.bookId, parent, trimmed);
+      createDraft.set("");
+      pending.set(null);
+      dismissOverlay();
+      if (props.nav.kind === "book") {
+        openOrFocus({ kind: "document", id: created.id });
+      } else {
+        setTabProjectDocument(created.id);
+      }
+      const targetTabId = activeTab().id;
+      const outcome = ws.acquireEditorLock(targetTabId, created.id);
+      if (outcome.outcome === "granted") {
+        setTabEditingDocument(targetTabId, created.id);
+      }
+      return;
     }
+    if (parent !== null) ws.setCatalogNodeExpanded(parent, true);
+    ws.createCatalogNode(props.bookId, parent, trimmed);
     createDraft.set("");
     pending.set(null);
   };
@@ -617,8 +739,87 @@ export function CatalogSidebar(props: {
     >
       <View class="flex-row items-center gap-1 px-2 py-2">
         <BookSwitcher bookId={props.bookId} />
+        <Menu
+          open={bookMenuOpen()}
+          onOpenChange={(e) => bookMenuOpen.set(e.open)}
+          popupClass="w-[196px]"
+          trigger={
+            <PanelIconButton
+              testID="book-more-menu"
+              icon="more"
+              label="知识库菜单"
+              selected={bookMenuOpen()}
+              hasPopup={true}
+              expanded={bookMenuOpen()}
+            />
+          }
+        >
+          <MenuItem
+            label="导入 Markdown / 文本…"
+            onSelect={() => {
+              bookMenuOpen.set(false);
+              runImportIntoBook();
+            }}
+          />
+          <MenuItem
+            label="管理知识库信息"
+            onSelect={() => {
+              bookMenuOpen.set(false);
+              dismissOverlay();
+              openOrFocus({ kind: "book", id: props.bookId });
+            }}
+          />
+          <MenuSeparator />
+          <MenuItem
+            label="导出知识库 (Markdown)…"
+            onSelect={() => {
+              bookMenuOpen.set(false);
+              const name = workspaceInstance()?.knowledgeBase(props.bookId)?.name ?? "知识库";
+              void exportKnowledgeBaseFolder(props.bookId, name, "md", (msg) => notice.set(msg));
+            }}
+          />
+          <MenuItem
+            label="导出知识库 (HTML)…"
+            onSelect={() => {
+              bookMenuOpen.set(false);
+              const name = workspaceInstance()?.knowledgeBase(props.bookId)?.name ?? "知识库";
+              void exportKnowledgeBaseFolder(props.bookId, name, "html", (msg) => notice.set(msg));
+            }}
+          />
+          <MenuSeparator />
+          <MenuDangerItem
+            label="移入回收站"
+            onSelect={() => {
+              bookMenuOpen.set(false);
+              const ws = requireWorkspace();
+              const bookDocIds = new Set(
+                outline()
+                  .map((e) => e.node.documentId)
+                  .filter((id): id is number => id !== null),
+              );
+              if (ws.editorLocks().some((lock) => bookDocIds.has(lock.documentId))) {
+                notice.set("请先完成该知识库内文档的编辑后再移入回收站");
+                return;
+              }
+              ws.trashKnowledgeBase(props.bookId);
+              fallbackTabsForTrashedBook(props.bookId);
+            }}
+          />
+        </Menu>
         <PanelIconButton icon="close" label="收起目录" onPress={props.onClose} />
       </View>
+      <If when={notice()}>
+        {(msg) => (
+          <View class="px-2 pb-1">
+            <Text
+              role="status"
+              class={`text-xs ${msg().startsWith("已") ? "text-fg-body" : "text-danger"}`}
+            >
+              {msg()}
+            </Text>
+          </View>
+        )}
+      </If>
 
       <View class="px-2 pb-2">
         <If
@@ -662,6 +863,21 @@ export function CatalogSidebar(props: {
                   onSelect={() => {
                     newMenuOpen.set(false);
                     pending.set({ kind: "group", parentId: null });
+                  }}
+                />
+                <MenuSeparator />
+                <MenuItem
+                  label="从模板新建…"
+                  onSelect={() => {
+                    newMenuOpen.set(false);
+                    openCreate("templates");
+                  }}
+                />
+                <MenuItem
+                  label="导入 Markdown / 文本…"
+                  onSelect={() => {
+                    newMenuOpen.set(false);
+                    runImportIntoBook();
                   }}
                 />
               </Menu>
@@ -803,6 +1019,28 @@ export function CatalogSidebar(props: {
               });
               if (renamingId() === id) renamingId.set(null);
             }}
+            onDuplicateDoc={(docId) => {
+              openMenuNodeId.set(null);
+              try {
+                const copy = requireWorkspace().duplicateDocument(docId);
+                dismissOverlay();
+                if (props.nav.kind === "book") {
+                  openOrFocus({ kind: "document", id: copy.id });
+                } else {
+                  setTabProjectDocument(copy.id);
+                }
+              } catch (err) {
+                notice.set(`复制失败：${String(err).replace(/^\[[^\]]+\]\s*/, "")}`);
+              }
+            }}
+            onRequestMoveDoc={(docId, title) => {
+              openMenuNodeId.set(null);
+              moveTarget.set({ docId, title });
+            }}
+            onExportDoc={(docId, title, format) => {
+              openMenuNodeId.set(null);
+              void exportDocumentFile(docId, title, format, (msg) => notice.set(msg));
+            }}
             onTrashNode={trashNode}
             onDragEnterNode={enterDrag}
             onDragOverNode={(draggedId, targetId, zone) => {
@@ -864,6 +1102,48 @@ export function CatalogSidebar(props: {
           </Each>
         </View>
       </If>
+      <DialogCard
+        open={moveTarget() !== null}
+        title="移动到其他知识库"
+        description={
+          moveTarget() ? `选择「${moveTarget()!.title}」的目标知识库。` : "选择目标知识库。"
+        }
+        onOpenChange={(open) => {
+          if (!open) moveTarget.set(null);
+        }}
+        footer={<Button variant="ghost" label="取消" onPress={() => moveTarget.set(null)} />}
+      >
+        <If
+          when={otherBooks().length > 0}
+          else={<Text class="text-sm text-fg-muted">暂无其他知识库</Text>}
+        >
+          <View class="gap-1.5">
+            <Each of={otherBooks()} key={(kb) => kb.id}>
+              {(kb) => (
+                <Button
+                  variant="soft"
+                  label={kb().name}
+                  accessibilityLabel={`移动到 ${kb().name}`}
+                  class="justify-start"
+                  onPress={() => {
+                    const target = moveTarget();
+                    moveTarget.set(null);
+                    if (!target) return;
+                    try {
+                      notice.set(null);
+                      requireWorkspace().moveDocumentToBook(target.docId, kb().id);
+                      dismissOverlay();
+                      openOrFocus({ kind: "document", id: target.docId });
+                    } catch (err) {
+                      notice.set(`移动失败：${String(err).replace(/^\[[^\]]+\]\s*/, "")}`);
+                    }
+                  }}
+                />
+              )}
+            </Each>
+          </View>
+        </If>
+      </DialogCard>
     </View>
   );
 }

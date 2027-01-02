@@ -16,14 +16,14 @@ use crate::text_import::{portable_markdown, read_text};
 
 use super::dto::{
     BackupInspectionDto, BookStatsDto, CatalogEntryDto, CatalogNodeDto, ClockSnapshotDto,
-    ConflictResolutionDto, DocumentBacklinkDto, DocumentDto, DocumentReferenceDto,
-    DocumentRevisionDto, EditorLockInfoDto, EditorLockOutcomeDto, FavoriteEntryDto,
-    FlushAllResultDto, GlobalSearchResultDto, KnowledgeBaseDto, KnowledgeBasePatchDto,
-    LeaveTabCheckDto, MilestoneDto, NewTaskDto, PriorityDto, ProjectBindingDto,
-    ProjectDocsTargetDto, ProjectDto, ProjectPatchDto, PromotionDto, QuickNoteDto, QuickNoteRowDto,
-    RecentDocumentDto, RecentScopeDto, SearchHitDto, SubtaskDto, TagDto, TagUsageDto,
-    TaskAggregateDto, TaskDto, TaskGroupsDto, TaskPatchDto, TaskQueryDto, WorkspaceStatusDto,
-    parse_date, parse_datetime,
+    ConflictResolutionDto, CustomTemplateDto, DocumentAssetMetaDto, DocumentBacklinkDto,
+    DocumentDto, DocumentReferenceDto, DocumentRevisionDto, EditorLockInfoDto,
+    EditorLockOutcomeDto, FavoriteEntryDto, FlushAllResultDto, GlobalSearchResultDto,
+    KnowledgeBaseDto, KnowledgeBasePatchDto, LeaveTabCheckDto, MilestoneDto, NewTaskDto,
+    PriorityDto, ProjectBindingDto, ProjectDocsTargetDto, ProjectDto, ProjectPatchDto,
+    PromotionDto, QuickNoteDto, QuickNoteRowDto, RecentDocumentDto, RecentScopeDto, SearchHitDto,
+    SubtaskDto, TagDto, TagUsageDto, TaskAggregateDto, TaskDto, TaskGroupsDto, TaskPatchDto,
+    TaskQueryDto, WorkspaceStatusDto, parse_date, parse_datetime,
 };
 use super::registry::{
     format_workspace_error, register_workspace, unregister_workspace, with_workspace,
@@ -742,6 +742,7 @@ impl KanonWorkspace {
             description: patch.description,
             icon: patch.icon,
             color: patch.color,
+            group_name: patch.group_name,
         };
         with_workspace_mut(self.id, |entry| {
             let updated = entry
@@ -890,6 +891,59 @@ impl KanonWorkspace {
             entry
                 .workspace
                 .set_catalog_node_expanded(node_id, expanded)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
+    /// Pins or unpins one live Catalog Node so pinned siblings appear first.
+    pub fn set_catalog_node_pinned(&mut self, node_id: i64, pinned: bool) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            entry
+                .workspace
+                .set_catalog_node_pinned(node_id, pinned)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
+    /// Duplicates a live Document (title, body, tags, assets, references) in the same parent.
+    pub fn duplicate_document(&mut self, document_id: i64) -> Result<DocumentDto, String> {
+        with_workspace_mut(self.id, |entry| {
+            let copy = entry
+                .workspace
+                .duplicate_document(document_id)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(copy.into())
+        })?
+    }
+
+    /// Moves a live Document and its catalog subtree to the top of another live Knowledge Base.
+    ///
+    /// Rejects the move if the Document or any descendant currently holds an active editor lock.
+    pub fn move_document_to_book(
+        &mut self,
+        document_id: i64,
+        target_book_id: i64,
+    ) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            let subtree_docs = entry
+                .workspace
+                .catalog_subtree_document_ids(document_id)
+                .map_err(format_workspace_error)?;
+            if entry
+                .drafts
+                .iter()
+                .any(|d| subtree_docs.contains(&d.document_id))
+            {
+                return Err("[InvalidOperation] 请先完成此文档及其子文档的编辑后再移动".to_owned());
+            }
+            entry
+                .workspace
+                .move_document_to_book(document_id, target_book_id)
                 .map_err(format_workspace_error)?;
             entry.bump_revision();
             Ok(())
@@ -1292,6 +1346,18 @@ impl KanonWorkspace {
         })?
     }
 
+    /// Deletes one saved Document revision by ID.
+    pub fn delete_document_revision(&mut self, revision_id: i64) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            entry
+                .workspace
+                .delete_document_revision(revision_id)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
     /// Archives the current Document state and restores the specified revision without touching Tasks.
     pub fn restore_document_revision(&mut self, revision_id: i64) -> Result<DocumentDto, String> {
         with_workspace_mut(self.id, |entry| {
@@ -1637,6 +1703,57 @@ impl KanonWorkspace {
         })?
     }
 
+    /// Lists Tags attached to `documentId`, sorted by tag name.
+    pub fn document_tags(&self, document_id: i64) -> Result<Vec<TagDto>, String> {
+        with_workspace(self.id, |entry| {
+            entry
+                .workspace
+                .document_tags(document_id)
+                .map(|rows| rows.into_iter().map(Into::into).collect())
+                .map_err(format_workspace_error)
+        })?
+    }
+
+    /// Attaches an existing Tag to a live Document.
+    pub fn attach_document_tag(&mut self, document_id: i64, tag_id: i64) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            entry
+                .workspace
+                .attach_document_tag(document_id, tag_id)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
+    /// Detaches a Tag from a Document.
+    pub fn detach_document_tag(&mut self, document_id: i64, tag_id: i64) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            entry
+                .workspace
+                .detach_document_tag(document_id, tag_id)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
+    /// Replaces the Tag list on a live Document atomically (trimming, deduplicating, ignoring blanks).
+    pub fn set_document_tags(
+        &mut self,
+        document_id: i64,
+        names: Vec<String>,
+    ) -> Result<Vec<TagDto>, String> {
+        with_workspace_mut(self.id, |entry| {
+            let tags = entry
+                .workspace
+                .set_document_tags(document_id, &names)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(tags.into_iter().map(Into::into).collect())
+        })?
+    }
+
     /// Lists live Quick Notes carrying `tagId`.
     pub fn quick_notes_for_tag(&self, tag_id: i64) -> Result<Vec<QuickNoteDto>, String> {
         with_workspace(self.id, |entry| {
@@ -1952,6 +2069,317 @@ impl KanonWorkspace {
         .map_err(|err| format!("[Internal] markdown export task failed: {err}"))?
     }
 
+    /// Stores a local file as a Document image or attachment BLOB inside SQLite.
+    pub fn save_document_asset_from_file(
+        &mut self,
+        document_id: i64,
+        source_path: String,
+    ) -> Result<DocumentAssetMetaDto, String> {
+        let (file_name, mime, bytes) = read_asset_file(&source_path)?;
+        with_workspace_mut(self.id, |entry| {
+            let stored = entry
+                .workspace
+                .save_document_asset(document_id, &file_name, mime, &bytes)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(stored.into())
+        })?
+    }
+
+    /// Exports a stored Document asset BLOB to `destination` on disk.
+    pub async fn export_document_asset(
+        this: Instance<Self>,
+        asset_id: i64,
+        destination: String,
+    ) -> Result<String, String> {
+        let id = this.with(|ws| ws.id);
+        let asset = with_workspace(id, |entry| {
+            entry
+                .workspace
+                .document_asset(asset_id)
+                .map_err(format_workspace_error)?
+                .ok_or_else(|| format!("[NotFound] asset {asset_id} not found"))
+        })??;
+        let dest = PathBuf::from(&destination);
+        blocking(move || {
+            if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+                std::fs::create_dir_all(parent).map_err(|err| format!("[Io] {err}"))?;
+            }
+            std::fs::write(&dest, asset.data).map_err(|err| format!("[Io] {err}"))?;
+            Ok(destination)
+        })
+        .await
+        .map_err(|err| format!("[Internal] asset export task failed: {err}"))?
+    }
+
+    /// Lists metadata for all stored images and attachments owned by `documentId`.
+    pub fn list_document_assets(
+        &self,
+        document_id: i64,
+    ) -> Result<Vec<DocumentAssetMetaDto>, String> {
+        with_workspace(self.id, |entry| {
+            Ok(entry
+                .workspace
+                .document_assets(document_id)
+                .map_err(format_workspace_error)?
+                .into_iter()
+                .map(Into::into)
+                .collect())
+        })?
+    }
+
+    /// Deletes one stored Document asset by ID.
+    pub fn delete_document_asset(&mut self, asset_id: i64) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            entry
+                .workspace
+                .delete_document_asset(asset_id)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
+    /// Lists all user-saved custom Document templates, newest first.
+    pub fn custom_templates(&self) -> Result<Vec<CustomTemplateDto>, String> {
+        with_workspace(self.id, |entry| {
+            Ok(entry
+                .workspace
+                .document_templates()
+                .map_err(format_workspace_error)?
+                .into_iter()
+                .map(Into::into)
+                .collect())
+        })?
+    }
+
+    /// Saves a live Document's Markdown body as a reusable custom template.
+    pub fn save_document_as_template(
+        &mut self,
+        document_id: i64,
+        title: Option<String>,
+    ) -> Result<CustomTemplateDto, String> {
+        with_workspace_mut(self.id, |entry| {
+            let doc = entry
+                .workspace
+                .document(document_id)
+                .map_err(format_workspace_error)?
+                .ok_or_else(|| format!("[NotFound] document {document_id} not found"))?;
+            let draft_override = entry
+                .drafts
+                .iter()
+                .find(|d| d.document_id == document_id)
+                .map(|d| (d.title.clone(), d.body.clone()));
+            let (draft_title, body) = draft_override.unwrap_or((doc.title.clone(), doc.body));
+            let chosen_title = title
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    let t = draft_title.trim();
+                    (!t.is_empty()).then_some(t)
+                })
+                .or_else(|| {
+                    let t = doc.title.trim();
+                    (!t.is_empty()).then_some(t)
+                })
+                .unwrap_or("未命名模板");
+            let created = entry
+                .workspace
+                .create_document_template(chosen_title, &body)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(created.into())
+        })?
+    }
+
+    /// Creates a custom Document template from an explicit title and Markdown body.
+    pub fn create_custom_template(
+        &mut self,
+        title: String,
+        markdown: String,
+    ) -> Result<CustomTemplateDto, String> {
+        with_workspace_mut(self.id, |entry| {
+            let created = entry
+                .workspace
+                .create_document_template(&title, &markdown)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(created.into())
+        })?
+    }
+
+    /// Deletes one user-saved custom Document template by ID.
+    pub fn delete_custom_template(&mut self, template_id: i64) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            entry
+                .workspace
+                .delete_document_template(template_id)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
+    /// Exports every live Document in a Knowledge Base to `destinationDir` preserving
+    /// its Catalog Node directory hierarchy as `.md` or standalone `.html` files.
+    pub async fn export_knowledge_base(
+        this: Instance<Self>,
+        book_id: i64,
+        destination_dir: String,
+        format: String,
+    ) -> Result<u32, String> {
+        let ext = match format.as_str() {
+            "md" => "md",
+            "html" => "html",
+            _ => return Err("[InvalidOperation] 不支持的导出格式".to_owned()),
+        };
+        let id = this.with(|ws| ws.id);
+        let jobs = with_workspace(id, |entry| {
+            let _book = entry
+                .workspace
+                .knowledge_base(book_id)
+                .map_err(format_workspace_error)?
+                .ok_or_else(|| format!("[NotFound] knowledge base {book_id} not found"))?;
+            let outline = entry
+                .workspace
+                .catalog_outline(book_id)
+                .map_err(format_workspace_error)?;
+            let mut node_by_id = std::collections::HashMap::new();
+            for item in &outline {
+                node_by_id.insert(item.node.id, &item.node);
+            }
+            let mut used_paths = std::collections::HashSet::new();
+            let mut exports = Vec::new();
+            for item in &outline {
+                let Some(doc_id) = item.node.document_id else {
+                    continue;
+                };
+                let Some(doc) = entry
+                    .workspace
+                    .document(doc_id)
+                    .map_err(format_workspace_error)?
+                else {
+                    continue;
+                };
+                let mut rel_dirs = Vec::new();
+                let mut parent_cursor = item.node.parent_id;
+                while let Some(pid) = parent_cursor {
+                    if let Some(pnode) = node_by_id.get(&pid) {
+                        rel_dirs.push(sanitize_export_segment(&pnode.title));
+                        parent_cursor = pnode.parent_id;
+                    } else {
+                        break;
+                    }
+                }
+                rel_dirs.reverse();
+                let base_name = sanitize_export_segment(&doc.title);
+                let mut candidate_rel = rel_dirs.clone();
+                let mut suffix = 1_usize;
+                let final_name = loop {
+                    let name = if suffix == 1 {
+                        format!("{base_name}.{ext}")
+                    } else {
+                        format!("{base_name} ({suffix}).{ext}")
+                    };
+                    let mut key = rel_dirs.clone();
+                    key.push(name.clone());
+                    let key_lower = key.join("/").to_ascii_lowercase();
+                    if used_paths.insert(key_lower) {
+                        break name;
+                    }
+                    suffix += 1;
+                };
+                candidate_rel.push(final_name);
+
+                let mut tasks = std::collections::HashMap::new();
+                let mut assets = std::collections::HashMap::new();
+                if ext == "html" {
+                    for (task_id, _) in crate::domain::scan_task_card_markers(&doc.body) {
+                        if let Some(agg) = entry
+                            .workspace
+                            .task(task_id)
+                            .map_err(format_workspace_error)?
+                            && agg.task.trashed_at.is_none()
+                        {
+                            tasks.insert(
+                                task_id,
+                                (
+                                    agg.task.title,
+                                    agg.task.status == crate::domain::TaskStatus::Done,
+                                ),
+                            );
+                        }
+                    }
+                    for meta in entry
+                        .workspace
+                        .document_assets(doc_id)
+                        .map_err(format_workspace_error)?
+                    {
+                        let is_safe_raster = matches!(
+                            meta.mime_type.as_str(),
+                            "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp"
+                        );
+                        let data_uri = if is_safe_raster {
+                            entry
+                                .workspace
+                                .document_asset(meta.id)
+                                .map_err(format_workspace_error)?
+                                .map(|full| {
+                                    format!(
+                                        "data:{};base64,{}",
+                                        full.mime_type,
+                                        encode_base64(&full.data)
+                                    )
+                                })
+                        } else {
+                            None
+                        };
+                        assets.insert(
+                            meta.id,
+                            crate::document::ResolvedExportAsset {
+                                file_name: meta.file_name,
+                                byte_size: meta.byte_size,
+                                data_uri,
+                            },
+                        );
+                    }
+                }
+                exports.push((candidate_rel, doc.title, doc.body, tasks, assets));
+            }
+            Ok::<_, String>(exports)
+        })??;
+        let root = PathBuf::from(&destination_dir);
+        let is_html = ext == "html";
+        blocking(move || {
+            std::fs::create_dir_all(&root).map_err(|err| format!("[Io] {err}"))?;
+            let mut count = 0_u32;
+            for (rel, title, body, tasks, assets) in jobs {
+                let mut dest = root.clone();
+                for seg in rel {
+                    dest.push(seg);
+                }
+                if let Some(parent) = dest.parent() {
+                    std::fs::create_dir_all(parent).map_err(|err| format!("[Io] {err}"))?;
+                }
+                let content = if is_html {
+                    render_document_html_with_context(&title, &body, &tasks, &assets)
+                } else {
+                    let mut md = format!("# {title}\n\n{body}");
+                    if !md.ends_with('\n') {
+                        md.push('\n');
+                    }
+                    md
+                };
+                std::fs::write(&dest, content).map_err(|err| format!("[Io] {err}"))?;
+                count += 1;
+            }
+            Ok(count)
+        })
+        .await
+        .map_err(|err| format!("[Internal] knowledge base export task failed: {err}"))?
+    }
+
     /// Exports a committed Document to a safe standalone HTML file on a blocking thread.
     pub async fn export_document_html(
         this: Instance<Self>,
@@ -1959,19 +2387,71 @@ impl KanonWorkspace {
         destination: String,
     ) -> Result<String, String> {
         let id = this.with(|ws| ws.id);
-        let doc = with_workspace(id, |entry| {
-            entry
+        let (doc, tasks, assets) = with_workspace(id, |entry| {
+            let doc = entry
                 .workspace
                 .document(document_id)
                 .map_err(format_workspace_error)?
-                .ok_or_else(|| format!("[NotFound] document {document_id} not found"))
+                .ok_or_else(|| format!("[NotFound] document {document_id} not found"))?;
+            let mut tasks = std::collections::HashMap::new();
+            for (task_id, _) in crate::domain::scan_task_card_markers(&doc.body) {
+                if let Some(agg) = entry
+                    .workspace
+                    .task(task_id)
+                    .map_err(format_workspace_error)?
+                    && agg.task.trashed_at.is_none()
+                {
+                    tasks.insert(
+                        task_id,
+                        (
+                            agg.task.title,
+                            agg.task.status == crate::domain::TaskStatus::Done,
+                        ),
+                    );
+                }
+            }
+            let mut assets = std::collections::HashMap::new();
+            for meta in entry
+                .workspace
+                .document_assets(document_id)
+                .map_err(format_workspace_error)?
+            {
+                let is_safe_raster = matches!(
+                    meta.mime_type.as_str(),
+                    "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/bmp"
+                );
+                let data_uri = if is_safe_raster {
+                    entry
+                        .workspace
+                        .document_asset(meta.id)
+                        .map_err(format_workspace_error)?
+                        .map(|full| {
+                            format!(
+                                "data:{};base64,{}",
+                                full.mime_type,
+                                encode_base64(&full.data)
+                            )
+                        })
+                } else {
+                    None
+                };
+                assets.insert(
+                    meta.id,
+                    crate::document::ResolvedExportAsset {
+                        file_name: meta.file_name,
+                        byte_size: meta.byte_size,
+                        data_uri,
+                    },
+                );
+            }
+            Ok::<_, String>((doc, tasks, assets))
         })??;
         let dest = PathBuf::from(&destination);
         blocking(move || {
             if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
                 std::fs::create_dir_all(parent).map_err(|err| format!("[Io] {err}"))?;
             }
-            let html = render_document_html(&doc.title, &doc.body);
+            let html = render_document_html_with_context(&doc.title, &doc.body, &tasks, &assets);
             std::fs::write(&dest, html).map_err(|err| format!("[Io] {err}"))?;
             Ok(destination)
         })
@@ -2266,40 +2746,296 @@ fn read_import_file(
     Ok((title, body))
 }
 
-fn escape_html(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            _ => out.push(ch),
-        }
+const EXPORT_HTML_CSS: &str = r#"
+:root { color-scheme: light; }
+body {
+  margin: 0;
+  padding: 40px 24px 64px;
+  font-family: "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.78;
+  color: #232620;
+  background: #fdfdfb;
+}
+article {
+  max-width: 820px;
+  margin: 0 auto;
+}
+h1, h2, h3, h4, h5, h6 {
+  color: #1f231c;
+  line-height: 1.35;
+  margin: 1.5em 0 0.6em;
+  font-weight: 700;
+}
+h1.doc-title { margin-top: 0; font-size: 32px; border-bottom: 1px solid #e4e7de; padding-bottom: 12px; }
+p { margin: 0.7em 0; }
+blockquote {
+  margin: 1em 0;
+  padding: 6px 14px;
+  border-left: 3px solid #cfd4c8;
+  color: #5f665a;
+  background: #f5f6f1;
+  border-radius: 0 6px 6px 0;
+}
+code {
+  font-family: ui-monospace, "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 1px 5px;
+  background: #eef0e9;
+  border-radius: 4px;
+}
+pre {
+  margin: 1em 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  background: #f5f6f1;
+  border: 1px solid #e4e7de;
+  border-radius: 8px;
+}
+pre code { padding: 0; background: transparent; font-size: 13px; line-height: 1.6; }
+a { color: #365f91; text-decoration: underline; }
+hr { border: none; border-top: 1px solid #e4e7de; margin: 1.5em 0; }
+table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+th, td { border: 1px solid #d2d6c9; padding: 8px 12px; text-align: left; }
+th { background: #f5f6f1; font-weight: 600; }
+ul.task-list { list-style: none; padding-left: 4px; }
+li.task-item p { display: inline; margin: 0; }
+li.task-item.is-done { color: #656c61; text-decoration: line-through; }
+details {
+  margin: 1em 0;
+  padding: 10px 14px;
+  border: 1px solid #e4e7de;
+  border-radius: 8px;
+  background: #f5f6f1;
+}
+summary { font-weight: 600; cursor: pointer; }
+.details-content { margin-top: 8px; padding-left: 12px; }
+.kanon-task-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0.8em 0;
+  padding: 10px 14px;
+  border: 1px solid #d2d6c9;
+  border-radius: 8px;
+  background: #f5f6f1;
+}
+.kanon-task-card.is-done { color: #656c61; text-decoration: line-through; }
+.kanon-task-card.is-missing { color: #656c61; font-style: italic; }
+.kanon-mention {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid #b9cae0;
+  background: #edf2fb;
+  color: #365f91;
+  font-size: 0.92em;
+}
+.kanon-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 1em 0;
+  padding: 12px 14px;
+  border: 1px solid #d2d6c9;
+  border-radius: 8px;
+  background: #f5f6f1;
+}
+.kanon-callout-info { background: #edf2fb; border-color: #b9cae0; }
+.kanon-callout-tip { background: #e6f4e9; border-color: #b5dfc0; }
+.kanon-callout-warning { background: #fff6d9; border-color: #ebd38a; }
+.kanon-callout-danger { background: #fdecec; border-color: #efb8b6; }
+.kanon-callout-note { background: #f5f6f1; border-color: #d2d6c9; }
+.callout-icon { font-size: 1.05em; line-height: 1.5; }
+.callout-body { flex: 1; min-width: 0; }
+.callout-body > :first-child { margin-top: 0; }
+.callout-body > :last-child { margin-bottom: 0; }
+.kanon-asset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0.8em 0;
+  padding: 10px 14px;
+  border: 1px solid #d2d6c9;
+  border-radius: 8px;
+  background: #f5f6f1;
+}
+.kanon-asset .asset-size { color: #656c61; font-size: 0.88em; margin-left: auto; }
+.kanon-asset.is-missing { color: #656c61; font-style: italic; }
+.kanon-math {
+  margin: 0.8em 0;
+  padding: 12px 16px;
+  border: 1px solid #e4e7de;
+  border-radius: 8px;
+  background: #f5f6f1;
+  text-align: center;
+  overflow-x: auto;
+}
+.kanon-math code { background: none; padding: 0; font-size: 0.95em; }
+img { max-width: 100%; border-radius: 6px; }
+@media print {
+  body { padding: 0; background: #fff; color: #000; font-size: 13px; }
+  article { max-width: none; }
+  pre, blockquote, details, .kanon-task-card, .kanon-callout, .kanon-asset { break-inside: avoid; }
+  a { color: #000; text-decoration: none; }
+}
+"#;
+
+pub(crate) fn sanitize_export_segment(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .map(|ch| {
+            if matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_end_matches(['.', ' ']).trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return "未命名".to_owned();
+    }
+    let stem = trimmed
+        .split('.')
+        .next()
+        .unwrap_or(trimmed)
+        .to_ascii_uppercase();
+    let is_windows_reserved = matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    if is_windows_reserved {
+        format!("_{trimmed}")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+pub(crate) fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as usize;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as usize;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[(n >> 18) & 0x3f] as char);
+        out.push(TABLE[(n >> 12) & 0x3f] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(n >> 6) & 0x3f] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[n & 0x3f] as char
+        } else {
+            '='
+        });
     }
     out
 }
 
-fn render_document_html(title: &str, body: &str) -> String {
-    let escaped_title = escape_html(title);
-    let mut content = String::new();
-    for line in body.lines() {
-        let trimmed = line.trim_end();
-        if let Some(rest) = trimmed.strip_prefix("### ") {
-            content.push_str(&format!("<h3>{}</h3>\n", escape_html(rest)));
-        } else if let Some(rest) = trimmed.strip_prefix("## ") {
-            content.push_str(&format!("<h2>{}</h2>\n", escape_html(rest)));
-        } else if let Some(rest) = trimmed.strip_prefix("# ") {
-            content.push_str(&format!("<h1>{}</h1>\n", escape_html(rest)));
-        } else if trimmed.is_empty() {
-            content.push('\n');
-        } else {
-            content.push_str(&format!("<p>{}</p>\n", escape_html(trimmed)));
-        }
+pub(crate) fn mime_from_extension(path: &std::path::Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("svg") => "image/svg+xml",
+        Some("bmp") => "image/bmp",
+        Some("pdf") => "application/pdf",
+        Some("txt" | "log") => "text/plain",
+        Some("md" | "markdown") => "text/markdown",
+        Some("json") => "application/json",
+        Some("csv") => "text/csv",
+        Some("zip") => "application/zip",
+        Some("doc") => "application/msword",
+        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        Some("xls") => "application/vnd.ms-excel",
+        Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        Some("ppt") => "application/vnd.ms-powerpoint",
+        Some("pptx") => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => "application/octet-stream",
     }
+}
+
+pub(crate) fn read_asset_file(path_str: &str) -> Result<(String, &'static str, Vec<u8>), String> {
+    if path_str.trim().is_empty() {
+        return Err("[InvalidOperation] 文件路径不能为空".to_owned());
+    }
+    let path = PathBuf::from(path_str);
+    let meta = std::fs::metadata(&path).map_err(|err| format!("[Io] {err}"))?;
+    if !meta.is_file() {
+        return Err("[InvalidOperation] 请选择有效的本地文件".to_owned());
+    }
+    if meta.len() as usize > crate::domain::MAX_DOCUMENT_ASSET_BYTES {
+        return Err(format!(
+            "[InvalidOperation] 文件大小超过 {} MB 上限",
+            crate::domain::MAX_DOCUMENT_ASSET_BYTES / (1024 * 1024)
+        ));
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("attachment")
+        .to_owned();
+    let bytes = std::fs::read(&path).map_err(|err| format!("[Io] {err}"))?;
+    let mime = mime_from_extension(&path);
+    Ok((file_name, mime, bytes))
+}
+
+fn render_document_html_with_context(
+    title: &str,
+    body: &str,
+    tasks: &std::collections::HashMap<i64, (String, bool)>,
+    assets: &std::collections::HashMap<i64, crate::document::ResolvedExportAsset>,
+) -> String {
+    let escaped_title = crate::document::escape_html(title);
+    let content = crate::document::render_markdown_body_html_with_assets(
+        body,
+        &|task_id| tasks.get(&task_id).cloned(),
+        &|asset_id| assets.get(&asset_id).cloned(),
+    );
     format!(
-        "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<title>{escaped_title}</title>\n</head>\n<body>\n<article>\n<h1>{escaped_title}</h1>\n{content}</article>\n</body>\n</html>\n"
+        "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{escaped_title}</title>\n<style>{EXPORT_HTML_CSS}</style>\n</head>\n<body>\n<article>\n<h1 class=\"doc-title\">{escaped_title}</h1>\n{content}</article>\n</body>\n</html>\n"
+    )
+}
+
+#[cfg(test)]
+fn render_document_html(title: &str, body: &str) -> String {
+    render_document_html_with_context(
+        title,
+        body,
+        &std::collections::HashMap::new(),
+        &std::collections::HashMap::new(),
     )
 }
 
@@ -2318,6 +3054,153 @@ mod tests {
         assert!(html.contains("<h2>二级</h2>"));
         assert!(html.contains("<h3>三级</h3>"));
         assert!(html.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
+    }
+
+    #[test]
+    fn html_export_renders_callout_embedded_image_and_asset_card() {
+        let mut assets = std::collections::HashMap::new();
+        assets.insert(
+            1,
+            crate::document::ResolvedExportAsset {
+                file_name: "pic.png".to_owned(),
+                byte_size: 4,
+                data_uri: Some(format!("data:image/png;base64,{}", encode_base64(b"PNG!"))),
+            },
+        );
+        assets.insert(
+            2,
+            crate::document::ResolvedExportAsset {
+                file_name: "spec.pdf".to_owned(),
+                byte_size: 2048,
+                data_uri: None,
+            },
+        );
+        let body = [
+            "> [!callout:warning:⚠️]",
+            ">",
+            "> 导出高亮块",
+            "",
+            "![示例图](kanon-asset://1)",
+            "",
+            "@asset(2)",
+        ]
+        .join("\n");
+        let html = render_document_html_with_context(
+            "资产导出",
+            &body,
+            &std::collections::HashMap::new(),
+            &assets,
+        );
+        assert!(html.contains("class=\"kanon-callout kanon-callout-warning\""));
+        assert!(html.contains("导出高亮块"));
+        assert!(html.contains("src=\"data:image/png;base64,UE5HIQ==\""));
+        assert!(html.contains("class=\"kanon-asset\""));
+        assert!(html.contains("spec.pdf"));
+        assert!(html.contains("2.0 KB"));
+    }
+
+    #[test]
+    fn html_export_renders_math_block_and_sanitizes_segments() {
+        let html = render_document_html("公式文档", "```math\nE = mc^2\n```");
+        assert!(html.contains("class=\"kanon-math\""));
+        assert!(html.contains("$$E = mc^2$$"));
+        assert_eq!(sanitize_export_segment("a/b:c*d?"), "a_b_c_d_");
+        assert_eq!(sanitize_export_segment(".."), "未命名");
+        assert_eq!(sanitize_export_segment("CON"), "_CON");
+        assert_eq!(sanitize_export_segment("nul"), "_nul");
+    }
+
+    #[test]
+    fn html_export_renders_full_markdown_blocks_markers_and_print_styles() {
+        let body = [
+            "正文 **粗体** *斜体* ~~删除~~ `code` [链接](https://example.com)",
+            "",
+            "- 项一",
+            "- 项二",
+            "",
+            "- [ ] 清单项",
+            "",
+            "1. 步骤一",
+            "2. 步骤二",
+            "",
+            "> 引用内容",
+            "",
+            "![示例图](https://example.com/pic.png)",
+            "",
+            "[恶链](javascript:alert(1)) [协议相对](//evil.example/x)",
+            "",
+            "```rust",
+            "fn main() {}",
+            "```",
+            "",
+            "| A | B |",
+            "| --- | --- |",
+            "| 1 | 2 |",
+            "",
+            "<details open>",
+            "<summary>折叠标题</summary>",
+            "",
+            "内部正文",
+            "",
+            "</details>",
+            "",
+            "参见 @m{document:7}(设计手册)",
+            "",
+            "@task(3)",
+        ]
+        .join("\n");
+
+        let mut tasks = std::collections::HashMap::new();
+        tasks.insert(3, ("联调接口 <v2>".to_owned(), true));
+        let html = render_document_html_with_context(
+            "完整导出",
+            &body,
+            &tasks,
+            &std::collections::HashMap::new(),
+        );
+
+        assert!(html.contains("<style>") && html.contains("@media print"));
+        assert!(html.contains("<strong>粗体</strong>"), "bold: {html}");
+        assert!(html.contains("<em>斜体</em>"), "italic: {html}");
+        assert!(
+            html.contains("<s>删除</s>") || html.contains("<del>删除</del>"),
+            "strike: {html}"
+        );
+        assert!(html.contains("<code>code</code>"), "inline code: {html}");
+        assert!(
+            html.contains("<a href=\"https://example.com\""),
+            "link: {html}"
+        );
+        assert!(html.contains("<ul>") && html.contains("<li>"), "ul: {html}");
+        assert!(html.contains("<ol>"), "ol: {html}");
+        assert!(html.contains("task-list"), "task list: {html}");
+        assert!(
+            html.contains("<img src=\"https://example.com/pic.png\""),
+            "img: {html}"
+        );
+        assert!(
+            !html.contains("javascript:") && !html.contains("//evil.example"),
+            "unsafe URLs stripped: {html}"
+        );
+        assert!(html.contains("<blockquote>"), "blockquote: {html}");
+        assert!(html.contains("<pre><code"), "code block: {html}");
+        assert!(
+            html.contains("<table>") && html.contains("<th>") && html.contains("<td>"),
+            "table: {html}"
+        );
+        assert!(
+            html.contains("<details") && html.contains("<summary>折叠标题</summary>"),
+            "details: {html}"
+        );
+        assert!(
+            html.contains("设计手册") && !html.contains("@m{document:7}"),
+            "mention rendered cleanly: {html}"
+        );
+        assert!(
+            html.contains("联调接口 &lt;v2&gt;") && !html.contains("@task(3)"),
+            "task card rendered cleanly and escaped: {html}"
+        );
         assert!(!html.contains("<script>"));
     }
 

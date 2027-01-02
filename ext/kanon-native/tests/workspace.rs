@@ -1857,6 +1857,7 @@ fn knowledge_base_shelf_favorites_first_and_edits_fields() {
                 description: Some("对外发布的版本".to_owned()),
                 icon: Some("📗".to_owned()),
                 color: Some("#00b96b".to_owned()),
+                group_name: Some("产品".to_owned()),
             },
         )
         .expect("patch");
@@ -3346,4 +3347,274 @@ fn create_project_with_binding_resolves_the_node_book_and_creates_a_same_named_b
         ws.create_project_with_binding("坏", "#547093", "📌", ProjectBinding::Node(group.id))
             .is_err()
     );
+}
+
+#[test]
+fn document_tags_dedupe_trim_sync_usages_and_respect_trash() {
+    let (mut ws, _path, _clock) = workspace_at("doc-tags", "2026-11-20 09:00");
+    let book = ws.create_knowledge_base("手册").expect("book");
+    let doc = ws.create_document(book.id, None, "设计稿").expect("doc");
+
+    let saved = ws
+        .set_document_tags(
+            doc.id,
+            &[
+                " #架构 ".to_owned(),
+                "架构".to_owned(),
+                "".to_owned(),
+                "前端".to_owned(),
+            ],
+        )
+        .expect("set tags");
+    let names = saved.iter().map(|t| t.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(names, vec!["前端", "架构"]);
+
+    let fetched = ws.document_tags(doc.id).expect("get tags");
+    assert_eq!(fetched, saved);
+
+    let usages = ws.tag_usages().expect("usages");
+    assert_eq!(usages.len(), 2);
+    assert!(usages.iter().all(|u| u.documents == 1));
+
+    let arch_id = saved.iter().find(|t| t.name == "架构").unwrap().id;
+    assert_eq!(ws.documents_for_tag(arch_id).expect("docs").len(), 1);
+
+    ws.detach_document_tag(doc.id, arch_id).expect("detach");
+    assert_eq!(ws.document_tags(doc.id).expect("after detach").len(), 1);
+    assert_eq!(
+        ws.documents_for_tag(arch_id).expect("after detach").len(),
+        0
+    );
+
+    ws.attach_document_tag(doc.id, arch_id).expect("reattach");
+    assert_eq!(ws.document_tags(doc.id).expect("after reattach").len(), 2);
+
+    // Trashing the book hides its document from tag usage counts.
+    ws.trash_knowledge_base(book.id).expect("trash book");
+    assert!(
+        ws.tag_usages()
+            .expect("trashed usages")
+            .iter()
+            .all(|u| u.documents == 0)
+    );
+
+    // Mutating tags on a trashed document is rejected.
+    assert!(ws.attach_document_tag(doc.id, arch_id).is_err());
+    assert!(ws.detach_document_tag(doc.id, arch_id).is_err());
+    assert!(
+        ws.set_document_tags(doc.id, &["新标签".to_owned()])
+            .is_err()
+    );
+}
+
+#[test]
+fn version5_migration_upgrades_to_v6_preserving_data_and_adding_tables() {
+    let path = temp_db("v5-to-v6");
+    {
+        let mut ws = Workspace::open(&path, at("2026-11-20 09:00")).unwrap();
+        let book = ws.create_knowledge_base("旧库").unwrap();
+        ws.create_document(book.id, None, "旧文档").unwrap();
+    }
+    // Simulate a pre-v6 database by removing new columns/tables and setting user_version = 5.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "DROP TABLE IF EXISTS document_assets;
+         DROP TABLE IF EXISTS document_templates;
+         ALTER TABLE knowledge_bases DROP COLUMN group_name;
+         ALTER TABLE catalog_nodes DROP COLUMN pinned;
+         PRAGMA user_version = 5;",
+    )
+    .unwrap();
+    conn.close().unwrap();
+
+    let ws = Workspace::open(&path, at("2026-11-20 09:05")).unwrap();
+    let books = ws.knowledge_bases().unwrap();
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].name, "旧库");
+    assert_eq!(books[0].group_name, "");
+    let outline = ws.catalog_outline(books[0].id).unwrap();
+    assert_eq!(outline.len(), 1);
+    assert!(!outline[0].node.pinned);
+    drop(ws);
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let version: i32 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 6);
+    for table in ["document_assets", "document_templates"] {
+        let exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = ?",
+                [table],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(exists, 1, "expected table {table}");
+    }
+    conn.close().unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn kb_group_catalog_pin_duplicate_move_and_revision_delete() {
+    let (mut ws, _path, _clock) = workspace_at("kb-v6-ops", "2026-11-20 09:00");
+    let book_a = ws.create_knowledge_base("库甲").unwrap();
+    let book_b = ws.create_knowledge_base("库乙").unwrap();
+
+    let updated = ws
+        .update_knowledge_base(
+            book_a.id,
+            &KnowledgeBasePatch {
+                group_name: Some("核心资料".to_owned()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(updated.group_name, "核心资料");
+
+    let doc1_base = ws.create_document(book_a.id, None, "文档一").unwrap();
+    let doc1 = ws
+        .save_document(doc1_base.id, "文档一", "正文内容")
+        .unwrap();
+    let doc2_base = ws.create_document(book_a.id, None, "文档二").unwrap();
+    let doc2 = ws.save_document(doc2_base.id, "文档二", "第二篇").unwrap();
+    ws.set_document_tags(doc1.id, &["架构".to_owned()]).unwrap();
+
+    // Pinning doc1 floats it above doc2 (which was inserted on top later).
+    let node1 = ws.catalog_node_of_document(doc1.id).unwrap().unwrap();
+    let node2 = ws.catalog_node_of_document(doc2.id).unwrap().unwrap();
+    assert_eq!(ws.catalog_outline(book_a.id).unwrap()[0].node.id, node2.id);
+    ws.set_catalog_node_pinned(node1.id, true).unwrap();
+    let outline_after_pin = ws.catalog_outline(book_a.id).unwrap();
+    assert_eq!(outline_after_pin[0].node.id, node1.id);
+    assert!(outline_after_pin[0].node.pinned);
+
+    // Duplicate doc1 copies title, body, word count, and tags in same book/parent.
+    let copy = ws.duplicate_document(doc1.id).unwrap();
+    assert_eq!(copy.title, "文档一 副本");
+    assert_eq!(copy.body, "正文内容");
+    assert_eq!(copy.word_count, doc1.word_count);
+    assert_eq!(copy.book_id, book_a.id);
+    assert_eq!(
+        ws.document_tags(copy.id)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name)
+            .collect::<Vec<_>>(),
+        vec!["架构"]
+    );
+
+    // Move doc1 (with a child doc and a Project-bound child group) to book_b atomically.
+    let child = ws
+        .create_document(book_a.id, Some(node1.id), "子文档")
+        .unwrap();
+    let child_group = ws
+        .create_catalog_node(book_a.id, Some(node1.id), "绑定分组")
+        .unwrap();
+    let proj = ws
+        .create_project("关联项目", "", "", Some(book_a.id), Some(child_group.id))
+        .unwrap();
+    assert!(ws.move_document_to_book(doc1.id, book_a.id).is_err());
+    ws.move_document_to_book(doc1.id, book_b.id).unwrap();
+    assert_eq!(ws.document(doc1.id).unwrap().unwrap().book_id, book_b.id);
+    assert_eq!(ws.document(child.id).unwrap().unwrap().book_id, book_b.id);
+    assert_eq!(
+        ws.project(proj.id).unwrap().unwrap().linked_book_id,
+        Some(book_b.id)
+    );
+    let moved_node = ws.catalog_node_of_document(doc1.id).unwrap().unwrap();
+    assert_eq!(moved_node.book_id, book_b.id);
+    assert_eq!(moved_node.parent_id, None);
+    assert!(!moved_node.pinned);
+
+    // Trash book_b -> moving into trashed book is rejected.
+    ws.trash_knowledge_base(book_b.id).unwrap();
+    assert!(ws.move_document_to_book(doc2.id, book_b.id).is_err());
+
+    // Revision deletion removes the specified row and rejects unknown ids.
+    let rev = ws.save_document_revision(doc2.id, Some("快照1")).unwrap();
+    assert_eq!(ws.document_revisions(doc2.id).unwrap().len(), 1);
+    ws.delete_document_revision(rev.id).unwrap();
+    assert_eq!(ws.document_revisions(doc2.id).unwrap().len(), 0);
+    assert!(ws.delete_document_revision(rev.id).is_err());
+}
+
+#[test]
+fn document_assets_crud_duplicate_rewriting_and_backup_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let backup_path = dir.path().join("backup.sqlite3");
+    let (mut ws, _db_path, clock) = workspace_at("doc-assets-v6", "2026-11-20 09:00");
+    let book = ws.create_knowledge_base("资产库").unwrap();
+    let doc = ws.create_document(book.id, None, "图文文档").unwrap();
+
+    // Empty payload is rejected.
+    assert!(
+        ws.save_document_asset(doc.id, "empty.png", "image/png", &[])
+            .is_err()
+    );
+
+    let png = [0x89_u8, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    let img_meta = ws
+        .save_document_asset(doc.id, "shot.png", "image/png", &png)
+        .unwrap();
+    let file_meta = ws
+        .save_document_asset(doc.id, "note.txt", "text/plain", b"hello asset")
+        .unwrap();
+    assert_eq!(ws.document_assets(doc.id).unwrap().len(), 2);
+    assert_eq!(
+        ws.document_asset(img_meta.id).unwrap().unwrap().data,
+        png.to_vec()
+    );
+
+    let body = format!(
+        "![截图](kanon-asset://{})\n\n@asset({})",
+        img_meta.id, file_meta.id
+    );
+    ws.save_document(doc.id, "图文文档", &body).unwrap();
+
+    // Duplicating clones assets and rewrites IDs independently.
+    let copy = ws.duplicate_document(doc.id).unwrap();
+    let copy_assets = ws.document_assets(copy.id).unwrap();
+    assert_eq!(copy_assets.len(), 2);
+    assert_ne!(copy_assets[0].id, img_meta.id);
+    assert_ne!(copy_assets[1].id, file_meta.id);
+    assert!(
+        copy.body
+            .contains(&format!("kanon-asset://{}", copy_assets[0].id))
+    );
+    assert!(
+        copy.body
+            .contains(&format!("@asset({})", copy_assets[1].id))
+    );
+
+    // Backup/restore preserves document_assets integrity.
+    ws.export_backup(&backup_path).unwrap();
+    let restored_path = dir.path().join("restored.sqlite3");
+    Workspace::restore_backup_copy(&backup_path, &restored_path).unwrap();
+    drop(ws);
+    let mut restored = Workspace::open(&restored_path, clock).unwrap();
+    assert_eq!(restored.document_assets(doc.id).unwrap().len(), 2);
+    restored.delete_document_asset(file_meta.id).unwrap();
+    assert_eq!(restored.document_assets(doc.id).unwrap().len(), 1);
+    assert!(restored.delete_document_asset(file_meta.id).is_err());
+}
+
+#[test]
+fn custom_document_templates_crud() {
+    let (mut ws, _path, _clock) = workspace_at("doc-templates-v6", "2026-11-20 09:00");
+    assert!(ws.create_document_template("   ", "body").is_err());
+    let t1 = ws
+        .create_document_template("周报模板", "# 本周进展\n\n- 完成事项")
+        .unwrap();
+    let t2 = ws
+        .create_document_template("复盘模板", "# 复盘\n\n- 问题")
+        .unwrap();
+    let list = ws.document_templates().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].id, t2.id);
+    assert_eq!(list[1].id, t1.id);
+    ws.delete_document_template(t1.id).unwrap();
+    assert_eq!(ws.document_templates().unwrap().len(), 1);
+    assert!(ws.delete_document_template(t1.id).is_err());
 }

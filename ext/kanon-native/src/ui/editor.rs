@@ -83,6 +83,30 @@ pub(crate) fn format_menu(
         .children(items)
 }
 
+pub(crate) fn format_menu_controlled(
+    popup_id: &'static str,
+    active_popup: Signal<Option<&'static str>>,
+    trigger: View,
+    items: impl IntoIterator<Item = AnyElement>,
+) -> impl IntoElement {
+    app_menu()
+        .open(move || active_popup.get() == Some(popup_id))
+        .on_open_change(move |e: &nsh_base::MenuEvent| {
+            let nsh_base::MenuEvent::OpenChange(next, _) = e else {
+                return;
+            };
+            if *next {
+                active_popup.set(Some(popup_id));
+            } else if active_popup.get_untracked() == Some(popup_id) {
+                active_popup.set(None);
+            }
+        })
+        .flex_none()
+        .popup_style(|s| popup_surface(s).w(px(196.0)))
+        .trigger(trigger)
+        .children(items)
+}
+
 pub(crate) fn format_item(
     label: &'static str,
     glyph: Icon,
@@ -264,7 +288,13 @@ pub(crate) fn paper_body() -> RichEditorElement {
             ("italic", "italic"),
             ("underline", "underline"),
             ("strike", "line-through"),
-            ("code", "font-mono bg-muted"),
+            (
+                "code",
+                "font-mono bg-(--control-bg) px-1 rounded-sm text-[13.5px]",
+            ),
+            ("highlight", "bg-(--warning-soft) rounded-sm"),
+            ("superscript", "align-super text-[11px]"),
+            ("subscript", "align-sub text-[11px]"),
             ("link", "text-accent-ink underline"),
         ]
         .map(|(name, class)| (name.into(), class.into()))
@@ -276,6 +306,14 @@ pub(crate) fn paper_body() -> RichEditorElement {
                 "heading",
                 "font-semibold leading-[1.35] mt-3 mb-1 text-(--fg-primary)",
             ),
+            ("paragraph[textAlign=left]", "text-left"),
+            ("paragraph[textAlign=center]", "text-center"),
+            ("paragraph[textAlign=right]", "text-right"),
+            ("paragraph[textAlign=justify]", "text-justify"),
+            ("heading[textAlign=left]", "text-left"),
+            ("heading[textAlign=center]", "text-center"),
+            ("heading[textAlign=right]", "text-right"),
+            ("heading[textAlign=justify]", "text-justify"),
             ("blockquote", "my-2 pl-3 border-l-2 border-border"),
             ("codeBlock", "font-mono my-2 p-3 rounded-md bg-muted"),
             ("horizontalRule", "h-px my-4 bg-border"),
@@ -408,7 +446,8 @@ pub(crate) fn find_surface() -> View {
     view()
         .test_id("document-find-bar")
         .bind_motion(&enter)
-        .w(px(368.0))
+        .w(px(340.0))
+        .max_w_full()
         .p_2()
         .gap_1p5()
         .flex_col()

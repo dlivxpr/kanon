@@ -27,6 +27,7 @@ function entry(
       documentId,
       title,
       expanded,
+      pinned: false,
       updatedAt: "2026-11-20 09:00",
     },
   };

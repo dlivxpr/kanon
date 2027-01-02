@@ -54,3 +54,34 @@ export async function exportDocumentFile(
     return false;
   }
 }
+
+/**
+ * Prompts the user to pick a target folder and exports every live Document in
+ * a Knowledge Base preserving its Catalog Node directory hierarchy.
+ */
+export async function exportKnowledgeBaseFolder(
+  bookId: number,
+  bookName: string,
+  format: DocumentExportFormat,
+  onNotice: (message: string | null) => void,
+): Promise<boolean> {
+  onNotice(null);
+  if (!isAvailable) {
+    onNotice("当前平台不支持文件夹选择对话框。");
+    return false;
+  }
+  try {
+    const dir = await FileDialog.openFolder({
+      title: `导出知识库「${bookName}」(${format.toUpperCase()})`,
+    });
+    if (!dir) {
+      return false;
+    }
+    const count = await requireWorkspace().exportKnowledgeBase(bookId, dir, format);
+    onNotice(`已导出 ${count} 篇文档到 ${dir}`);
+    return true;
+  } catch (err) {
+    onNotice(`导出失败：${String(err).replace(/^\[[^\]]+\]\s*/, "")}`);
+    return false;
+  }
+}

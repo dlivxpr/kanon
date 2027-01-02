@@ -211,6 +211,75 @@ pub fn parse_task_card_marker(text: &str) -> Option<i64> {
     inner.parse::<i64>().ok()
 }
 
+/// The archived form of an inline Attachment Card referencing `asset_id`.
+pub fn asset_card_marker(asset_id: i64) -> String {
+    format!("@asset({asset_id})")
+}
+
+/// Parses `text` as one whole Attachment Card marker (`@asset(3)`,
+/// surrounding whitespace allowed).
+pub fn parse_asset_card_marker(text: &str) -> Option<i64> {
+    let inner = text.trim().strip_prefix("@asset(")?.strip_suffix(')')?;
+    inner.parse::<i64>().ok()
+}
+
+/// Parses a local asset URL (`kanon-asset://<id>`) into its numeric asset ID.
+pub fn parse_asset_url(src: &str) -> Option<i64> {
+    let inner = src.trim().strip_prefix("kanon-asset://")?;
+    if inner.is_empty() || !inner.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    inner.parse::<i64>().ok()
+}
+
+/// Rewrites `@asset(<old>)` and `kanon-asset://<old>` references in `body`
+/// using `id_map`, respecting digit boundaries so `1` never rewrites `10`.
+pub fn rewrite_asset_references(body: &str, id_map: &[(i64, i64)]) -> String {
+    if id_map.is_empty() {
+        return body.to_owned();
+    }
+    let lookup =
+        |old: i64| -> Option<i64> { id_map.iter().find(|(k, _)| *k == old).map(|(_, v)| *v) };
+    let mut out = String::with_capacity(body.len());
+    let mut pos = 0_usize;
+    let bytes = body.as_bytes();
+    while pos < body.len() {
+        let rest = &body[pos..];
+        if let Some(after) = rest.strip_prefix("@asset(") {
+            let digits = after.bytes().take_while(|b| b.is_ascii_digit()).count();
+            if digits > 0
+                && after[digits..].starts_with(')')
+                && let Ok(old_id) = after[..digits].parse::<i64>()
+                && let Some(new_id) = lookup(old_id)
+            {
+                out.push_str(&format!("@asset({new_id})"));
+                pos += "@asset(".len() + digits + 1;
+                continue;
+            }
+        } else if let Some(after) = rest.strip_prefix("kanon-asset://") {
+            let digits = after.bytes().take_while(|b| b.is_ascii_digit()).count();
+            let boundary_ok = after
+                .as_bytes()
+                .get(digits)
+                .is_none_or(|b| !b.is_ascii_digit());
+            if digits > 0
+                && boundary_ok
+                && let Ok(old_id) = after[..digits].parse::<i64>()
+                && let Some(new_id) = lookup(old_id)
+            {
+                out.push_str(&format!("kanon-asset://{new_id}"));
+                pos += "kanon-asset://".len() + digits;
+                continue;
+            }
+        }
+        let ch_len = body[pos..].chars().next().map_or(1, char::len_utf8);
+        let _ = bytes;
+        out.push_str(&body[pos..pos + ch_len]);
+        pos += ch_len;
+    }
+    out
+}
+
 /// Parses `text` as an inline mention marker (`@m{task:3}(写周报)`)
 /// starting at its first byte. Returns the parsed marker and the marker's
 /// byte length.
@@ -429,5 +498,22 @@ mod tests {
             m[0].position = 2;
             m
         });
+    }
+
+    #[test]
+    fn asset_markers_urls_and_rewrites_respect_digit_boundaries() {
+        assert_eq!(asset_card_marker(7), "@asset(7)");
+        assert_eq!(parse_asset_card_marker(" @asset(42) "), Some(42));
+        assert_eq!(parse_asset_card_marker("@asset(x)"), None);
+        assert_eq!(parse_asset_url("kanon-asset://12"), Some(12));
+        assert_eq!(parse_asset_url("kanon-asset://12/extra"), None);
+        assert_eq!(parse_asset_url("https://example.com/a.png"), None);
+
+        let body = "![a](kanon-asset://1) ![b](kanon-asset://10)\n\n@asset(1)\n\n@asset(10)";
+        let rewritten = rewrite_asset_references(body, &[(1, 99), (10, 100)]);
+        assert_eq!(
+            rewritten,
+            "![a](kanon-asset://99) ![b](kanon-asset://100)\n\n@asset(99)\n\n@asset(100)"
+        );
     }
 }

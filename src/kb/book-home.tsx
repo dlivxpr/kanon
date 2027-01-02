@@ -64,7 +64,7 @@ function HomeCatalogRow(props: { entry: () => CatalogEntryDto; nav: CatalogNav }
         <Text style={{ numberOfLines: 1 }} class="min-w-0 text-sm text-fg-primary">
           {title()}
         </Text>
-        <View class="min-w-3 flex-1 border-b border-dotted border-border-default" />
+        <View class="mx-2 h-px min-w-4 flex-1 border-b border-dashed border-fg-muted opacity-35" />
         <Text class="shrink-0 text-xs text-fg-muted tabular-nums">{updated()}</Text>
       </BareButton>
       <If when={!isDocument()}>

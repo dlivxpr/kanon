@@ -112,6 +112,7 @@ pub struct KnowledgeBase {
     pub description: String,
     pub icon: String,
     pub color: String,
+    pub group_name: String,
     pub favorited: bool,
 }
 
@@ -122,6 +123,7 @@ pub struct KnowledgeBasePatch {
     pub description: Option<String>,
     pub icon: Option<String>,
     pub color: Option<String>,
+    pub group_name: Option<String>,
 }
 
 /// Live statistics of one Knowledge Base (its book-style home and the
@@ -150,6 +152,7 @@ pub struct CatalogNode {
     pub document_id: Option<i64>,
     pub title: String,
     pub expanded: bool,
+    pub pinned: bool,
     /// Local timestamp of the last structural or content change (the
     /// dot-leader catalog on the book home renders it after the title).
     pub updated_at: String,
@@ -170,6 +173,42 @@ pub struct Document {
     /// single editor's auto-save.
     pub version: i64,
 }
+
+/// User-saved custom Document template stored in `document_templates`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentTemplate {
+    pub id: i64,
+    pub title: String,
+    pub markdown: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Metadata for one local image or attachment BLOB stored in `document_assets`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentAssetMeta {
+    pub id: i64,
+    pub document_id: i64,
+    pub file_name: String,
+    pub mime_type: String,
+    pub byte_size: u64,
+    pub created_at: String,
+}
+
+/// Full local image or attachment record including raw bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentAsset {
+    pub id: i64,
+    pub document_id: i64,
+    pub file_name: String,
+    pub mime_type: String,
+    pub byte_size: u64,
+    pub data: Vec<u8>,
+    pub created_at: String,
+}
+
+/// Maximum size of a single stored local Document image or attachment (20 MiB).
+pub const MAX_DOCUMENT_ASSET_BYTES: usize = 20 * 1024 * 1024;
 
 /// A saved Document revision: `name = None` is an automatic snapshot,
 /// `Some` a user-named version.
@@ -526,6 +565,18 @@ impl Workspace {
             tx.execute_batch(
                 "ALTER TABLE projects ADD COLUMN favorited INTEGER NOT NULL DEFAULT 0;",
             )?;
+        }
+        if version < 6 {
+            if !table_has_column(&tx, "knowledge_bases", "group_name")? {
+                tx.execute_batch(
+                    "ALTER TABLE knowledge_bases ADD COLUMN group_name TEXT NOT NULL DEFAULT '';",
+                )?;
+            }
+            if !table_has_column(&tx, "catalog_nodes", "pinned")? {
+                tx.execute_batch(
+                    "ALTER TABLE catalog_nodes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;",
+                )?;
+            }
         }
         if version < SCHEMA_VERSION {
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -1028,6 +1079,7 @@ impl Workspace {
             description: String::new(),
             icon: "📕".to_owned(),
             color: "#547093".to_owned(),
+            group_name: String::new(),
             favorited: false,
         })
     }
@@ -1036,7 +1088,7 @@ impl Workspace {
     /// order (the grid/list and the book switcher read this).
     pub fn knowledge_bases(&self) -> Result<Vec<KnowledgeBase>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, description, icon, color, favorited FROM knowledge_bases \
+            "SELECT id, name, description, icon, color, group_name, favorited FROM knowledge_bases \
              WHERE trashed_at IS NULL ORDER BY favorited DESC, sort_order, id",
         )?;
         Ok(stmt
@@ -1050,7 +1102,7 @@ impl Workspace {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, name, description, icon, color, favorited FROM knowledge_bases WHERE id = ?",
+                "SELECT id, name, description, icon, color, group_name, favorited FROM knowledge_bases WHERE id = ?",
                 params![id],
                 kb_from_row,
             )
@@ -1080,6 +1132,10 @@ impl Workspace {
         if let Some(color) = &patch.color {
             sets.push("color = ?");
             values.push(color.clone());
+        }
+        if let Some(group_name) = &patch.group_name {
+            sets.push("group_name = ?");
+            values.push(group_name.trim().to_owned());
         }
         if !sets.is_empty() {
             sets.push("updated_at = ?");
@@ -1202,6 +1258,10 @@ impl Workspace {
             "DELETE FROM document_tags WHERE document_id IN (SELECT id FROM documents WHERE book_id = ?)",
             params![id],
         )?;
+        tx.execute(
+            "DELETE FROM document_assets WHERE document_id IN (SELECT id FROM documents WHERE book_id = ?)",
+            params![id],
+        )?;
         // Catalog nodes reference their documents; delete the tree first.
         tx.execute("DELETE FROM catalog_nodes WHERE book_id = ?", params![id])?;
         tx.execute("DELETE FROM documents WHERE book_id = ?", params![id])?;
@@ -1299,6 +1359,7 @@ impl Workspace {
             document_id: None,
             title: title.to_owned(),
             expanded,
+            pinned: false,
             updated_at: now,
         })
     }
@@ -1309,7 +1370,7 @@ impl Workspace {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, book_id, parent_id, document_id, title, expanded, updated_at \
+                "SELECT id, book_id, parent_id, document_id, title, expanded, pinned, updated_at \
                  FROM catalog_nodes WHERE document_id = ?",
                 params![document_id],
                 catalog_node_from_row,
@@ -1322,7 +1383,7 @@ impl Workspace {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, book_id, parent_id, document_id, title, expanded, updated_at \
+                "SELECT id, book_id, parent_id, document_id, title, expanded, pinned, updated_at \
                  FROM catalog_nodes WHERE id = ?",
                 params![id],
                 catalog_node_from_row,
@@ -1335,13 +1396,439 @@ impl Workspace {
     /// still linked to a trashed parent renders at top level.
     pub fn catalog_outline(&self, book_id: i64) -> Result<Vec<CatalogEntry>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, book_id, parent_id, document_id, title, expanded, updated_at FROM catalog_nodes \
-             WHERE book_id = ? AND trashed_at IS NULL ORDER BY sort_order, id",
+            "SELECT id, book_id, parent_id, document_id, title, expanded, pinned, updated_at FROM catalog_nodes \
+             WHERE book_id = ? AND trashed_at IS NULL ORDER BY pinned DESC, sort_order, id",
         )?;
         let nodes = stmt
             .query_map(params![book_id], catalog_node_from_row)?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(flatten_catalog(nodes))
+    }
+
+    /// Pins or unpins a live Catalog Node so pinned siblings float first.
+    pub fn set_catalog_node_pinned(&mut self, id: i64, pinned: bool) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE catalog_nodes SET pinned = ?, updated_at = ? \
+             WHERE id = ? AND trashed_at IS NULL",
+            params![pinned as i64, self.stamp(), id],
+        )?;
+        if changed == 0 {
+            return Err(WorkspaceError::NotFound(format!("catalog node {id}")));
+        }
+        Ok(())
+    }
+
+    /// Duplicates a live Document (title `"<title> 副本"`, body, tags, assets, references)
+    /// into the same Knowledge Base and parent Catalog Node.
+    pub fn duplicate_document(&mut self, document_id: i64) -> Result<Document> {
+        let now = self.stamp();
+        let tx = self.conn.transaction()?;
+        let (book_id, title, body, word_count) = tx
+            .query_row(
+                "SELECT d.book_id, d.title, d.body, d.word_count \
+                 FROM documents d JOIN knowledge_bases b ON b.id = d.book_id \
+                 WHERE d.id = ? AND d.trashed_at IS NULL AND b.trashed_at IS NULL",
+                params![document_id],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, i64>(3)? as u64,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or_else(|| WorkspaceError::NotFound(format!("document {document_id}")))?;
+        let parent_id: Option<i64> = tx
+            .query_row(
+                "SELECT parent_id FROM catalog_nodes WHERE document_id = ? AND trashed_at IS NULL",
+                params![document_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        let copy_title = format!("{title} 副本");
+        tx.execute(
+            "INSERT INTO documents (book_id, title, body, word_count, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+            params![book_id, copy_title, body, word_count as i64, now, now],
+        )?;
+        let copy_id = tx.last_insert_rowid();
+        let sort_order = top_sort_order(&tx, book_id, parent_id)?;
+        tx.execute(
+            "INSERT INTO catalog_nodes \
+             (book_id, parent_id, document_id, title, sort_order, expanded, pinned, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)",
+            params![book_id, parent_id, copy_id, copy_title, sort_order, now, now],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO document_tags (document_id, tag_id) \
+             SELECT ?, tag_id FROM document_tags WHERE document_id = ?",
+            params![copy_id, document_id],
+        )?;
+        let mut id_map = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT id, file_name, mime_type, byte_size, data \
+                 FROM document_assets WHERE document_id = ? ORDER BY id",
+            )?;
+            let assets = stmt
+                .query_map(params![document_id], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, i64>(3)?,
+                        row.get::<_, Vec<u8>>(4)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            for (old_id, file_name, mime_type, byte_size, data) in assets {
+                tx.execute(
+                    "INSERT INTO document_assets (document_id, file_name, mime_type, byte_size, data, created_at) \
+                     VALUES (?, ?, ?, ?, ?, ?)",
+                    params![copy_id, file_name, mime_type, byte_size, data, now],
+                )?;
+                let new_id = tx.last_insert_rowid();
+                id_map.push((old_id, new_id));
+            }
+        }
+        let copy_body = if id_map.is_empty() {
+            body
+        } else {
+            let rewritten = crate::domain::rewrite_asset_references(&body, &id_map);
+            if rewritten != body {
+                let new_words = super::count_words(&rewritten);
+                tx.execute(
+                    "UPDATE documents SET body = ?, word_count = ? WHERE id = ?",
+                    params![rewritten, new_words as i64, copy_id],
+                )?;
+            }
+            rewritten
+        };
+        let copy_word_count = super::count_words(&copy_body);
+        if !copy_body.is_empty() {
+            reconcile_references(&tx, copy_id, &copy_body, &now)?;
+        }
+        tx.commit()?;
+        Ok(Document {
+            id: copy_id,
+            book_id,
+            title: copy_title,
+            body: copy_body,
+            updated_at: now,
+            word_count: if id_map.is_empty() {
+                word_count
+            } else {
+                copy_word_count
+            },
+            version: 0,
+        })
+    }
+
+    /// Stores a local image or attachment BLOB bound to a live Document.
+    pub fn save_document_asset(
+        &mut self,
+        document_id: i64,
+        file_name: &str,
+        mime_type: &str,
+        data: &[u8],
+    ) -> Result<DocumentAssetMeta> {
+        if data.is_empty() {
+            return Err(WorkspaceError::InvalidOperation(
+                "asset data must not be empty".to_owned(),
+            ));
+        }
+        if data.len() > MAX_DOCUMENT_ASSET_BYTES {
+            return Err(WorkspaceError::InvalidOperation(format!(
+                "asset exceeds {} MiB limit",
+                MAX_DOCUMENT_ASSET_BYTES / (1024 * 1024)
+            )));
+        }
+        collections::ensure_live_document(&self.conn, document_id)?;
+        let clean_name = file_name.trim().to_owned();
+        let clean_mime = {
+            let trimmed = mime_type.trim();
+            if trimmed.is_empty() {
+                "application/octet-stream".to_owned()
+            } else {
+                trimmed.to_ascii_lowercase()
+            }
+        };
+        let now = self.stamp();
+        let byte_size = data.len() as u64;
+        self.conn.execute(
+            "INSERT INTO document_assets (document_id, file_name, mime_type, byte_size, data, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+            params![document_id, clean_name, clean_mime, byte_size as i64, data, now],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        Ok(DocumentAssetMeta {
+            id,
+            document_id,
+            file_name: clean_name,
+            mime_type: clean_mime,
+            byte_size,
+            created_at: now,
+        })
+    }
+
+    /// Returns one stored Document asset including its raw bytes, or `None`.
+    pub fn document_asset(&self, asset_id: i64) -> Result<Option<DocumentAsset>> {
+        self.conn
+            .query_row(
+                "SELECT id, document_id, file_name, mime_type, byte_size, data, created_at \
+                 FROM document_assets WHERE id = ?",
+                params![asset_id],
+                |row| {
+                    Ok(DocumentAsset {
+                        id: row.get(0)?,
+                        document_id: row.get(1)?,
+                        file_name: row.get(2)?,
+                        mime_type: row.get(3)?,
+                        byte_size: row.get::<_, i64>(4)?.max(0) as u64,
+                        data: row.get(5)?,
+                        created_at: row.get(6)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    /// Lists metadata for all local assets belonging to `document_id`.
+    pub fn document_assets(&self, document_id: i64) -> Result<Vec<DocumentAssetMeta>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, document_id, file_name, mime_type, byte_size, created_at \
+             FROM document_assets WHERE document_id = ? ORDER BY id",
+        )?;
+        let rows = stmt.query_map(params![document_id], |row| {
+            Ok(DocumentAssetMeta {
+                id: row.get(0)?,
+                document_id: row.get(1)?,
+                file_name: row.get(2)?,
+                mime_type: row.get(3)?,
+                byte_size: row.get::<_, i64>(4)?.max(0) as u64,
+                created_at: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// Deletes one stored Document asset by ID.
+    pub fn delete_document_asset(&mut self, asset_id: i64) -> Result<()> {
+        let changed = self.conn.execute(
+            "DELETE FROM document_assets WHERE id = ?",
+            params![asset_id],
+        )?;
+        if changed == 0 {
+            return Err(WorkspaceError::NotFound(format!("asset {asset_id}")));
+        }
+        Ok(())
+    }
+
+    /// Returns the live Document IDs in the Catalog Node subtree rooted at `document_id`.
+    pub fn catalog_subtree_document_ids(&self, document_id: i64) -> Result<Vec<i64>> {
+        let Some(node_id): Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM catalog_nodes WHERE document_id = ? AND trashed_at IS NULL",
+                params![document_id],
+                |row| row.get(0),
+            )
+            .optional()?
+        else {
+            return Ok(vec![document_id]);
+        };
+        let mut stmt = self.conn.prepare(
+            "WITH RECURSIVE subtree(id) AS ( \
+                SELECT id FROM catalog_nodes WHERE id = ?1 \
+                UNION \
+                SELECT c.id FROM catalog_nodes c JOIN subtree s ON c.parent_id = s.id \
+            ) \
+            SELECT DISTINCT n.document_id FROM catalog_nodes n \
+            JOIN subtree s ON s.id = n.id \
+            WHERE n.document_id IS NOT NULL",
+        )?;
+        let rows = stmt.query_map(params![node_id], |row| row.get::<_, i64>(0))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// Moves a live Document's Catalog Node (and its entire subtree) atomically to
+    /// the top of another live Knowledge Base's root.
+    pub fn move_document_to_book(&mut self, document_id: i64, target_book_id: i64) -> Result<()> {
+        let now = self.stamp();
+        let tx = self.conn.transaction()?;
+        let (node_id, source_book_id) = tx
+            .query_row(
+                "SELECT n.id, n.book_id \
+                 FROM catalog_nodes n \
+                 JOIN documents d ON d.id = n.document_id \
+                 JOIN knowledge_bases b ON b.id = n.book_id \
+                 WHERE d.id = ? AND d.trashed_at IS NULL AND n.trashed_at IS NULL AND b.trashed_at IS NULL",
+                params![document_id],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| WorkspaceError::NotFound(format!("document {document_id}")))?;
+        if source_book_id == target_book_id {
+            return Err(WorkspaceError::InvalidMove(
+                "document is already in the target Knowledge Base".to_owned(),
+            ));
+        }
+        let target_live: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM knowledge_bases WHERE id = ? AND trashed_at IS NULL",
+            params![target_book_id],
+            |row| row.get(0),
+        )?;
+        if target_live == 0 {
+            return Err(WorkspaceError::NotFound(format!(
+                "knowledge base {target_book_id}"
+            )));
+        }
+
+        let node_ids: Vec<i64> = {
+            let mut stmt = tx.prepare(
+                "WITH RECURSIVE subtree(id) AS ( \
+                    SELECT id FROM catalog_nodes WHERE id = ?1 \
+                    UNION \
+                    SELECT c.id FROM catalog_nodes c JOIN subtree s ON c.parent_id = s.id \
+                ) SELECT id FROM subtree",
+            )?;
+            let rows = stmt.query_map(params![node_id], |row| row.get::<_, i64>(0))?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        let placeholders = node_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let doc_ids: Vec<i64> = tx
+            .prepare(&format!(
+                "SELECT document_id FROM catalog_nodes WHERE id IN ({placeholders}) AND document_id IS NOT NULL"
+            ))?
+            .query_map(rusqlite::params_from_iter(node_ids.iter()), |row| {
+                row.get::<_, i64>(0)
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+
+        let sort_order = top_sort_order(&tx, target_book_id, None)?;
+        tx.execute(
+            &format!(
+                "UPDATE catalog_nodes SET book_id = ?, updated_at = ? WHERE id IN ({placeholders})"
+            ),
+            rusqlite::params_from_iter(
+                [
+                    &target_book_id as &dyn rusqlite::ToSql,
+                    &now as &dyn rusqlite::ToSql,
+                ]
+                .into_iter()
+                .chain(node_ids.iter().map(|id| id as &dyn rusqlite::ToSql)),
+            ),
+        )?;
+        tx.execute(
+            "UPDATE catalog_nodes SET parent_id = NULL, pinned = 0, sort_order = ?, updated_at = ? WHERE id = ?",
+            params![sort_order, now, node_id],
+        )?;
+        if !doc_ids.is_empty() {
+            let doc_placeholders = doc_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            tx.execute(
+                &format!(
+                    "UPDATE documents SET book_id = ?, updated_at = ? WHERE id IN ({doc_placeholders})"
+                ),
+                rusqlite::params_from_iter(
+                    [
+                        &target_book_id as &dyn rusqlite::ToSql,
+                        &now as &dyn rusqlite::ToSql,
+                    ]
+                    .into_iter()
+                    .chain(doc_ids.iter().map(|id| id as &dyn rusqlite::ToSql)),
+                ),
+            )?;
+        }
+        tx.execute(
+            &format!(
+                "UPDATE projects SET linked_book_id = ?, updated_at = ? \
+                 WHERE linked_group_node_id IN ({placeholders})"
+            ),
+            rusqlite::params_from_iter(
+                [
+                    &target_book_id as &dyn rusqlite::ToSql,
+                    &now as &dyn rusqlite::ToSql,
+                ]
+                .into_iter()
+                .chain(node_ids.iter().map(|id| id as &dyn rusqlite::ToSql)),
+            ),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Deletes one saved Document revision by ID.
+    pub fn delete_document_revision(&mut self, revision_id: i64) -> Result<()> {
+        let changed = self.conn.execute(
+            "DELETE FROM document_revisions WHERE id = ?",
+            params![revision_id],
+        )?;
+        if changed == 0 {
+            return Err(WorkspaceError::NotFound(format!("revision {revision_id}")));
+        }
+        Ok(())
+    }
+
+    /// Lists all user-saved custom Document templates, newest first.
+    pub fn document_templates(&self) -> Result<Vec<DocumentTemplate>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, markdown, created_at, updated_at \
+             FROM document_templates ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(DocumentTemplate {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                markdown: row.get(2)?,
+                created_at: row.get(3)?,
+                updated_at: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// Creates a user-saved custom Document template.
+    pub fn create_document_template(
+        &mut self,
+        title: &str,
+        markdown: &str,
+    ) -> Result<DocumentTemplate> {
+        let clean_title = title.trim().to_owned();
+        if clean_title.is_empty() {
+            return Err(WorkspaceError::InvalidOperation(
+                "template title must not be empty".to_owned(),
+            ));
+        }
+        let now = self.stamp();
+        self.conn.execute(
+            "INSERT INTO document_templates (title, markdown, created_at, updated_at) \
+             VALUES (?, ?, ?, ?)",
+            params![clean_title, markdown, now, now],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        Ok(DocumentTemplate {
+            id,
+            title: clean_title,
+            markdown: markdown.to_owned(),
+            created_at: now.clone(),
+            updated_at: now,
+        })
+    }
+
+    /// Deletes one user-saved custom Document template by ID.
+    pub fn delete_document_template(&mut self, template_id: i64) -> Result<()> {
+        let changed = self.conn.execute(
+            "DELETE FROM document_templates WHERE id = ?",
+            params![template_id],
+        )?;
+        if changed == 0 {
+            return Err(WorkspaceError::NotFound(format!("template {template_id}")));
+        }
+        Ok(())
     }
 
     /// Persists one node's expand/collapse state (the inner catalog
@@ -1368,7 +1855,7 @@ impl Workspace {
     /// (whole subtrees listed by their root row), newest first.
     pub fn trashed_catalog_nodes(&self, book_id: i64) -> Result<Vec<CatalogNode>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, book_id, parent_id, document_id, title, expanded, updated_at \
+            "SELECT id, book_id, parent_id, document_id, title, expanded, pinned, updated_at \
              FROM catalog_nodes \
              WHERE book_id = ? AND trashed_at IS NOT NULL \
              AND (parent_id IS NULL OR parent_id NOT IN \
@@ -1383,7 +1870,7 @@ impl Workspace {
     /// The Trash screen: every trashed Knowledge Base, newest first.
     pub fn trashed_knowledge_bases(&self) -> Result<Vec<KnowledgeBase>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, description, icon, color, favorited FROM knowledge_bases \
+            "SELECT id, name, description, icon, color, group_name, favorited FROM knowledge_bases \
              WHERE trashed_at IS NOT NULL ORDER BY updated_at DESC, id",
         )?;
         Ok(stmt
@@ -1396,7 +1883,7 @@ impl Workspace {
     /// the per-book restore section.
     pub fn trashed_catalog_nodes_all(&self) -> Result<Vec<CatalogNode>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, book_id, parent_id, document_id, title, expanded, updated_at \
+            "SELECT id, book_id, parent_id, document_id, title, expanded, pinned, updated_at \
              FROM catalog_nodes \
              WHERE trashed_at IS NOT NULL \
              AND (parent_id IS NULL OR parent_id NOT IN \
@@ -1483,7 +1970,12 @@ impl Workspace {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let doc_placeholders = doc_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         if !doc_ids.is_empty() {
-            for table in ["document_references", "document_revisions", "document_tags"] {
+            for table in [
+                "document_references",
+                "document_revisions",
+                "document_tags",
+                "document_assets",
+            ] {
                 tx.execute(
                     &format!("DELETE FROM {table} WHERE document_id IN ({doc_placeholders})"),
                     rusqlite::params_from_iter(doc_ids.iter()),
@@ -2726,8 +3218,8 @@ impl Workspace {
     /// `book_id`), in display order.
     fn children_of(&self, book_id: i64, parent_id: Option<i64>) -> Result<Vec<CatalogNode>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, book_id, parent_id, document_id, title, expanded, updated_at FROM catalog_nodes \
-             WHERE book_id = ? AND parent_id IS ? AND trashed_at IS NULL ORDER BY sort_order, id",
+            "SELECT id, book_id, parent_id, document_id, title, expanded, pinned, updated_at FROM catalog_nodes \
+             WHERE book_id = ? AND parent_id IS ? AND trashed_at IS NULL ORDER BY pinned DESC, sort_order, id",
         )?;
         Ok(stmt
             .query_map(params![book_id, parent_id], catalog_node_from_row)?
@@ -3102,7 +3594,8 @@ fn kb_from_row(row: &Row<'_>) -> std::result::Result<KnowledgeBase, rusqlite::Er
         description: row.get(2)?,
         icon: row.get(3)?,
         color: row.get(4)?,
-        favorited: row.get::<_, i64>(5)? != 0,
+        group_name: row.get(5)?,
+        favorited: row.get::<_, i64>(6)? != 0,
     })
 }
 
@@ -3114,7 +3607,8 @@ fn catalog_node_from_row(row: &Row<'_>) -> std::result::Result<CatalogNode, rusq
         document_id: row.get(3)?,
         title: row.get(4)?,
         expanded: row.get::<_, i64>(5)? != 0,
-        updated_at: row.get(6)?,
+        pinned: row.get::<_, i64>(6)? != 0,
+        updated_at: row.get(7)?,
     })
 }
 

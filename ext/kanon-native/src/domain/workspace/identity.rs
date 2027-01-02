@@ -88,6 +88,8 @@ fn matches_columns(
     let optional = match table {
         "documents" if version < 2 => Some("version"),
         "projects" if version < 5 => Some("favorited"),
+        "knowledge_bases" if version < 6 => Some("group_name"),
+        "catalog_nodes" if version < 6 => Some("pinned"),
         _ => None,
     };
     // `table` comes from TABLE_SIGNATURES, never from the input database.
@@ -122,6 +124,7 @@ const TABLE_SIGNATURES: &[(&str, &[&str])] = &[
             "description",
             "icon",
             "color",
+            "group_name",
             "favorited",
             "sort_order",
             "created_at",
@@ -139,6 +142,7 @@ const TABLE_SIGNATURES: &[(&str, &[&str])] = &[
             "title",
             "sort_order",
             "expanded",
+            "pinned",
             "created_at",
             "updated_at",
             "trashed_at",
@@ -248,4 +252,20 @@ const TABLE_SIGNATURES: &[(&str, &[&str])] = &[
     ("document_tags", &["document_id", "tag_id"]),
     ("quick_note_tags", &["quick_note_id", "tag_id"]),
     ("preferences", &["key", "value", "updated_at"]),
+    (
+        "document_assets",
+        &[
+            "id",
+            "document_id",
+            "file_name",
+            "mime_type",
+            "byte_size",
+            "data",
+            "created_at",
+        ],
+    ),
+    (
+        "document_templates",
+        &["id", "title", "markdown", "created_at", "updated_at"],
+    ),
 ];

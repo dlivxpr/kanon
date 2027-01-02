@@ -21,8 +21,13 @@ enum Block {
     Ordered,
     Checklist,
     Quote,
+    Callout,
     Code,
+    Math,
     Table,
+    Details,
+    Image,
+    Attachment,
     Divider,
     LinkedTask,
 }
@@ -35,29 +40,54 @@ const GROUPS: [(&str, &[Block]); 3] = [
             Block::Heading(2),
             Block::Heading(3),
             Block::Heading(4),
+            Block::Heading(5),
+            Block::Heading(6),
             Block::Quote,
+            Block::Callout,
             Block::Divider,
         ],
     ),
     ("列表", &[Block::Bullets, Block::Ordered, Block::Checklist]),
-    ("内容卡片", &[Block::Table, Block::Code, Block::LinkedTask]),
+    (
+        "内容卡片",
+        &[
+            Block::Table,
+            Block::Code,
+            Block::Math,
+            Block::Details,
+            Block::Image,
+            Block::Attachment,
+            Block::LinkedTask,
+        ],
+    ),
 ];
 
 impl Block {
     fn presentation(self) -> (&'static str, Icon, &'static str) {
         match self {
-            Self::Heading(1) => ("一级标题", Icon::Heading, "h1 heading"),
-            Self::Heading(2) => ("二级标题", Icon::Heading, "h2 heading"),
-            Self::Heading(3) => ("三级标题", Icon::Heading, "h3 heading"),
-            Self::Heading(_) => ("四级标题", Icon::Heading, "h4 heading"),
-            Self::Bullets => ("无序列表", Icon::Bullets, "ul bullet list"),
-            Self::Ordered => ("有序列表", Icon::Ordered, "ol ordered list"),
-            Self::Checklist => ("清单", Icon::Tasks, "todo checklist"),
-            Self::Quote => ("引用", Icon::Quote, "quote"),
-            Self::Code => ("代码块", Icon::CodeBlock, "code"),
-            Self::Table => ("表格", Icon::Table, "table"),
-            Self::Divider => ("分割线", Icon::Divider, "hr divider"),
-            Self::LinkedTask => ("关联任务卡片", Icon::Links, "task link"),
+            Self::Heading(1) => ("一级标题", Icon::Heading, "h1 heading bt"),
+            Self::Heading(2) => ("二级标题", Icon::Heading, "h2 heading bt"),
+            Self::Heading(3) => ("三级标题", Icon::Heading, "h3 heading bt"),
+            Self::Heading(4) => ("四级标题", Icon::Heading, "h4 heading bt"),
+            Self::Heading(5) => ("五级标题", Icon::Heading, "h5 heading bt"),
+            Self::Heading(_) => ("六级标题", Icon::Heading, "h6 heading bt"),
+            Self::Bullets => ("无序列表", Icon::Bullets, "ul bullet list wxlb"),
+            Self::Ordered => ("有序列表", Icon::Ordered, "ol ordered list yxlb"),
+            Self::Checklist => ("清单", Icon::Tasks, "todo checklist qd"),
+            Self::Quote => ("引用", Icon::Quote, "quote yy"),
+            Self::Callout => (
+                "高亮块",
+                Icon::Callout,
+                "callout alert note tip warning glk",
+            ),
+            Self::Code => ("代码块", Icon::CodeBlock, "code dmk"),
+            Self::Math => ("数学公式", Icon::Code, "math latex formula tex gs"),
+            Self::Table => ("表格", Icon::Table, "table bg"),
+            Self::Details => ("折叠块", Icon::Down, "details toggle fold collapse zdk"),
+            Self::Image => ("图片", Icon::Image, "image img photo tp"),
+            Self::Attachment => ("附件", Icon::Attachment, "file attachment fj"),
+            Self::Divider => ("分割线", Icon::Divider, "hr divider fgx"),
+            Self::LinkedTask => ("关联任务卡片", Icon::Links, "task link rw"),
         }
     }
 
@@ -79,12 +109,27 @@ impl Block {
             Self::Ordered => list("orderedList", "listItem"),
             Self::Checklist => list("taskList", "taskItem"),
             Self::Quote => json!({"type": "blockquote", "content": [p()]}),
+            Self::Callout => json!({
+                "type": super::CALLOUT_NODE,
+                "attrs": { "tone": "info", "icon": "💡" },
+                "content": [p()]
+            }),
             Self::Code => json!({"type": "codeBlock"}),
+            Self::Math => json!({"type": super::MATH_NODE, "attrs": { "tex": "E = mc^2" }}),
             Self::Table => {
                 let cell = |kind| json!({"type": kind, "content": [p()]});
                 let row = |kind| json!({"type": "tableRow", "content": [cell(kind), cell(kind)]});
                 json!({"type": "table", "content": [row("tableHeader"), row("tableCell"), row("tableCell")]})
             }
+            Self::Details => json!({
+                "type": "details",
+                "attrs": { "open": true },
+                "content": [
+                    { "type": "detailsSummary", "content": [{ "type": "text", "text": "折叠标题" }] },
+                    { "type": "detailsContent", "content": [p()] }
+                ]
+            }),
+            Self::Image | Self::Attachment => unreachable!("assets open the file picker"),
             Self::Divider => json!({"type": "horizontalRule"}),
             Self::LinkedTask => unreachable!("linked tasks open the task picker"),
         }
@@ -92,6 +137,11 @@ impl Block {
 }
 
 fn apply_block(session: &EditorSession, block: Block, slash: bool) {
+    if !slash && block == Block::Callout {
+        session.run(&super::blocks::insert_callout_command());
+        session.focus();
+        return;
+    }
     let state = session.state();
     let Ok(node) = state.schema().node_from_json(&block.content()) else {
         return;
@@ -107,10 +157,18 @@ fn apply_block(session: &EditorSession, block: Block, slash: bool) {
 
 pub(super) fn toolbar_panel(
     session: EditorSession,
+    active_popup: Signal<Option<&'static str>>,
     composing: Memo<bool>,
     open_task_picker: impl Fn() + Copy + 'static,
+    open_asset_picker: impl Fn(bool) + Copy + 'static,
 ) -> impl IntoElement {
     let open = signal(false);
+    effect(move || {
+        let should_open = active_popup.get() == Some("insert");
+        if open.get_untracked() != should_open {
+            open.set(should_open);
+        }
+    });
     let query = signal(String::new());
     let selected = linked_signal(move || {
         open.get();
@@ -127,9 +185,14 @@ pub(super) fn toolbar_panel(
             .collect::<Vec<_>>()
     });
     let apply = stored(move |block| {
+        active_popup.set(None);
         open.set(false);
         if block == Block::LinkedTask {
             open_task_picker();
+        } else if block == Block::Image {
+            open_asset_picker(true);
+        } else if block == Block::Attachment {
+            open_asset_picker(false);
         } else {
             // Popover returns focus to its trigger on closing. Focus the editor after that commit.
             let session = session.clone();
@@ -158,6 +221,9 @@ pub(super) fn toolbar_panel(
             };
             if *next {
                 query.set(String::new());
+                active_popup.set(Some("insert"));
+            } else if active_popup.get_untracked() == Some("insert") {
+                active_popup.set(None);
             }
             open.set(*next);
         })
@@ -215,6 +281,7 @@ fn step(selected: LinkedSignal<usize>, len: usize, forward: bool) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn caret_menu_with_tasks(
     live_tasks: impl Fn() -> Vec<(i64, String)> + Copy + 'static,
     session: EditorSession,
@@ -222,6 +289,7 @@ pub(super) fn caret_menu_with_tasks(
     focused: Signal<bool>,
     composing: Memo<bool>,
     open_task_picker: impl Fn() + Copy + 'static,
+    open_asset_picker: impl Fn(bool) + Copy + 'static,
     insert_task: impl Fn(&EditorSession, i64) + Copy + 'static,
 ) -> impl IntoElement {
     let read = session.clone();
@@ -267,6 +335,18 @@ pub(super) fn caret_menu_with_tasks(
             Choice::Block(Block::LinkedTask) => {
                 // The picker must replace the trigger text at this caret, not append to it.
                 open_task_picker();
+            }
+            Choice::Block(Block::Image) => {
+                session.run(
+                    &nsh_base::rich_editor::extensions::suggestion::exit_suggestion(SLASH_KEY),
+                );
+                open_asset_picker(true);
+            }
+            Choice::Block(Block::Attachment) => {
+                session.run(
+                    &nsh_base::rich_editor::extensions::suggestion::exit_suggestion(SLASH_KEY),
+                );
+                open_asset_picker(false);
             }
             Choice::Block(block) => apply_block(&session, block, true),
             Choice::Task(id, _) => insert_task(&session, id),
@@ -330,4 +410,62 @@ pub(super) fn caret_menu_with_tasks(
             ui::insert_grid(rows)
         }))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use nsh_base::rich_editor::view::NodeViews;
+
+    use super::*;
+    use crate::document::{build_session, doc_markdown};
+
+    #[test]
+    fn details_block_matches_chinese_english_and_pinyin_aliases_and_round_trips() {
+        let details = Block::Details;
+        for query in ["折叠", "details", "toggle", "zdk"] {
+            assert!(
+                details.matches(query),
+                "details block should match query {query:?}"
+            );
+        }
+
+        let session = build_session("", NodeViews::new());
+        let state = session.state();
+        let node = state
+            .schema()
+            .node_from_json(&details.content())
+            .expect("details block JSON builds valid node");
+        assert_eq!(node.ty().name(), "details");
+
+        let mut tr = state.tr();
+        tr.replace_with(0, state.doc().content().size(), Fragment::from(node))
+            .expect("replace doc with details");
+        session.dispatch(tr).expect("dispatch details");
+
+        let markdown = doc_markdown(&session);
+        assert!(
+            markdown.starts_with("<details open>\n<summary>折叠标题</summary>"),
+            "unexpected details markdown: {markdown:?}"
+        );
+    }
+
+    #[test]
+    fn common_blocks_match_pinyin_initials() {
+        for (block, alias) in [
+            (Block::Bullets, "wxlb"),
+            (Block::Ordered, "yxlb"),
+            (Block::Checklist, "qd"),
+            (Block::Quote, "yy"),
+            (Block::Code, "dmk"),
+            (Block::Table, "bg"),
+            (Block::Divider, "fgx"),
+            (Block::LinkedTask, "rw"),
+        ] {
+            assert!(
+                block.matches(alias),
+                "block {:?} should match pinyin alias {alias:?}",
+                block.presentation().0
+            );
+        }
+    }
 }

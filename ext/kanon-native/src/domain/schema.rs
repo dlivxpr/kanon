@@ -6,7 +6,7 @@
 //! preferences live in one database and commit atomically.
 
 /// The schema version `user_version` is set to after migration.
-pub const SCHEMA_VERSION: i32 = 5;
+pub const SCHEMA_VERSION: i32 = 6;
 /// SQLite application marker for Kanon workspaces.
 pub const APPLICATION_ID: i32 = 0x4b41_4e4f; // KANO
 
@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
     description TEXT NOT NULL DEFAULT '',
     icon TEXT NOT NULL DEFAULT '📕',
     color TEXT NOT NULL DEFAULT '#547093',
+    group_name TEXT NOT NULL DEFAULT '',
     favorited INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
@@ -33,6 +34,7 @@ CREATE TABLE IF NOT EXISTS catalog_nodes (
     title TEXT NOT NULL DEFAULT '',
     sort_order REAL NOT NULL DEFAULT 0,
     expanded INTEGER NOT NULL DEFAULT 1,
+    pinned INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     trashed_at TEXT
@@ -186,6 +188,25 @@ CREATE TABLE IF NOT EXISTS quick_note_tags (
 CREATE TABLE IF NOT EXISTS preferences (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS document_assets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    file_name TEXT NOT NULL DEFAULT '',
+    mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+    byte_size INTEGER NOT NULL DEFAULT 0,
+    data BLOB NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_document_assets_doc ON document_assets(document_id);
+
+CREATE TABLE IF NOT EXISTS document_templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    markdown TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 ";

@@ -37,6 +37,20 @@ pub enum Icon {
     Divider,
     ClearFormat,
     More,
+    Callout,
+    Image,
+    Attachment,
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
+    AlignJustify,
+    Palette,
+    Superscript,
+    Subscript,
+    Indent,
+    Outdent,
+    Paintbrush,
+    Copy,
 }
 
 nsh_core::static_reactive!(Icon: Icon);
@@ -91,6 +105,38 @@ impl Icon {
             Self::Divider => svg!(r#"<path d="M3 12h18"/>"#),
             Self::ClearFormat => svg!(r#"<path d="M4 5h15M12 5 8 16m-4 4h5m6-5 5 5m0-5-5 5"/>"#),
             Self::More => svg!(r#"<path d="M5 12h.01M12 12h.01M19 12h.01"/>"#),
+            Self::Callout => svg!(
+                r#"<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2h6c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z"/>"#
+            ),
+            Self::Image => svg!(
+                r#"<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/>"#
+            ),
+            Self::Attachment => svg!(
+                r#"<path d="m21.4 11.1-8.5 8.5a5 5 0 0 1-7.1-7.1l9.2-9.2a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.7 1.7 0 0 1-2.4-2.4l8.5-8.5"/>"#
+            ),
+            Self::AlignLeft => svg!(r#"<path d="M4 6h16M4 12h10M4 18h14"/>"#),
+            Self::AlignCenter => svg!(r#"<path d="M4 6h16M7 12h10M5 18h14"/>"#),
+            Self::AlignRight => svg!(r#"<path d="M4 6h16M10 12h10M6 18h14"/>"#),
+            Self::AlignJustify => svg!(r#"<path d="M4 6h16M4 12h16M4 18h16"/>"#),
+            Self::Palette => svg!(
+                r#"<path d="M12 3a9 9 0 1 0 0 18 2 2 0 0 0 2-2v-.5a1.5 1.5 0 0 1 1.5-1.5H17a4 4 0 0 0 4-4A9 9 0 0 0 12 3Z"/><circle cx="8" cy="11" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16" cy="10" r="1"/>"#
+            ),
+            Self::Superscript => svg!(
+                r#"<path d="m4 19 8-8m0 8-8-8M20 12h-4c0-1.5.4-2 1.5-2.5S20 8.3 20 7a2 2 0 0 0-4 0"/>"#
+            ),
+            Self::Subscript => svg!(
+                r#"<path d="m4 5 8 8m0-8-8 8M20 20h-4c0-1.5.4-2 1.5-2.5S20 16.3 20 15a2 2 0 0 0-4 0"/>"#
+            ),
+            Self::Indent => svg!(r#"<path d="M3 8h18M11 12h10M11 16h10M3 20h18M3 12l4 2-4 2Z"/>"#),
+            Self::Outdent => {
+                svg!(r#"<path d="M3 8h18M11 12h10M11 16h10M3 20h18M7 12l-4 2 4 2Z"/>"#)
+            }
+            Self::Paintbrush => svg!(
+                r#"<path d="M18.4 2.6a2 2 0 0 1 3 3L12 15l-4 1 1-4Z"/><path d="M9 12a4 4 0 0 0-4 4c0 1.5-.8 2.5-2 3 2.5 1 6 0 7-2a4 4 0 0 0-1-5Z"/>"#
+            ),
+            Self::Copy => svg!(
+                r#"<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>"#
+            ),
         }
     }
 }
