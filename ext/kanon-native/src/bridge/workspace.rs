@@ -930,38 +930,16 @@ impl KanonWorkspace {
         target_book_id: i64,
     ) -> Result<(), String> {
         with_workspace_mut(self.id, |entry| {
-            let doc = entry
+            let subtree_docs = entry
                 .workspace
-                .document(document_id)
-                .map_err(format_workspace_error)?
-                .ok_or_else(|| format!("[NotFound] document {document_id} not found"))?;
-            let outline = entry
-                .workspace
-                .catalog_outline(doc.book_id)
+                .catalog_subtree_document_ids(document_id)
                 .map_err(format_workspace_error)?;
-            if let Some(pos) = outline
+            if entry
+                .drafts
                 .iter()
-                .position(|e| e.node.document_id == Some(document_id))
+                .any(|d| subtree_docs.contains(&d.document_id))
             {
-                let base_depth = outline[pos].depth;
-                let mut subtree_docs = vec![document_id];
-                for item in outline.iter().skip(pos + 1) {
-                    if item.depth <= base_depth {
-                        break;
-                    }
-                    if let Some(child_doc_id) = item.node.document_id {
-                        subtree_docs.push(child_doc_id);
-                    }
-                }
-                if entry
-                    .drafts
-                    .iter()
-                    .any(|d| subtree_docs.contains(&d.document_id))
-                {
-                    return Err(
-                        "[InvalidOperation] 请先完成此文档及其子文档的编辑后再移动".to_owned()
-                    );
-                }
+                return Err("[InvalidOperation] 请先完成此文档及其子文档的编辑后再移动".to_owned());
             }
             entry
                 .workspace

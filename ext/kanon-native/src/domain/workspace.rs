@@ -1452,6 +1452,33 @@ impl Workspace {
         })
     }
 
+    /// Returns the live Document IDs in the Catalog Node subtree rooted at `document_id`.
+    pub fn catalog_subtree_document_ids(&self, document_id: i64) -> Result<Vec<i64>> {
+        let Some(node_id): Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM catalog_nodes WHERE document_id = ? AND trashed_at IS NULL",
+                params![document_id],
+                |row| row.get(0),
+            )
+            .optional()?
+        else {
+            return Ok(vec![document_id]);
+        };
+        let mut stmt = self.conn.prepare(
+            "WITH RECURSIVE subtree(id) AS ( \
+                SELECT id FROM catalog_nodes WHERE id = ?1 \
+                UNION \
+                SELECT c.id FROM catalog_nodes c JOIN subtree s ON c.parent_id = s.id \
+            ) \
+            SELECT DISTINCT n.document_id FROM catalog_nodes n \
+            JOIN subtree s ON s.id = n.id \
+            WHERE n.document_id IS NOT NULL",
+        )?;
+        let rows = stmt.query_map(params![node_id], |row| row.get::<_, i64>(0))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
     /// Moves a live Document's Catalog Node (and its entire subtree) atomically to
     /// the top of another live Knowledge Base's root.
     pub fn move_document_to_book(&mut self, document_id: i64, target_book_id: i64) -> Result<()> {
@@ -1540,6 +1567,20 @@ impl Workspace {
                 ),
             )?;
         }
+        tx.execute(
+            &format!(
+                "UPDATE projects SET linked_book_id = ?, updated_at = ? \
+                 WHERE linked_group_node_id IN ({placeholders})"
+            ),
+            rusqlite::params_from_iter(
+                [
+                    &target_book_id as &dyn rusqlite::ToSql,
+                    &now as &dyn rusqlite::ToSql,
+                ]
+                .into_iter()
+                .chain(node_ids.iter().map(|id| id as &dyn rusqlite::ToSql)),
+            ),
+        )?;
         tx.commit()?;
         Ok(())
     }

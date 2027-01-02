@@ -476,9 +476,12 @@ export function DocumentPage(props: {
     }
     try {
       const created = ws.createDocumentWithBody(node.bookId, node.parentId, title, body);
-      const outcome = ws.acquireEditorLock(props.tabId, created.id);
-      setTabEditingDocument(props.tabId, outcome.outcome === "granted" ? created.id : null);
       openOrFocus({ kind: "document", id: created.id });
+      const targetTabId = activeTab().id;
+      const outcome = ws.acquireEditorLock(targetTabId, created.id);
+      if (outcome.outcome === "granted") {
+        setTabEditingDocument(targetTabId, created.id);
+      }
     } catch {
       showNotice("无法创建文档。请检查当前目录是否可用。");
     }

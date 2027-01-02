@@ -661,12 +661,15 @@ export function CatalogSidebar(props: {
       createDraft.set("");
       pending.set(null);
       dismissOverlay();
-      const outcome = ws.acquireEditorLock(activeTab().id, created.id);
-      setTabEditingDocument(activeTab().id, outcome.outcome === "granted" ? created.id : null);
       if (props.nav.kind === "book") {
         openOrFocus({ kind: "document", id: created.id });
       } else {
         setTabProjectDocument(created.id);
+      }
+      const targetTabId = activeTab().id;
+      const outcome = ws.acquireEditorLock(targetTabId, created.id);
+      if (outcome.outcome === "granted") {
+        setTabEditingDocument(targetTabId, created.id);
       }
       return;
     }
@@ -771,7 +774,17 @@ export function CatalogSidebar(props: {
             label="移入回收站"
             onSelect={() => {
               bookMenuOpen.set(false);
-              requireWorkspace().trashKnowledgeBase(props.bookId);
+              const ws = requireWorkspace();
+              const bookDocIds = new Set(
+                outline()
+                  .map((e) => e.node.documentId)
+                  .filter((id): id is number => id !== null),
+              );
+              if (ws.editorLocks().some((lock) => bookDocIds.has(lock.documentId))) {
+                notice.set("请先完成该知识库内文档的编辑后再移入回收站");
+                return;
+              }
+              ws.trashKnowledgeBase(props.bookId);
               fallbackTabsForTrashedBook(props.bookId);
             }}
           />
@@ -987,7 +1000,7 @@ export function CatalogSidebar(props: {
               if (renamingId() === id) renamingId.set(null);
             }}
             onDuplicateDoc={(docId) => {
-              setOpenMenuNull(openMenuNodeId);
+              openMenuNodeId.set(null);
               try {
                 const copy = requireWorkspace().duplicateDocument(docId);
                 dismissOverlay();
@@ -1001,11 +1014,11 @@ export function CatalogSidebar(props: {
               }
             }}
             onRequestMoveDoc={(docId, title) => {
-              setOpenMenuNull(openMenuNodeId);
+              openMenuNodeId.set(null);
               moveTarget.set({ docId, title });
             }}
             onExportDoc={(docId, title, format) => {
-              setOpenMenuNull(openMenuNodeId);
+              openMenuNodeId.set(null);
               void exportDocumentFile(docId, title, format, (msg) => notice.set(msg));
             }}
             onTrashNode={trashNode}
@@ -1090,6 +1103,7 @@ export function CatalogSidebar(props: {
                 <Button
                   variant="soft"
                   label={kb().name}
+                  accessibilityLabel={`移动到 ${kb().name}`}
                   class="justify-start"
                   onPress={() => {
                     const target = moveTarget();
@@ -1112,8 +1126,4 @@ export function CatalogSidebar(props: {
       </DialogCard>
     </View>
   );
-}
-
-function setOpenMenuNull(openMenuNodeId: { set: (v: number | null) => void }): void {
-  openMenuNodeId.set(null);
 }

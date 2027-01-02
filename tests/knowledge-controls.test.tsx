@@ -526,7 +526,7 @@ test("KB shelf search, custom group/icon edit, and catalog pin/duplicate/move-to
   await app.waitFor("role:menuitem[移动到其他知识库…]");
   await app.press("role:menuitem[移动到其他知识库…]");
   await app.waitFor("text:选择「周报 副本」的目标知识库。");
-  await app.press("role:dialog >> label:生活库");
+  await app.press("role:dialog >> label:移动到 生活库");
   await app.waitUntil(
     () =>
       ctx.inspect((ws) => ws.catalogOutline(ids.lifeId).some((e) => e.node.title === "周报 副本")),

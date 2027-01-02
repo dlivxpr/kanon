@@ -1,7 +1,12 @@
 import type { DocumentRevisionDto } from "kanon-native";
 import { computed, List, Scroll, signal, Text, View } from "nsh";
 
-import { requireWorkspace, workspaceInstance, workspaceRevision } from "../store";
+import {
+  requireWorkspace,
+  workspaceEditorRevision,
+  workspaceInstance,
+  workspaceRevision,
+} from "../store";
 import { BareButton, Button, Input, PanelIconButton, Select, type SelectItem } from "../ui";
 import { computeLineDiff, type PreviewBlock, parsePreviewBlocks } from "./diff";
 
@@ -74,6 +79,71 @@ function renderPreviewBlock(block: PreviewBlock) {
   }
 }
 
+function SegmentedTabs<T extends string>(props: {
+  testID?: string;
+  value: T;
+  options: readonly { value: T; label: string; accessibilityLabel: string; testID: string }[];
+  onChange: (next: T) => void;
+}) {
+  return (
+    <View
+      testID={props.testID}
+      class="flex-row items-center gap-1 rounded-(--radius-row) bg-control-bg p-0.5"
+    >
+      <Each of={props.options} key={(opt) => opt.value}>
+        {(opt) => {
+          const active = () => props.value === opt().value;
+          return (
+            <BareButton
+              testID={opt().testID}
+              selected={active()}
+              accessibilityLabel={opt().accessibilityLabel}
+              onPress={() => props.onChange(opt().value)}
+              class={`flex-1 items-center justify-center rounded-(--radius) py-1 focus-visible:outline-2 focus-visible:outline-accent-ink ${
+                active() ? "bg-panel-raised shadow-sm" : "hover:bg-control-hover"
+              }`}
+            >
+              <Text class={`text-xs ${active() ? "font-medium text-fg-primary" : "text-fg-muted"}`}>
+                {opt().label}
+              </Text>
+            </BareButton>
+          );
+        }}
+      </Each>
+    </View>
+  );
+}
+
+const FILTER_OPTIONS = [
+  {
+    value: "all",
+    label: "全部记录",
+    accessibilityLabel: "筛选全部记录",
+    testID: "revision-filter-all",
+  },
+  {
+    value: "named",
+    label: "命名版本",
+    accessibilityLabel: "筛选命名版本",
+    testID: "revision-filter-named",
+  },
+] as const;
+
+const PREVIEW_MODE_OPTIONS = [
+  {
+    value: "preview",
+    label: "预览",
+    accessibilityLabel: "切换为预览模式",
+    testID: "revision-preview-mode-preview",
+  },
+  {
+    value: "diff",
+    label: "对比",
+    accessibilityLabel: "切换为对比模式",
+    testID: "revision-preview-mode-diff",
+  },
+] as const;
+
 /**
  * Docked 300pt version history drawer supporting named version checkpoints,
  * filtering, deletion, virtualized revision browsing, rich read-only preview,
@@ -108,13 +178,18 @@ export function HistoryDrawer(props: {
 
   const currentDocBody = computed<string>(() => {
     workspaceRevision();
-    return workspaceInstance()?.document(props.documentId)?.body ?? "";
+    workspaceEditorRevision();
+    const ws = workspaceInstance();
+    if (!ws) return "";
+    const activeLock = ws.editorLocks().find((lock) => lock.documentId === props.documentId);
+    if (activeLock) return activeLock.body;
+    return ws.document(props.documentId)?.body ?? "";
   });
 
   const selectedRevision = computed<DocumentRevisionDto | null>(() => {
     const id = selectedId();
     if (id === null) return null;
-    return revisions().find((rev) => rev.id === id) ?? null;
+    return filteredRevisions().find((rev) => rev.id === id) ?? null;
   });
 
   const compareItems = computed<SelectItem[]>(() => {
@@ -230,45 +305,12 @@ export function HistoryDrawer(props: {
             onPress={saveNamed}
           />
         </View>
-        <View
+        <SegmentedTabs
           testID="revision-filter"
-          class="flex-row items-center gap-1 rounded-(--radius-row) bg-control-bg p-0.5"
-        >
-          <BareButton
-            testID="revision-filter-all"
-            selected={filter() === "all"}
-            accessibilityLabel="全部记录"
-            onPress={() => filter.set("all")}
-            class={`flex-1 items-center justify-center rounded-(--radius) py-1 focus-visible:outline-2 focus-visible:outline-accent-ink ${
-              filter() === "all" ? "bg-panel-raised shadow-sm" : "hover:bg-control-hover"
-            }`}
-          >
-            <Text
-              class={`text-xs ${
-                filter() === "all" ? "font-medium text-fg-primary" : "text-fg-muted"
-              }`}
-            >
-              全部记录
-            </Text>
-          </BareButton>
-          <BareButton
-            testID="revision-filter-named"
-            selected={filter() === "named"}
-            accessibilityLabel="命名版本"
-            onPress={() => filter.set("named")}
-            class={`flex-1 items-center justify-center rounded-(--radius) py-1 focus-visible:outline-2 focus-visible:outline-accent-ink ${
-              filter() === "named" ? "bg-panel-raised shadow-sm" : "hover:bg-control-hover"
-            }`}
-          >
-            <Text
-              class={`text-xs ${
-                filter() === "named" ? "font-medium text-fg-primary" : "text-fg-muted"
-              }`}
-            >
-              命名版本
-            </Text>
-          </BareButton>
-        </View>
+          value={filter()}
+          options={FILTER_OPTIONS}
+          onChange={filter.set}
+        />
         <If when={notice()}>
           {(msg) => (
             <Text role="status" class="text-xs text-danger">
@@ -374,44 +416,11 @@ export function HistoryDrawer(props: {
               </If>
             </View>
 
-            <View class="flex-row items-center gap-1 rounded-(--radius-row) bg-control-bg p-0.5">
-              <BareButton
-                testID="revision-preview-mode-preview"
-                selected={previewMode() === "preview"}
-                accessibilityLabel="预览"
-                onPress={() => previewMode.set("preview")}
-                class={`flex-1 items-center justify-center rounded-(--radius) py-1 focus-visible:outline-2 focus-visible:outline-accent-ink ${
-                  previewMode() === "preview"
-                    ? "bg-panel-raised shadow-sm"
-                    : "hover:bg-control-hover"
-                }`}
-              >
-                <Text
-                  class={`text-xs ${
-                    previewMode() === "preview" ? "font-medium text-fg-primary" : "text-fg-muted"
-                  }`}
-                >
-                  预览
-                </Text>
-              </BareButton>
-              <BareButton
-                testID="revision-preview-mode-diff"
-                selected={previewMode() === "diff"}
-                accessibilityLabel="对比"
-                onPress={() => previewMode.set("diff")}
-                class={`flex-1 items-center justify-center rounded-(--radius) py-1 focus-visible:outline-2 focus-visible:outline-accent-ink ${
-                  previewMode() === "diff" ? "bg-panel-raised shadow-sm" : "hover:bg-control-hover"
-                }`}
-              >
-                <Text
-                  class={`text-xs ${
-                    previewMode() === "diff" ? "font-medium text-fg-primary" : "text-fg-muted"
-                  }`}
-                >
-                  对比
-                </Text>
-              </BareButton>
-            </View>
+            <SegmentedTabs
+              value={previewMode()}
+              options={PREVIEW_MODE_OPTIONS}
+              onChange={previewMode.set}
+            />
 
             <If when={previewMode() === "diff"}>
               <Select

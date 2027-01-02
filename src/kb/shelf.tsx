@@ -94,7 +94,7 @@ export function BookEditForm(props: { bookId: number; onDone: () => void }) {
           )}
         </Each>
         <BareButton
-          accessibilityLabel="默认图标"
+          accessibilityLabel="选择默认图标"
           selected={icon().trim().length === 0}
           onPress={() => icon.set("")}
           class={`h-7 items-center justify-center rounded-(--radius-row) px-2 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink ${
@@ -282,7 +282,11 @@ export function KbShelfView() {
   const draft = signal("");
   const search = signal("");
   const sortMode = signal<ShelfSort>("default");
-  const editing = signal<{ section: string; bookId: number } | null>(null);
+  const editing = signal<
+    | { section: "favorites"; bookId: number }
+    | { section: "group"; label: string; bookId: number }
+    | null
+  >(null);
   let createRef: InputRef | undefined;
 
   const isGrid = computed(() => preference(PREF_KB_SHELF_LAYOUT) !== "list");
@@ -481,10 +485,17 @@ export function KbShelfView() {
                           book={kb()}
                           isGrid={isGrid()}
                           isEditing={
-                            editing()?.section === section().label && editing()?.bookId === kb().id
+                            editing()?.section === "group" &&
+                            (editing() as { section: "group"; label: string; bookId: number })
+                              .label === section().label &&
+                            editing()?.bookId === kb().id
                           }
                           onStartEdit={() =>
-                            editing.set({ section: section().label, bookId: kb().id })
+                            editing.set({
+                              section: "group",
+                              label: section().label,
+                              bookId: kb().id,
+                            })
                           }
                           onEndEdit={() => editing.set(null)}
                         />

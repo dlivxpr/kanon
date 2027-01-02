@@ -3505,14 +3505,24 @@ fn kb_group_catalog_pin_duplicate_move_and_revision_delete() {
         vec!["架构"]
     );
 
-    // Move doc1 (with a child doc) to book_b atomically.
+    // Move doc1 (with a child doc and a Project-bound child group) to book_b atomically.
     let child = ws
         .create_document(book_a.id, Some(node1.id), "子文档")
+        .unwrap();
+    let child_group = ws
+        .create_catalog_node(book_a.id, Some(node1.id), "绑定分组")
+        .unwrap();
+    let proj = ws
+        .create_project("关联项目", "", "", Some(book_a.id), Some(child_group.id))
         .unwrap();
     assert!(ws.move_document_to_book(doc1.id, book_a.id).is_err());
     ws.move_document_to_book(doc1.id, book_b.id).unwrap();
     assert_eq!(ws.document(doc1.id).unwrap().unwrap().book_id, book_b.id);
     assert_eq!(ws.document(child.id).unwrap().unwrap().book_id, book_b.id);
+    assert_eq!(
+        ws.project(proj.id).unwrap().unwrap().linked_book_id,
+        Some(book_b.id)
+    );
     let moved_node = ws.catalog_node_of_document(doc1.id).unwrap().unwrap();
     assert_eq!(moved_node.book_id, book_b.id);
     assert_eq!(moved_node.parent_id, None);
