@@ -1857,6 +1857,7 @@ fn knowledge_base_shelf_favorites_first_and_edits_fields() {
                 description: Some("对外发布的版本".to_owned()),
                 icon: Some("📗".to_owned()),
                 color: Some("#00b96b".to_owned()),
+                group_name: Some("产品".to_owned()),
             },
         )
         .expect("patch");
@@ -3404,4 +3405,127 @@ fn document_tags_dedupe_trim_sync_usages_and_respect_trash() {
         ws.set_document_tags(doc.id, &["新标签".to_owned()])
             .is_err()
     );
+}
+
+#[test]
+fn version5_migration_upgrades_to_v6_preserving_data_and_adding_tables() {
+    let path = temp_db("v5-to-v6");
+    {
+        let mut ws = Workspace::open(&path, at("2026-11-20 09:00")).unwrap();
+        let book = ws.create_knowledge_base("旧库").unwrap();
+        ws.create_document(book.id, None, "旧文档").unwrap();
+    }
+    // Simulate a pre-v6 database by removing new columns/tables and setting user_version = 5.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "DROP TABLE IF EXISTS document_assets;
+         DROP TABLE IF EXISTS document_templates;
+         ALTER TABLE knowledge_bases DROP COLUMN group_name;
+         ALTER TABLE catalog_nodes DROP COLUMN pinned;
+         PRAGMA user_version = 5;",
+    )
+    .unwrap();
+    conn.close().unwrap();
+
+    let ws = Workspace::open(&path, at("2026-11-20 09:05")).unwrap();
+    let books = ws.knowledge_bases().unwrap();
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].name, "旧库");
+    assert_eq!(books[0].group_name, "");
+    let outline = ws.catalog_outline(books[0].id).unwrap();
+    assert_eq!(outline.len(), 1);
+    assert!(!outline[0].node.pinned);
+    drop(ws);
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let version: i32 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 6);
+    for table in ["document_assets", "document_templates"] {
+        let exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = ?",
+                [table],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(exists, 1, "expected table {table}");
+    }
+    conn.close().unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn kb_group_catalog_pin_duplicate_move_and_revision_delete() {
+    let (mut ws, _path, _clock) = workspace_at("kb-v6-ops", "2026-11-20 09:00");
+    let book_a = ws.create_knowledge_base("库甲").unwrap();
+    let book_b = ws.create_knowledge_base("库乙").unwrap();
+
+    let updated = ws
+        .update_knowledge_base(
+            book_a.id,
+            &KnowledgeBasePatch {
+                group_name: Some("核心资料".to_owned()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(updated.group_name, "核心资料");
+
+    let doc1_base = ws.create_document(book_a.id, None, "文档一").unwrap();
+    let doc1 = ws
+        .save_document(doc1_base.id, "文档一", "正文内容")
+        .unwrap();
+    let doc2_base = ws.create_document(book_a.id, None, "文档二").unwrap();
+    let doc2 = ws.save_document(doc2_base.id, "文档二", "第二篇").unwrap();
+    ws.set_document_tags(doc1.id, &["架构".to_owned()]).unwrap();
+
+    // Pinning doc1 floats it above doc2 (which was inserted on top later).
+    let node1 = ws.catalog_node_of_document(doc1.id).unwrap().unwrap();
+    let node2 = ws.catalog_node_of_document(doc2.id).unwrap().unwrap();
+    assert_eq!(ws.catalog_outline(book_a.id).unwrap()[0].node.id, node2.id);
+    ws.set_catalog_node_pinned(node1.id, true).unwrap();
+    let outline_after_pin = ws.catalog_outline(book_a.id).unwrap();
+    assert_eq!(outline_after_pin[0].node.id, node1.id);
+    assert!(outline_after_pin[0].node.pinned);
+
+    // Duplicate doc1 copies title, body, word count, and tags in same book/parent.
+    let copy = ws.duplicate_document(doc1.id).unwrap();
+    assert_eq!(copy.title, "文档一 副本");
+    assert_eq!(copy.body, "正文内容");
+    assert_eq!(copy.word_count, doc1.word_count);
+    assert_eq!(copy.book_id, book_a.id);
+    assert_eq!(
+        ws.document_tags(copy.id)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name)
+            .collect::<Vec<_>>(),
+        vec!["架构"]
+    );
+
+    // Move doc1 (with a child doc) to book_b atomically.
+    let child = ws
+        .create_document(book_a.id, Some(node1.id), "子文档")
+        .unwrap();
+    assert!(ws.move_document_to_book(doc1.id, book_a.id).is_err());
+    ws.move_document_to_book(doc1.id, book_b.id).unwrap();
+    assert_eq!(ws.document(doc1.id).unwrap().unwrap().book_id, book_b.id);
+    assert_eq!(ws.document(child.id).unwrap().unwrap().book_id, book_b.id);
+    let moved_node = ws.catalog_node_of_document(doc1.id).unwrap().unwrap();
+    assert_eq!(moved_node.book_id, book_b.id);
+    assert_eq!(moved_node.parent_id, None);
+    assert!(!moved_node.pinned);
+
+    // Trash book_b -> moving into trashed book is rejected.
+    ws.trash_knowledge_base(book_b.id).unwrap();
+    assert!(ws.move_document_to_book(doc2.id, book_b.id).is_err());
+
+    // Revision deletion removes the specified row and rejects unknown ids.
+    let rev = ws.save_document_revision(doc2.id, Some("快照1")).unwrap();
+    assert_eq!(ws.document_revisions(doc2.id).unwrap().len(), 1);
+    ws.delete_document_revision(rev.id).unwrap();
+    assert_eq!(ws.document_revisions(doc2.id).unwrap().len(), 0);
+    assert!(ws.delete_document_revision(rev.id).is_err());
 }

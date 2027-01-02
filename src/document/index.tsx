@@ -401,11 +401,7 @@ export function DocumentPage(props: {
   );
   const showWordCount = computed<boolean>(() => preferenceEnabled(PREF_WORD_COUNT, true));
   const showOutline = computed<boolean>(
-    () =>
-      (props.showOutlineRail ?? true) &&
-      !isEditing() &&
-      !panelOpen() &&
-      preferenceEnabled(PREF_OUTLINE, true),
+    () => (props.showOutlineRail ?? true) && !panelOpen() && preferenceEnabled(PREF_OUTLINE, true),
   );
 
   const requestEdit = () => {
@@ -480,7 +476,8 @@ export function DocumentPage(props: {
     }
     try {
       const created = ws.createDocumentWithBody(node.bookId, node.parentId, title, body);
-      setTabEditingDocument(props.tabId, created.id);
+      const outcome = ws.acquireEditorLock(props.tabId, created.id);
+      setTabEditingDocument(props.tabId, outcome.outcome === "granted" ? created.id : null);
       openOrFocus({ kind: "document", id: created.id });
     } catch {
       showNotice("无法创建文档。请检查当前目录是否可用。");

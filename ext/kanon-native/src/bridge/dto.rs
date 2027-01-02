@@ -559,6 +559,8 @@ pub struct KnowledgeBaseDto {
     pub icon: String,
     /// Accent color hex string.
     pub color: String,
+    /// Optional custom shelf grouping label.
+    pub group_name: String,
     /// Whether the Knowledge Base is starred in Favorites.
     pub favorited: bool,
 }
@@ -571,6 +573,7 @@ impl From<KnowledgeBase> for KnowledgeBaseDto {
             description: b.description,
             icon: b.icon,
             color: b.color,
+            group_name: b.group_name,
             favorited: b.favorited,
         }
     }
@@ -587,6 +590,8 @@ pub struct KnowledgeBasePatchDto {
     pub icon: Option<String>,
     /// Replaces the color when provided.
     pub color: Option<String>,
+    /// Replaces the custom shelf grouping label when provided.
+    pub group_name: Option<String>,
 }
 
 /// Live statistics for one Knowledge Base.
@@ -624,6 +629,8 @@ pub struct CatalogNodeDto {
     pub title: String,
     /// Whether child nodes are expanded in the catalog tree.
     pub expanded: bool,
+    /// Whether the node is pinned to the top of its sibling level.
+    pub pinned: bool,
     /// Last modification timestamp (`YYYY-MM-DD HH:MM`).
     pub updated_at: String,
 }
@@ -637,6 +644,7 @@ impl From<CatalogNode> for CatalogNodeDto {
             document_id: n.document_id,
             title: n.title,
             expanded: n.expanded,
+            pinned: n.pinned,
             updated_at: n.updated_at,
         }
     }

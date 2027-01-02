@@ -226,6 +226,7 @@ const WORKSPACE_LINKS: &[WorkspaceLink] = &[
     WorkspaceLink::new("document_visits", "document_id", "documents", Required),
     WorkspaceLink::new("document_revisions", "document_id", "documents", Required),
     WorkspaceLink::new("document_references", "document_id", "documents", Required),
+    WorkspaceLink::new("document_assets", "document_id", "documents", Required),
     WorkspaceLink::new("projects", "linked_book_id", "knowledge_bases", Optional),
     WorkspaceLink::new(
         "projects",

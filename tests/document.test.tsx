@@ -357,3 +357,45 @@ test("document tags popover, page width toggle persistence, and edit header find
   await reopened.press("label:完成");
   await reopened.waitFor("label:编辑");
 });
+
+test("history drawer filters named versions, toggles rich preview/diff, deletes revisions, and keeps outline rail in edit mode", async () => {
+  const ws = createIsolatedWorkspace("kanon-doc-history-2a");
+  const clockTime = floatingLocalTimeMs("2026-11-20 14:00");
+
+  const app = await ws.openApp("./document.probe.tsx", {
+    platform: "macos",
+    clockTime,
+  });
+  await app.waitFor("label:文档正文");
+  await app.press("label:编辑");
+  await app.waitFor("label:完成");
+
+  // Outline tick-rail remains available while editing.
+  await app.waitFor("id:document-outline-trigger");
+
+  // Save a named revision and filter to named versions.
+  await app.press("label:本地历史版本");
+  await app.waitFor("id:history-drawer");
+  await app.waitFor("id:revision-filter");
+  await app.press("id:simulate-draft-edit");
+  await app.type("label:版本名称", "V1");
+  await app.press("label:保存版本");
+  const withRev = await waitSnapshot(app, (s) => s.revisionCount === 1);
+  const revId = withRev.revisions[0].id;
+
+  await app.press("id:revision-filter-named");
+  await app.waitFor(`id:revision-preview-${revId}`);
+
+  // Open rich preview, then toggle diff mode.
+  await app.press(`id:revision-preview-${revId}`);
+  await app.waitFor("id:revision-preview-panel >> text:草稿正文");
+  await app.press("id:revision-preview-mode-diff");
+  await app.waitFor("id:revision-compare-select");
+  await app.waitFor("text:内容无差异");
+
+  // Delete the revision and confirm it is gone from SQLite.
+  await app.press(`id:revision-delete-${revId}`);
+  const afterDelete = await waitSnapshot(app, (s) => s.revisionCount === 0);
+  expect(afterDelete.revisionCount).toBe(0);
+  await app.waitFor("id:revision-preview-panel", { state: "gone" });
+});

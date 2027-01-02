@@ -36,6 +36,7 @@ export function OutlinePopover(props: {
   onJump: (ordinal: number) => void;
 }) {
   const open = signal(false);
+  const ticks = () => props.headings.slice(0, 16);
 
   return (
     <View class="w-6 shrink-0 flex-col items-center gap-2 pt-6">
@@ -48,14 +49,38 @@ export function OutlinePopover(props: {
         offset={4}
         popupClass="w-[220px] flex-col gap-1 p-2"
         trigger={
-          <PanelIconButton
-            testID="document-outline-trigger"
-            icon="outline"
-            label="文档大纲"
-            selected={open()}
-            hasPopup={true}
-            expanded={open()}
-          />
+          <If
+            when={props.headings.length > 0}
+            else={
+              <PanelIconButton
+                testID="document-outline-trigger"
+                icon="outline"
+                label="文档大纲"
+                selected={open()}
+                hasPopup={true}
+                expanded={open()}
+              />
+            }
+          >
+            <BareButton
+              testID="document-outline-trigger"
+              accessibilityLabel="文档大纲"
+              selected={open()}
+              hasPopup={true}
+              expanded={open()}
+              class="w-6 flex-col items-end justify-center gap-1.5 rounded-(--radius-row) py-2 pr-1 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+            >
+              <Each of={ticks()} key={(item) => item.ordinal}>
+                {(item) => (
+                  <View
+                    class={`h-0.5 rounded-full transition-colors ${
+                      item().level === 1 ? "w-4" : item().level === 2 ? "w-3" : "w-2"
+                    } ${open() ? "bg-accent-ink" : "bg-fg-muted opacity-60"}`}
+                  />
+                )}
+              </Each>
+            </BareButton>
+          </If>
         }
       >
         <If

@@ -742,6 +742,7 @@ impl KanonWorkspace {
             description: patch.description,
             icon: patch.icon,
             color: patch.color,
+            group_name: patch.group_name,
         };
         with_workspace_mut(self.id, |entry| {
             let updated = entry
@@ -890,6 +891,81 @@ impl KanonWorkspace {
             entry
                 .workspace
                 .set_catalog_node_expanded(node_id, expanded)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
+    /// Pins or unpins one live Catalog Node so pinned siblings appear first.
+    pub fn set_catalog_node_pinned(&mut self, node_id: i64, pinned: bool) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            entry
+                .workspace
+                .set_catalog_node_pinned(node_id, pinned)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
+    /// Duplicates a live Document (title, body, tags, assets, references) in the same parent.
+    pub fn duplicate_document(&mut self, document_id: i64) -> Result<DocumentDto, String> {
+        with_workspace_mut(self.id, |entry| {
+            let copy = entry
+                .workspace
+                .duplicate_document(document_id)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(copy.into())
+        })?
+    }
+
+    /// Moves a live Document and its catalog subtree to the top of another live Knowledge Base.
+    ///
+    /// Rejects the move if the Document or any descendant currently holds an active editor lock.
+    pub fn move_document_to_book(
+        &mut self,
+        document_id: i64,
+        target_book_id: i64,
+    ) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            let doc = entry
+                .workspace
+                .document(document_id)
+                .map_err(format_workspace_error)?
+                .ok_or_else(|| format!("[NotFound] document {document_id} not found"))?;
+            let outline = entry
+                .workspace
+                .catalog_outline(doc.book_id)
+                .map_err(format_workspace_error)?;
+            if let Some(pos) = outline
+                .iter()
+                .position(|e| e.node.document_id == Some(document_id))
+            {
+                let base_depth = outline[pos].depth;
+                let mut subtree_docs = vec![document_id];
+                for item in outline.iter().skip(pos + 1) {
+                    if item.depth <= base_depth {
+                        break;
+                    }
+                    if let Some(child_doc_id) = item.node.document_id {
+                        subtree_docs.push(child_doc_id);
+                    }
+                }
+                if entry
+                    .drafts
+                    .iter()
+                    .any(|d| subtree_docs.contains(&d.document_id))
+                {
+                    return Err(
+                        "[InvalidOperation] 请先完成此文档及其子文档的编辑后再移动".to_owned()
+                    );
+                }
+            }
+            entry
+                .workspace
+                .move_document_to_book(document_id, target_book_id)
                 .map_err(format_workspace_error)?;
             entry.bump_revision();
             Ok(())
@@ -1289,6 +1365,18 @@ impl KanonWorkspace {
                 .document_revision(revision_id)
                 .map(|opt| opt.map(Into::into))
                 .map_err(format_workspace_error)
+        })?
+    }
+
+    /// Deletes one saved Document revision by ID.
+    pub fn delete_document_revision(&mut self, revision_id: i64) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            entry
+                .workspace
+                .delete_document_revision(revision_id)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
         })?
     }
 

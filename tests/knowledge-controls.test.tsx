@@ -122,6 +122,8 @@ test("catalog sidebar CRUD, book switcher, expand/collapse, DocumentCanvas openi
   await app.press("role:menuitem[在顶部新建文档]");
   await app.type("label:在目录顶部新建文档，回车创建", "甲文");
   await app.press("id:catalog-create");
+  await app.waitFor("label:完成");
+  await app.press("label:完成");
   await app.waitFor("id:catalog-tree >> text:甲文");
 
   await app.press("id:catalog-new");
@@ -134,9 +136,12 @@ test("catalog sidebar CRUD, book switcher, expand/collapse, DocumentCanvas openi
   await app.press("label:新建子文档 >> nth=0");
   await app.type("label:在「第一章」下新建文档，回车创建", "子文稿");
   await app.press("id:catalog-create");
+  await app.waitFor("label:完成");
+  await app.press("label:完成");
   await app.waitFor("id:catalog-tree >> text:子文稿");
 
   // Book Home dot-leader catalog mirrors the tree and expands/collapses groups.
+  await app.press("label:首页");
   await app.waitFor("id:home-catalog >> text:子文稿");
   await app.press("id:home-catalog >> label:切换展开");
   await app.waitFor("id:home-catalog >> text:子文稿", { state: "gone" });
@@ -454,4 +459,107 @@ test("KB chrome falls back to unified SVG book icon when icon is empty and prese
   expect(app.shows("id:book-switcher-fallback-icon")).toBe(false);
   expect(app.shows("id:book-home-fallback-icon")).toBe(false);
   expect(app.shows("text:📘")).toBe(true);
+});
+
+test("KB shelf search, custom group/icon edit, and catalog pin/duplicate/move-to-book persist", async () => {
+  const ctx = createIsolatedWorkspace("kb-parity-2a");
+  const ids = ctx.seed((ws) => {
+    const work = ws.createKnowledgeBase("工作库");
+    const life = ws.createKnowledgeBase("生活库");
+    ws.createDocument(work.id, null, "普通文档");
+    const doc = ws.createDocument(work.id, null, "周报");
+    ws.saveDocument(doc.id, "周报", "# 本周进展\n内容");
+    return { workId: work.id, lifeId: life.id, docId: doc.id };
+  }, "2026-11-20 09:00");
+
+  const app = await ctx.openApp("..", {
+    width: 1440,
+    height: 800,
+    platform: "macos",
+    clockTime: FIXED_TIME,
+    reducedMotion: true,
+  });
+  await app.waitFor("id:nav-知识库");
+  await app.press("id:nav-知识库");
+  await app.waitFor("label:打开知识库 工作库");
+  await app.waitFor("label:打开知识库 生活库");
+
+  // Shelf search filters cards.
+  await app.type("id:kb-shelf-search", "生活");
+  await app.waitFor("label:打开知识库 工作库", { state: "gone" });
+  await app.waitFor("label:打开知识库 生活库");
+  await app.clear("id:kb-shelf-search");
+  await app.waitFor("label:打开知识库 工作库");
+
+  // Edit icon & group on 工作库 and verify grouped section header.
+  await app.press("label:更多 工作库 >> nth=0");
+  await app.waitFor("role:menuitem[编辑信息]");
+  await app.press("role:menuitem[编辑信息]");
+  await app.waitFor("id:kb-edit-save");
+  await app.press("label:选择图标 📘");
+  await app.type("label:知识库分组", "团队");
+  await app.press("id:kb-edit-save");
+  await app.waitFor("role:header[团队]");
+  await app.waitFor("text:📘");
+
+  // Open 工作库: pin, duplicate, and move 周报 to 生活库.
+  await app.press("label:打开知识库 工作库");
+  await app.waitFor("id:catalog-tree >> text:周报");
+  await app.rightClick("id:catalog-tree >> text:周报");
+  await app.waitFor("role:menuitem[置顶节点]");
+  await app.press("role:menuitem[置顶节点]");
+  await app.waitUntil(
+    () =>
+      ctx.inspect((ws) => {
+        const outline = ws.catalogOutline(ids.workId);
+        return outline[0]?.node.title === "周报" && outline[0]?.node.pinned === true;
+      }),
+    { timeout: 5000 },
+  );
+
+  await app.rightClick("id:catalog-tree >> text:周报");
+  await app.waitFor("role:menuitem[复制文档]");
+  await app.press("role:menuitem[复制文档]");
+  await app.waitFor("id:catalog-tree >> text:周报 副本");
+
+  await app.rightClick("id:catalog-tree >> text:周报 副本");
+  await app.waitFor("role:menuitem[移动到其他知识库…]");
+  await app.press("role:menuitem[移动到其他知识库…]");
+  await app.waitFor("text:选择「周报 副本」的目标知识库。");
+  await app.press("role:dialog >> label:生活库");
+  await app.waitUntil(
+    () =>
+      ctx.inspect((ws) => ws.catalogOutline(ids.lifeId).some((e) => e.node.title === "周报 副本")),
+    { timeout: 5000 },
+  );
+
+  // Reopen workspace and confirm KB group/icon, pin, and moved doc persisted.
+  const reopened = await ctx.reopen("..", {
+    width: 1440,
+    height: 800,
+    platform: "macos",
+    clockTime: FIXED_TIME,
+    reducedMotion: true,
+  });
+  await reopened.waitFor("id:nav-知识库");
+  await reopened.press("id:nav-知识库");
+  await reopened.waitFor("role:header[团队]");
+  expect(
+    ctx.inspect((ws) => {
+      const work = ws.knowledgeBase(ids.workId);
+      const outline = ws.catalogOutline(ids.workId);
+      const lifeOutline = ws.catalogOutline(ids.lifeId);
+      return {
+        groupName: work?.groupName,
+        icon: work?.icon,
+        firstPinned: outline[0]?.node.title === "周报" && outline[0]?.node.pinned === true,
+        movedToLife: lifeOutline.some((e) => e.node.title === "周报 副本"),
+      };
+    }),
+  ).toEqual({
+    groupName: "团队",
+    icon: "📘",
+    firstPinned: true,
+    movedToLife: true,
+  });
 });

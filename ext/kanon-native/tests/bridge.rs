@@ -116,3 +116,40 @@ fn bridge_document_tags_round_trip() {
     ws.detach_document_tag(doc.id, extra.id).expect("detach");
     assert_eq!(ws.document_tags(doc.id).expect("after detach").len(), 2);
 }
+
+#[test]
+fn bridge_catalog_pin_duplicate_move_and_delete_revision() {
+    let mut ws = KanonWorkspace::open_in_memory(Some("2026-11-20 09:00".to_owned())).expect("ws");
+    let book_a = ws.create_knowledge_base("库A".to_owned()).expect("bookA");
+    let book_b = ws.create_knowledge_base("库B".to_owned()).expect("bookB");
+    let doc = ws
+        .create_document_with_body(book_a.id, None, "源文档".to_owned(), "内容".to_owned())
+        .expect("doc");
+    let node = ws
+        .catalog_node_of_document(doc.id)
+        .expect("lookup")
+        .expect("node");
+
+    ws.set_catalog_node_pinned(node.id, true).expect("pin");
+    assert!(
+        ws.catalog_node(node.id)
+            .expect("node")
+            .expect("exists")
+            .pinned
+    );
+
+    let copy = ws.duplicate_document(doc.id).expect("duplicate");
+    assert_eq!(copy.title, "源文档 副本");
+
+    ws.move_document_to_book(copy.id, book_b.id).expect("move");
+    assert_eq!(
+        ws.document(copy.id).expect("doc").expect("exists").book_id,
+        book_b.id
+    );
+
+    let rev = ws
+        .save_document_revision(doc.id, Some("v1".to_owned()))
+        .expect("rev");
+    ws.delete_document_revision(rev.id).expect("delete rev");
+    assert!(ws.document_revisions(doc.id).expect("revs").is_empty());
+}
