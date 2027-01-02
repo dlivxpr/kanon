@@ -379,6 +379,7 @@ pub fn DocumentCanvas(
                         find,
                         save_timer,
                         wide_paper,
+                        show_word_count,
                         outline_req,
                         find_req,
                         auto_focus_body.get_untracked(),
@@ -1097,7 +1098,10 @@ fn reading_canvas(
                 .style_when(wide_paper, |s| s.max_w(px(1120.0)))
                 .flex_1()
                 .min_h(px(0.0))
-                .py_6()
+                .pt_8()
+                .pb_4()
+                .px_10()
+                .style_when(|| window().width.0 < 960.0, |s| s.px_4().pt_4())
                 .flex_col()
                 .gap_1()
                 .child(
@@ -1208,6 +1212,7 @@ fn editing_canvas(
     find: DocumentFind,
     save_timer: Stored<Option<Spawned<()>>>,
     wide_paper: impl Fn() -> bool + Copy + 'static,
+    show_word_count: impl Fn() -> bool + Copy + 'static,
     outline_req: Signal<Option<(u32, u64)>>,
     find_req: Signal<Option<(bool, u64)>>,
     auto_focus_body: bool,
@@ -1503,6 +1508,23 @@ fn editing_canvas(
                                 }),
                         )
                         .child(blank_templates(session.clone(), blank))
+                        .child(when(show_word_count, move || {
+                            text(move || {
+                                backend.editor_revision.get();
+                                let count = backend
+                                    .draft_snapshot(tab_id, document_id)
+                                    .map(|(_, _, body, _, _)| crate::domain::count_words(&body))
+                                    .unwrap_or_else(|| {
+                                        backend.document(document_id).map_or(0, |d| d.word_count)
+                                    });
+                                format!("{count} 字")
+                            })
+                            .test_id("editing-word-count")
+                            .text_size(px(11.0))
+                            .tabular_nums()
+                            .text_color(tokens::fg_muted)
+                            .pt_2()
+                        }))
                         .child(find_bar(find, true, {
                             let session = session.clone();
                             move || Some(session.clone())

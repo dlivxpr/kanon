@@ -1637,6 +1637,57 @@ impl KanonWorkspace {
         })?
     }
 
+    /// Lists Tags attached to `documentId`, sorted by tag name.
+    pub fn document_tags(&self, document_id: i64) -> Result<Vec<TagDto>, String> {
+        with_workspace(self.id, |entry| {
+            entry
+                .workspace
+                .document_tags(document_id)
+                .map(|rows| rows.into_iter().map(Into::into).collect())
+                .map_err(format_workspace_error)
+        })?
+    }
+
+    /// Attaches an existing Tag to a live Document.
+    pub fn attach_document_tag(&mut self, document_id: i64, tag_id: i64) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            entry
+                .workspace
+                .attach_document_tag(document_id, tag_id)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
+    /// Detaches a Tag from a Document.
+    pub fn detach_document_tag(&mut self, document_id: i64, tag_id: i64) -> Result<(), String> {
+        with_workspace_mut(self.id, |entry| {
+            entry
+                .workspace
+                .detach_document_tag(document_id, tag_id)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(())
+        })?
+    }
+
+    /// Replaces the Tag list on a live Document atomically (trimming, deduplicating, ignoring blanks).
+    pub fn set_document_tags(
+        &mut self,
+        document_id: i64,
+        names: Vec<String>,
+    ) -> Result<Vec<TagDto>, String> {
+        with_workspace_mut(self.id, |entry| {
+            let tags = entry
+                .workspace
+                .set_document_tags(document_id, &names)
+                .map_err(format_workspace_error)?;
+            entry.bump_revision();
+            Ok(tags.into_iter().map(Into::into).collect())
+        })?
+    }
+
     /// Lists live Quick Notes carrying `tagId`.
     pub fn quick_notes_for_tag(&self, tag_id: i64) -> Result<Vec<QuickNoteDto>, String> {
         with_workspace(self.id, |entry| {
@@ -1959,19 +2010,34 @@ impl KanonWorkspace {
         destination: String,
     ) -> Result<String, String> {
         let id = this.with(|ws| ws.id);
-        let doc = with_workspace(id, |entry| {
-            entry
+        let (doc, tasks) = with_workspace(id, |entry| {
+            let doc = entry
                 .workspace
                 .document(document_id)
                 .map_err(format_workspace_error)?
-                .ok_or_else(|| format!("[NotFound] document {document_id} not found"))
+                .ok_or_else(|| format!("[NotFound] document {document_id} not found"))?;
+            let mut tasks = std::collections::HashMap::new();
+            for (task_id, _) in crate::domain::scan_task_card_markers(&doc.body) {
+                if let Ok(Some(agg)) = entry.workspace.task(task_id)
+                    && agg.task.trashed_at.is_none()
+                {
+                    tasks.insert(
+                        task_id,
+                        (
+                            agg.task.title,
+                            agg.task.status == crate::domain::TaskStatus::Done,
+                        ),
+                    );
+                }
+            }
+            Ok::<_, String>((doc, tasks))
         })??;
         let dest = PathBuf::from(&destination);
         blocking(move || {
             if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
                 std::fs::create_dir_all(parent).map_err(|err| format!("[Io] {err}"))?;
             }
-            let html = render_document_html(&doc.title, &doc.body);
+            let html = render_document_html_with_tasks(&doc.title, &doc.body, &tasks);
             std::fs::write(&dest, html).map_err(|err| format!("[Io] {err}"))?;
             Ok(destination)
         })
@@ -2266,41 +2332,116 @@ fn read_import_file(
     Ok((title, body))
 }
 
-fn escape_html(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            _ => out.push(ch),
-        }
-    }
-    out
+const EXPORT_HTML_CSS: &str = r#"
+:root { color-scheme: light; }
+body {
+  margin: 0;
+  padding: 40px 24px 64px;
+  font-family: "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 15px;
+  line-height: 1.78;
+  color: #232620;
+  background: #fdfdfb;
+}
+article {
+  max-width: 820px;
+  margin: 0 auto;
+}
+h1, h2, h3, h4, h5, h6 {
+  color: #1f231c;
+  line-height: 1.35;
+  margin: 1.5em 0 0.6em;
+  font-weight: 700;
+}
+h1.doc-title { margin-top: 0; font-size: 32px; border-bottom: 1px solid #e4e7de; padding-bottom: 12px; }
+p { margin: 0.7em 0; }
+blockquote {
+  margin: 1em 0;
+  padding: 6px 14px;
+  border-left: 3px solid #cfd4c8;
+  color: #5f665a;
+  background: #f5f6f1;
+  border-radius: 0 6px 6px 0;
+}
+code {
+  font-family: ui-monospace, "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 1px 5px;
+  background: #eef0e9;
+  border-radius: 4px;
+}
+pre {
+  margin: 1em 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  background: #f5f6f1;
+  border: 1px solid #e4e7de;
+  border-radius: 8px;
+}
+pre code { padding: 0; background: transparent; font-size: 13px; line-height: 1.6; }
+a { color: #365f91; text-decoration: underline; }
+hr { border: none; border-top: 1px solid #e4e7de; margin: 1.5em 0; }
+table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+th, td { border: 1px solid #d2d6c9; padding: 8px 12px; text-align: left; }
+th { background: #f5f6f1; font-weight: 600; }
+ul.task-list { list-style: none; padding-left: 4px; }
+li.task-item p { display: inline; margin: 0; }
+li.task-item.is-done { color: #656c61; text-decoration: line-through; }
+details {
+  margin: 1em 0;
+  padding: 10px 14px;
+  border: 1px solid #e4e7de;
+  border-radius: 8px;
+  background: #f5f6f1;
+}
+summary { font-weight: 600; cursor: pointer; }
+.details-content { margin-top: 8px; padding-left: 12px; }
+.kanon-task-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0.8em 0;
+  padding: 10px 14px;
+  border: 1px solid #d2d6c9;
+  border-radius: 8px;
+  background: #f5f6f1;
+}
+.kanon-task-card.is-done { color: #656c61; text-decoration: line-through; }
+.kanon-task-card.is-missing { color: #656c61; font-style: italic; }
+.kanon-mention {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid #b9cae0;
+  background: #edf2fb;
+  color: #365f91;
+  font-size: 0.92em;
+}
+img { max-width: 100%; border-radius: 6px; }
+@media print {
+  body { padding: 0; background: #fff; color: #000; font-size: 13px; }
+  article { max-width: none; }
+  pre, blockquote, details, .kanon-task-card { break-inside: avoid; }
+  a { color: #000; text-decoration: none; }
+}
+"#;
+
+fn render_document_html_with_tasks(
+    title: &str,
+    body: &str,
+    tasks: &std::collections::HashMap<i64, (String, bool)>,
+) -> String {
+    let escaped_title = crate::document::escape_html(title);
+    let content =
+        crate::document::render_markdown_body_html(body, &|task_id| tasks.get(&task_id).cloned());
+    format!(
+        "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{escaped_title}</title>\n<style>{EXPORT_HTML_CSS}</style>\n</head>\n<body>\n<article>\n<h1 class=\"doc-title\">{escaped_title}</h1>\n{content}</article>\n</body>\n</html>\n"
+    )
 }
 
+#[cfg(test)]
 fn render_document_html(title: &str, body: &str) -> String {
-    let escaped_title = escape_html(title);
-    let mut content = String::new();
-    for line in body.lines() {
-        let trimmed = line.trim_end();
-        if let Some(rest) = trimmed.strip_prefix("### ") {
-            content.push_str(&format!("<h3>{}</h3>\n", escape_html(rest)));
-        } else if let Some(rest) = trimmed.strip_prefix("## ") {
-            content.push_str(&format!("<h2>{}</h2>\n", escape_html(rest)));
-        } else if let Some(rest) = trimmed.strip_prefix("# ") {
-            content.push_str(&format!("<h1>{}</h1>\n", escape_html(rest)));
-        } else if trimmed.is_empty() {
-            content.push('\n');
-        } else {
-            content.push_str(&format!("<p>{}</p>\n", escape_html(trimmed)));
-        }
-    }
-    format!(
-        "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<title>{escaped_title}</title>\n</head>\n<body>\n<article>\n<h1>{escaped_title}</h1>\n{content}</article>\n</body>\n</html>\n"
-    )
+    render_document_html_with_tasks(title, body, &std::collections::HashMap::new())
 }
 
 #[cfg(test)]
@@ -2318,6 +2459,79 @@ mod tests {
         assert!(html.contains("<h2>二级</h2>"));
         assert!(html.contains("<h3>三级</h3>"));
         assert!(html.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
+    }
+
+    #[test]
+    fn html_export_renders_full_markdown_blocks_markers_and_print_styles() {
+        let body = [
+            "正文 **粗体** *斜体* ~~删除~~ `code` [链接](https://example.com)",
+            "",
+            "- 项一",
+            "- 项二",
+            "",
+            "1. 步骤一",
+            "2. 步骤二",
+            "",
+            "> 引用内容",
+            "",
+            "```rust",
+            "fn main() {}",
+            "```",
+            "",
+            "| A | B |",
+            "| --- | --- |",
+            "| 1 | 2 |",
+            "",
+            "<details open>",
+            "<summary>折叠标题</summary>",
+            "",
+            "内部正文",
+            "",
+            "</details>",
+            "",
+            "参见 @m{document:7}(设计手册)",
+            "",
+            "@task(3)",
+        ]
+        .join("\n");
+
+        let mut tasks = std::collections::HashMap::new();
+        tasks.insert(3, ("联调接口 <v2>".to_owned(), true));
+        let html = render_document_html_with_tasks("完整导出", &body, &tasks);
+
+        assert!(html.contains("<style>") && html.contains("@media print"));
+        assert!(html.contains("<strong>粗体</strong>"), "bold: {html}");
+        assert!(html.contains("<em>斜体</em>"), "italic: {html}");
+        assert!(
+            html.contains("<s>删除</s>") || html.contains("<del>删除</del>"),
+            "strike: {html}"
+        );
+        assert!(html.contains("<code>code</code>"), "inline code: {html}");
+        assert!(
+            html.contains("<a href=\"https://example.com\""),
+            "link: {html}"
+        );
+        assert!(html.contains("<ul>") && html.contains("<li>"), "ul: {html}");
+        assert!(html.contains("<ol>"), "ol: {html}");
+        assert!(html.contains("<blockquote>"), "blockquote: {html}");
+        assert!(html.contains("<pre><code"), "code block: {html}");
+        assert!(
+            html.contains("<table>") && html.contains("<th>") && html.contains("<td>"),
+            "table: {html}"
+        );
+        assert!(
+            html.contains("<details") && html.contains("<summary>折叠标题</summary>"),
+            "details: {html}"
+        );
+        assert!(
+            html.contains("设计手册") && !html.contains("@m{document:7}"),
+            "mention rendered cleanly: {html}"
+        );
+        assert!(
+            html.contains("联调接口 &lt;v2&gt;") && !html.contains("@task(3)"),
+            "task card rendered cleanly and escaped: {html}"
+        );
         assert!(!html.contains("<script>"));
     }
 

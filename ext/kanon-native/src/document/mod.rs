@@ -181,6 +181,379 @@ pub(crate) fn reveal_heading(session: &EditorSession, ordinal: usize) {
     session.run(&tiptap::focus(tiptap::FocusPosition::Pos(pos + 1)));
 }
 
+/// Escapes untrusted text for safe inclusion in HTML content and double-quoted attributes.
+pub(crate) fn escape_html(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn safe_url(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:")
+        || trimmed.starts_with('#')
+        || trimmed.starts_with('/')
+    {
+        Some(trimmed)
+    } else {
+        None
+    }
+}
+
+/// Renders a Document's Markdown archive body to safe, semantic HTML using
+/// the same editor schema and marker materialization as [`build_session`].
+pub(crate) fn render_markdown_body_html(
+    body: &str,
+    resolve_task: &dyn Fn(i64) -> Option<(String, bool)>,
+) -> String {
+    let manager = build_extensions(false);
+    let schema = manager.schema().clone();
+    let doc = MARKDOWN.parse(&schema, body).unwrap_or_else(|_| {
+        PlainTextFormat::default()
+            .parse(&schema, body)
+            .expect("the editor schema supports paragraphs of plain text")
+    });
+    let doc = kanon::materialize_markers(&schema, &doc);
+    let mut out = String::new();
+    for child in doc.content().iter() {
+        render_export_node(child, resolve_task, &mut out);
+    }
+    out
+}
+
+fn render_export_node(
+    node: &Node,
+    resolve_task: &dyn Fn(i64) -> Option<(String, bool)>,
+    out: &mut String,
+) {
+    if let Some(text) = node.text() {
+        let mut rendered = escape_html(text);
+        for mark in node.marks().iter().rev() {
+            let (open, close) = match mark.ty().name() {
+                "bold" => ("<strong>".to_owned(), "</strong>".to_owned()),
+                "italic" => ("<em>".to_owned(), "</em>".to_owned()),
+                "underline" => ("<u>".to_owned(), "</u>".to_owned()),
+                "strike" => ("<del>".to_owned(), "</del>".to_owned()),
+                "code" => ("<code>".to_owned(), "</code>".to_owned()),
+                "highlight" => ("<mark>".to_owned(), "</mark>".to_owned()),
+                "subscript" => ("<sub>".to_owned(), "</sub>".to_owned()),
+                "superscript" => ("<sup>".to_owned(), "</sup>".to_owned()),
+                "link" => {
+                    let href = mark
+                        .attrs()
+                        .get("href")
+                        .and_then(|v| v.as_str())
+                        .and_then(safe_url);
+                    let title = mark
+                        .attrs()
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty());
+                    match href {
+                        Some(url) => {
+                            let mut tag = format!(
+                                "<a href=\"{}\" rel=\"noopener noreferrer\"",
+                                escape_html(url)
+                            );
+                            if let Some(t) = title {
+                                tag.push_str(&format!(" title=\"{}\"", escape_html(t)));
+                            }
+                            tag.push('>');
+                            (tag, "</a>".to_owned())
+                        }
+                        None => (String::new(), String::new()),
+                    }
+                }
+                _ => (String::new(), String::new()),
+            };
+            if !open.is_empty() {
+                rendered = format!("{open}{rendered}{close}");
+            }
+        }
+        out.push_str(&rendered);
+        return;
+    }
+
+    match node.ty().name() {
+        "paragraph" => {
+            out.push_str("<p>");
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str("</p>\n");
+        }
+        "heading" => {
+            let level = node
+                .attrs()
+                .get("level")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1)
+                .clamp(1, 6);
+            out.push_str(&format!("<h{level}>"));
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str(&format!("</h{level}>\n"));
+        }
+        "blockquote" => {
+            out.push_str("<blockquote>\n");
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str("</blockquote>\n");
+        }
+        "codeBlock" => {
+            let lang = node
+                .attrs()
+                .get("language")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty());
+            match lang {
+                Some(l) => out.push_str(&format!(
+                    "<pre><code class=\"language-{}\">",
+                    escape_html(l)
+                )),
+                None => out.push_str("<pre><code>"),
+            }
+            out.push_str(&escape_html(&node.text_content()));
+            out.push_str("</code></pre>\n");
+        }
+        "horizontalRule" => out.push_str("<hr>\n"),
+        "hardBreak" => out.push_str("<br>\n"),
+        "bulletList" => {
+            out.push_str("<ul>\n");
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str("</ul>\n");
+        }
+        "orderedList" => {
+            let start = node
+                .attrs()
+                .get("start")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1);
+            if start > 1 {
+                out.push_str(&format!("<ol start=\"{start}\">\n"));
+            } else {
+                out.push_str("<ol>\n");
+            }
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str("</ol>\n");
+        }
+        "listItem" => {
+            out.push_str("<li>");
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str("</li>\n");
+        }
+        "taskList" => {
+            out.push_str("<ul class=\"task-list\">\n");
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str("</ul>\n");
+        }
+        "taskItem" => {
+            let checked = node
+                .attrs()
+                .get("checked")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let checked_attr = if checked { " checked" } else { "" };
+            let cls = if checked {
+                "task-item is-done"
+            } else {
+                "task-item"
+            };
+            out.push_str(&format!(
+                "<li class=\"{cls}\"><input type=\"checkbox\" disabled{checked_attr}> "
+            ));
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str("</li>\n");
+        }
+        "table" => {
+            out.push_str("<table>\n");
+            for (idx, row) in node.content().iter().enumerate() {
+                let has_header = row
+                    .content()
+                    .iter()
+                    .any(|cell| cell.ty().name() == "tableHeader");
+                if idx == 0 && has_header {
+                    out.push_str("<thead>\n");
+                    render_export_node(row, resolve_task, out);
+                    out.push_str("</thead>\n<tbody>\n");
+                } else {
+                    if idx == 0 {
+                        out.push_str("<tbody>\n");
+                    }
+                    render_export_node(row, resolve_task, out);
+                }
+            }
+            if node.child_count() > 0 {
+                out.push_str("</tbody>\n");
+            }
+            out.push_str("</table>\n");
+        }
+        "tableRow" => {
+            out.push_str("<tr>");
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str("</tr>\n");
+        }
+        "tableHeader" | "tableCell" => {
+            let tag = if node.ty().name() == "tableHeader" {
+                "th"
+            } else {
+                "td"
+            };
+            let colspan = node
+                .attrs()
+                .get("colspan")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1);
+            let rowspan = node
+                .attrs()
+                .get("rowspan")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1);
+            out.push_str(&format!("<{tag}"));
+            if colspan > 1 {
+                out.push_str(&format!(" colspan=\"{colspan}\""));
+            }
+            if rowspan > 1 {
+                out.push_str(&format!(" rowspan=\"{rowspan}\""));
+            }
+            out.push('>');
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str(&format!("</{tag}>"));
+        }
+        "details" => {
+            let open = node
+                .attrs()
+                .get("open")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            out.push_str(if open {
+                "<details open>\n"
+            } else {
+                "<details>\n"
+            });
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str("</details>\n");
+        }
+        "detailsSummary" => {
+            out.push_str("<summary>");
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str("</summary>\n");
+        }
+        "detailsContent" => {
+            out.push_str("<div class=\"details-content\">\n");
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+            out.push_str("</div>\n");
+        }
+        "image" => {
+            if let Some(src) = node
+                .attrs()
+                .get("src")
+                .and_then(|v| v.as_str())
+                .and_then(safe_url)
+            {
+                let alt = node
+                    .attrs()
+                    .get("alt")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let title = node
+                    .attrs()
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty());
+                out.push_str(&format!(
+                    "<img src=\"{}\" alt=\"{}\"",
+                    escape_html(src),
+                    escape_html(alt)
+                ));
+                if let Some(t) = title {
+                    out.push_str(&format!(" title=\"{}\"", escape_html(t)));
+                }
+                out.push('>');
+            }
+        }
+        kanon::CARD_NODE => {
+            let task_id = node
+                .attrs()
+                .get("taskId")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            match resolve_task(task_id) {
+                Some((title, done)) => {
+                    let cls = if done {
+                        "kanon-task-card is-done"
+                    } else {
+                        "kanon-task-card"
+                    };
+                    let checked = if done { " checked" } else { "" };
+                    out.push_str(&format!(
+                        "<div class=\"{cls}\"><input type=\"checkbox\" disabled{checked}> <span>{}</span></div>\n",
+                        escape_html(&title)
+                    ));
+                }
+                None => {
+                    out.push_str(
+                        "<div class=\"kanon-task-card is-missing\">关联任务已移除</div>\n",
+                    );
+                }
+            }
+        }
+        kanon::MENTION_NODE => {
+            let label = node
+                .attrs()
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            out.push_str(&format!(
+                "<span class=\"kanon-mention\">@{}</span>",
+                escape_html(label)
+            ));
+        }
+        _ => {
+            for child in node.content().iter() {
+                render_export_node(child, resolve_task, out);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

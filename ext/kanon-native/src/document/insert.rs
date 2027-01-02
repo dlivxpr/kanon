@@ -23,6 +23,7 @@ enum Block {
     Quote,
     Code,
     Table,
+    Details,
     Divider,
     LinkedTask,
 }
@@ -40,24 +41,28 @@ const GROUPS: [(&str, &[Block]); 3] = [
         ],
     ),
     ("列表", &[Block::Bullets, Block::Ordered, Block::Checklist]),
-    ("内容卡片", &[Block::Table, Block::Code, Block::LinkedTask]),
+    (
+        "内容卡片",
+        &[Block::Table, Block::Code, Block::Details, Block::LinkedTask],
+    ),
 ];
 
 impl Block {
     fn presentation(self) -> (&'static str, Icon, &'static str) {
         match self {
-            Self::Heading(1) => ("一级标题", Icon::Heading, "h1 heading"),
-            Self::Heading(2) => ("二级标题", Icon::Heading, "h2 heading"),
-            Self::Heading(3) => ("三级标题", Icon::Heading, "h3 heading"),
-            Self::Heading(_) => ("四级标题", Icon::Heading, "h4 heading"),
-            Self::Bullets => ("无序列表", Icon::Bullets, "ul bullet list"),
-            Self::Ordered => ("有序列表", Icon::Ordered, "ol ordered list"),
-            Self::Checklist => ("清单", Icon::Tasks, "todo checklist"),
-            Self::Quote => ("引用", Icon::Quote, "quote"),
-            Self::Code => ("代码块", Icon::CodeBlock, "code"),
-            Self::Table => ("表格", Icon::Table, "table"),
-            Self::Divider => ("分割线", Icon::Divider, "hr divider"),
-            Self::LinkedTask => ("关联任务卡片", Icon::Links, "task link"),
+            Self::Heading(1) => ("一级标题", Icon::Heading, "h1 heading bt"),
+            Self::Heading(2) => ("二级标题", Icon::Heading, "h2 heading bt"),
+            Self::Heading(3) => ("三级标题", Icon::Heading, "h3 heading bt"),
+            Self::Heading(_) => ("四级标题", Icon::Heading, "h4 heading bt"),
+            Self::Bullets => ("无序列表", Icon::Bullets, "ul bullet list wxlb"),
+            Self::Ordered => ("有序列表", Icon::Ordered, "ol ordered list yxlb"),
+            Self::Checklist => ("清单", Icon::Tasks, "todo checklist qd"),
+            Self::Quote => ("引用", Icon::Quote, "quote yy"),
+            Self::Code => ("代码块", Icon::CodeBlock, "code dmk"),
+            Self::Table => ("表格", Icon::Table, "table bg"),
+            Self::Details => ("折叠块", Icon::Down, "details toggle fold collapse zdk"),
+            Self::Divider => ("分割线", Icon::Divider, "hr divider fgx"),
+            Self::LinkedTask => ("关联任务卡片", Icon::Links, "task link rw"),
         }
     }
 
@@ -85,6 +90,14 @@ impl Block {
                 let row = |kind| json!({"type": "tableRow", "content": [cell(kind), cell(kind)]});
                 json!({"type": "table", "content": [row("tableHeader"), row("tableCell"), row("tableCell")]})
             }
+            Self::Details => json!({
+                "type": "details",
+                "attrs": { "open": true },
+                "content": [
+                    { "type": "detailsSummary", "content": [{ "type": "text", "text": "折叠标题" }] },
+                    { "type": "detailsContent", "content": [p()] }
+                ]
+            }),
             Self::Divider => json!({"type": "horizontalRule"}),
             Self::LinkedTask => unreachable!("linked tasks open the task picker"),
         }
@@ -330,4 +343,62 @@ pub(super) fn caret_menu_with_tasks(
             ui::insert_grid(rows)
         }))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use nsh_base::rich_editor::view::NodeViews;
+
+    use super::*;
+    use crate::document::{build_session, doc_markdown};
+
+    #[test]
+    fn details_block_matches_chinese_english_and_pinyin_aliases_and_round_trips() {
+        let details = Block::Details;
+        for query in ["折叠", "details", "toggle", "zdk"] {
+            assert!(
+                details.matches(query),
+                "details block should match query {query:?}"
+            );
+        }
+
+        let session = build_session("", NodeViews::new());
+        let state = session.state();
+        let node = state
+            .schema()
+            .node_from_json(&details.content())
+            .expect("details block JSON builds valid node");
+        assert_eq!(node.ty().name(), "details");
+
+        let mut tr = state.tr();
+        tr.replace_with(0, state.doc().content().size(), Fragment::from(node))
+            .expect("replace doc with details");
+        session.dispatch(tr).expect("dispatch details");
+
+        let markdown = doc_markdown(&session);
+        assert!(
+            markdown.starts_with("<details open>\n<summary>折叠标题</summary>"),
+            "unexpected details markdown: {markdown:?}"
+        );
+    }
+
+    #[test]
+    fn common_blocks_match_pinyin_initials() {
+        for (block, alias) in [
+            (Block::Bullets, "wxlb"),
+            (Block::Ordered, "yxlb"),
+            (Block::Checklist, "qd"),
+            (Block::Quote, "yy"),
+            (Block::Code, "dmk"),
+            (Block::Table, "bg"),
+            (Block::Divider, "fgx"),
+            (Block::LinkedTask, "rw"),
+        ] {
+            assert!(
+                block.matches(alias),
+                "block {:?} should match pinyin alias {alias:?}",
+                block.presentation().0
+            );
+        }
+    }
 }

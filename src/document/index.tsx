@@ -4,6 +4,7 @@ import {
   type DocumentCanvasStateDto,
   type DocumentHeadingDto,
   KanonRuntime,
+  type TagDto,
 } from "kanon-native";
 import { cleanup, computed, effect, linkedSignal, signal, Text, View } from "nsh";
 
@@ -23,6 +24,7 @@ import {
   preferenceEnabled,
   requestOutlineJump,
   requireWorkspace,
+  setPreference,
   setTabDocumentHeadings,
   setTabEditingDocument,
   tabEditingDocument,
@@ -32,17 +34,21 @@ import {
 } from "../store";
 import {
   AlertDialog,
+  BareButton,
   Button,
+  Chip,
   ChromeButton,
   confirmAction,
   DialogCard,
   EmptyState,
   Icon,
+  Input,
   Menu,
   MenuDangerItem,
   MenuItem,
   MenuSeparator,
   PanelIconButton,
+  Popover,
 } from "../ui";
 import { type DocumentExportFormat, exportDocumentFile } from "./export";
 import { HistoryDrawer } from "./history-drawer";
@@ -85,6 +91,130 @@ function saveStatusText(state: DocumentCanvasStateDto): string {
     default:
       return "已自动保存";
   }
+}
+
+function DocumentTagsPopover(props: { documentId: number; tags: TagDto[] }) {
+  const open = linkedSignal<boolean>(() => {
+    void props.documentId;
+    return false;
+  });
+  const draft = linkedSignal<string>(() => {
+    void props.documentId;
+    return "";
+  });
+
+  const availableTags = computed<TagDto[]>(() => {
+    workspaceRevision();
+    const ws = workspaceInstance();
+    if (!ws) return [];
+    const attached = new Set(props.tags.map((t) => t.id));
+    return ws
+      .tagUsages()
+      .map((u) => u.tag)
+      .filter((t) => !attached.has(t.id));
+  });
+
+  const addTag = () => {
+    const trimmed = draft().trim();
+    if (!trimmed) return;
+    const ws = requireWorkspace();
+    const tag = ws.ensureTag(trimmed);
+    ws.attachDocumentTag(props.documentId, tag.id);
+    draft.set("");
+  };
+
+  return (
+    <Popover
+      testID="document-tags-popover"
+      open={open()}
+      onOpenChange={(e) => open.set(e.open)}
+      placement="bottom"
+      align="end"
+      offset={6}
+      popupClass="w-[260px] flex-col gap-2.5 p-3"
+      trigger={
+        <PanelIconButton
+          testID="document-tags-trigger"
+          icon="tag"
+          label="文档标签"
+          selected={open()}
+          hasPopup={true}
+          expanded={open()}
+        />
+      }
+    >
+      <View class="flex-row items-center gap-1.5">
+        <Input
+          testID="document-tag-input"
+          accessibilityLabel="添加文档标签"
+          placeholder="输入标签名，回车添加"
+          autoCorrect={false}
+          spellCheck={false}
+          value={draft()}
+          class="min-w-0 flex-1"
+          onChange={(e) => draft.set(e.value)}
+          onSubmit={addTag}
+        />
+        <Button
+          testID="document-tag-add"
+          variant="soft"
+          size="sm"
+          label="添加"
+          disabled={draft().trim().length === 0}
+          class="shrink-0"
+          onPress={addTag}
+        />
+      </View>
+
+      <If when={props.tags.length > 0} else={<Text class="text-xs text-fg-muted">暂无标签</Text>}>
+        <View class="flex-row flex-wrap gap-1.5">
+          <Each of={props.tags} key={(tag) => tag.id}>
+            {(tag) => (
+              <View class="flex-row items-center gap-1 rounded-(--radius-row) bg-info-soft px-2 py-0.5">
+                <BareButton
+                  accessibilityLabel={`打开标签 ${tag().name}`}
+                  onPress={() => {
+                    const id = tag().id;
+                    open.set(false);
+                    openOrFocus({ kind: "tag", id });
+                  }}
+                  class="focus-visible:outline-2 focus-visible:outline-accent-ink"
+                >
+                  <Text class="text-xs text-info">#{tag().name}</Text>
+                </BareButton>
+                <BareButton
+                  accessibilityLabel={`移除标签 ${tag().name}`}
+                  onPress={() => requireWorkspace().detachDocumentTag(props.documentId, tag().id)}
+                  class="rounded-full p-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+                >
+                  <Icon name="close" size={11} color="info" />
+                </BareButton>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+
+      <If when={availableTags().length > 0}>
+        <View class="flex-col gap-1 border-t border-border-subtle pt-2">
+          <Text class="text-xs text-fg-muted">已有标签</Text>
+          <View class="flex-row flex-wrap gap-1">
+            <Each of={availableTags()} key={(tag) => tag.id}>
+              {(tag) => (
+                <BareButton
+                  accessibilityLabel={`绑定标签 ${tag().name}`}
+                  onPress={() => requireWorkspace().attachDocumentTag(props.documentId, tag().id)}
+                  class="rounded-(--radius-row) border border-border-subtle px-2 py-0.5 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
+                >
+                  <Text class="text-xs text-fg-body">+{tag().name}</Text>
+                </BareButton>
+              )}
+            </Each>
+          </View>
+        </View>
+      </If>
+    </Popover>
+  );
 }
 
 /**
@@ -170,6 +300,13 @@ export function DocumentPage(props: {
     return workspaceInstance()?.documentIsFavorite(docId) ?? false;
   });
 
+  const docTags = computed<TagDto[]>(() => {
+    const docId = props.documentId;
+    if (typeof docId !== "number") return [];
+    workspaceRevision();
+    return workspaceInstance()?.documentTags(docId) ?? [];
+  });
+
   const state = computed<DocumentCanvasStateDto>(() => {
     const fromCanvas = canvasState();
     if (fromCanvas) return fromCanvas;
@@ -208,6 +345,12 @@ export function DocumentPage(props: {
 
   const paperWidth = computed<"standard" | "wide">(() =>
     preference(PREF_DOCUMENT_WIDTH) === "wide" ? "wide" : "standard",
+  );
+  const togglePaperWidth = () => {
+    setPreference(PREF_DOCUMENT_WIDTH, paperWidth() === "wide" ? "standard" : "wide");
+  };
+  const paperWidthLabel = computed(() =>
+    paperWidth() === "wide" ? "切换标准纸面" : "切换宽屏画布",
   );
   const showWordCount = computed<boolean>(() => preferenceEnabled(PREF_WORD_COUNT, true));
   const showOutline = computed<boolean>(
@@ -438,6 +581,7 @@ export function DocumentPage(props: {
                 label="本地历史版本"
                 onPress={() => historyOpen.update((v) => !v)}
               />
+              <DocumentTagsPopover documentId={props.documentId} tags={docTags()} />
               <ChromeButton
                 icon={isFavorite() ? "starFilled" : "star"}
                 label={isFavorite() ? "取消收藏文档" : "收藏文档"}
@@ -462,6 +606,8 @@ export function DocumentPage(props: {
                   />
                 }
               >
+                <MenuItem label={paperWidthLabel()} onSelect={togglePaperWidth} />
+                <MenuSeparator />
                 <MenuItem label="从模板新建…" onSelect={() => activeDialog.set("template")} />
                 <MenuItem label="导出 Markdown" onSelect={() => runExport("md")} />
                 <MenuItem label="导出 HTML" onSelect={() => runExport("html")} />
@@ -504,11 +650,33 @@ export function DocumentPage(props: {
                 <Button variant="soft" size="sm" label="处理冲突…" onPress={resolveConflict} />
               </If>
             </View>
+            <PanelIconButton icon="search" label="查找与替换" onPress={() => triggerFind(true)} />
+            <DocumentTagsPopover documentId={props.documentId} tags={docTags()} />
             <PanelIconButton
               icon="history"
               label="本地历史版本"
               onPress={() => historyOpen.update((v) => !v)}
             />
+            <Menu
+              open={moreMenuOpen()}
+              onOpenChange={(e) => moreMenuOpen.set(e.open)}
+              popupClass="w-[180px]"
+              trigger={
+                <PanelIconButton
+                  icon="more"
+                  label="更多"
+                  selected={moreMenuOpen()}
+                  hasPopup={true}
+                  expanded={moreMenuOpen()}
+                />
+              }
+            >
+              <MenuItem label={paperWidthLabel()} onSelect={togglePaperWidth} />
+              <MenuSeparator />
+              <MenuItem label="从模板新建…" onSelect={() => activeDialog.set("template")} />
+              <MenuItem label="导出 Markdown" onSelect={() => runExport("md")} />
+              <MenuItem label="导出 HTML" onSelect={() => runExport("html")} />
+            </Menu>
             <Button
               variant="positive"
               size="sm"
@@ -517,6 +685,26 @@ export function DocumentPage(props: {
               class="shrink-0"
               onPress={finishEditing}
             />
+          </View>
+        </If>
+
+        <If when={!isEditing() && docTags().length > 0}>
+          <View
+            testID="document-tags-bar"
+            class="flex-row flex-wrap items-center gap-1.5 border-b border-border-subtle px-4 py-1.5"
+          >
+            <Icon name="tag" size={12} color="fg-muted" />
+            <Each of={docTags()} key={(tag) => tag.id}>
+              {(tag) => (
+                <BareButton
+                  accessibilityLabel={`查看标签 ${tag().name}`}
+                  onPress={() => openOrFocus({ kind: "tag", id: tag().id })}
+                  class="rounded-(--radius-row) focus-visible:outline-2 focus-visible:outline-accent-ink"
+                >
+                  <Chip label={`#${tag().name}`} tone="info" />
+                </BareButton>
+              )}
+            </Each>
           </View>
         </If>
 

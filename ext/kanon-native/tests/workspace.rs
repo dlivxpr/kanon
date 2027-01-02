@@ -3347,3 +3347,60 @@ fn create_project_with_binding_resolves_the_node_book_and_creates_a_same_named_b
             .is_err()
     );
 }
+
+#[test]
+fn document_tags_dedupe_trim_sync_usages_and_respect_trash() {
+    let (mut ws, _path, _clock) = workspace_at("doc-tags", "2026-11-20 09:00");
+    let book = ws.create_knowledge_base("手册").expect("book");
+    let doc = ws.create_document(book.id, None, "设计稿").expect("doc");
+
+    let saved = ws
+        .set_document_tags(
+            doc.id,
+            &[
+                " 架构 ".to_owned(),
+                "架构".to_owned(),
+                "".to_owned(),
+                "前端".to_owned(),
+            ],
+        )
+        .expect("set tags");
+    let names = saved.iter().map(|t| t.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(names, vec!["前端", "架构"]);
+
+    let fetched = ws.document_tags(doc.id).expect("get tags");
+    assert_eq!(fetched, saved);
+
+    let usages = ws.tag_usages().expect("usages");
+    assert_eq!(usages.len(), 2);
+    assert!(usages.iter().all(|u| u.documents == 1));
+
+    let arch_id = saved.iter().find(|t| t.name == "架构").unwrap().id;
+    assert_eq!(ws.documents_for_tag(arch_id).expect("docs").len(), 1);
+
+    ws.detach_document_tag(doc.id, arch_id).expect("detach");
+    assert_eq!(ws.document_tags(doc.id).expect("after detach").len(), 1);
+    assert_eq!(
+        ws.documents_for_tag(arch_id).expect("after detach").len(),
+        0
+    );
+
+    ws.attach_document_tag(doc.id, arch_id).expect("reattach");
+    assert_eq!(ws.document_tags(doc.id).expect("after reattach").len(), 2);
+
+    // Trashing the book hides its document from tag usage counts.
+    ws.trash_knowledge_base(book.id).expect("trash book");
+    assert!(
+        ws.tag_usages()
+            .expect("trashed usages")
+            .iter()
+            .all(|u| u.documents == 0)
+    );
+
+    // Mutating tags on a trashed document is rejected.
+    assert!(ws.attach_document_tag(doc.id, arch_id).is_err());
+    assert!(
+        ws.set_document_tags(doc.id, &["新标签".to_owned()])
+            .is_err()
+    );
+}

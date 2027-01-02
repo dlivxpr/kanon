@@ -71,7 +71,7 @@ export function HistoryDrawer(props: {
         <View class="flex-row items-center gap-2">
           <Input
             accessibilityLabel="版本名称"
-            placeholder="命名当前版本，如「评审版」"
+            placeholder="版本名，如「评审版」"
             value={versionName()}
             class="min-w-0 flex-1"
             onChange={(e) => versionName.set(e.value)}
@@ -158,7 +158,7 @@ export function HistoryDrawer(props: {
         {(rev) => (
           <View
             testID="revision-preview-panel"
-            class="max-h-56 flex-col gap-1.5 border-t border-border-subtle bg-panel-bg p-3"
+            class="h-60 shrink-0 flex-col gap-1.5 border-t border-border-subtle bg-panel-bg p-3"
           >
             <View class="flex-row items-center justify-between gap-2">
               <Text

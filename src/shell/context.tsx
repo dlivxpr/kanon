@@ -31,6 +31,7 @@ import {
 import {
   BareButton,
   Button,
+  Chip,
   Panel,
   PanelIconButton,
   SectionHeading,
@@ -469,10 +470,42 @@ function BacklinksSection(props: { documentId: number }) {
   );
 }
 
+function DocumentTagsSection(props: { documentId: number }) {
+  const tags = computed(() => {
+    workspaceRevision();
+    return workspaceInstance()?.documentTags(props.documentId) ?? [];
+  });
+
+  return (
+    <View class="gap-1">
+      <SectionHeading label="文档标签" />
+      <If
+        when={tags().length > 0}
+        else={<Text class="text-xs text-fg-muted">可在文档顶栏为本文档添加标签</Text>}
+      >
+        <View testID="context-document-tags-list" class="flex-row flex-wrap gap-1 px-1">
+          <Each of={tags()} key={(tag) => tag.id}>
+            {(tag) => (
+              <BareButton
+                accessibilityLabel={`查看标签 ${tag().name}`}
+                onPress={() => openOrFocus({ kind: "tag", id: tag().id })}
+                class="rounded-(--radius-row) focus-visible:outline-2 focus-visible:outline-accent-ink"
+              >
+                <Chip label={`#${tag().name}`} tone="info" />
+              </BareButton>
+            )}
+          </Each>
+        </View>
+      </If>
+    </View>
+  );
+}
+
 function LinksBody(props: { documentId: number }) {
   return (
     <Scroll testID="context-links-scroll" class="flex-1">
       <View class="gap-3 p-2">
+        <DocumentTagsSection documentId={props.documentId} />
         <LinkedTasksSection documentId={props.documentId} />
         <BacklinksSection documentId={props.documentId} />
       </View>
@@ -732,6 +765,7 @@ export function ContextPanel() {
                       documentId={current.documentId}
                       scrollable={false}
                     />
+                    <DocumentTagsSection documentId={current.documentId} />
                     <LinkedTasksSection documentId={current.documentId} />
                     <BacklinksSection documentId={current.documentId} />
                   </View>

@@ -291,3 +291,69 @@ test("document move-to-trash uses native AlertDialog.show and persists across re
   await reopened.press("id:nav-回收站");
   await reopened.waitFor("id:trash-list >> text:测试文档");
 });
+
+test("document tags popover, page width toggle persistence, and edit header find/word-count controls", async () => {
+  const ws = createIsolatedWorkspace("kanon-doc-p0-parity");
+  const clockTime = floatingLocalTimeMs("2026-11-20 13:00");
+
+  const app = await ws.openApp("./document.probe.tsx", {
+    platform: "macos",
+    clockTime,
+  });
+  await app.waitFor("label:文档正文");
+  const initial = await waitSnapshot(app, (s) => s.docId > 0);
+  const docId = initial.docId;
+
+  // Toggle page width from reading more menu and verify preference persists.
+  await app.press("label:更多");
+  await app.waitFor("role:menuitem[切换宽屏画布]");
+  await app.press("role:menuitem[切换宽屏画布]");
+  await app.press("label:更多");
+  await app.waitFor("role:menuitem[切换标准纸面]");
+  expect(ws.inspect((db) => db.preference("document_width"))).toBe("wide");
+
+  // Add a document tag via the header popover and confirm reading tag bar + SQLite sync.
+  await app.press("id:document-tags-trigger");
+  await app.waitFor("id:document-tag-input");
+  await app.type("id:document-tag-input", "设计");
+  await app.press("id:document-tag-add");
+  await app.waitFor("id:document-tags-bar >> text:#设计");
+  expect(ws.inspect((db) => db.documentTags(docId).map((t) => t.name))).toEqual(["设计"]);
+
+  // Remove the tag and confirm tag bar disappears.
+  await app.press("label:移除标签 设计");
+  await app.waitFor("id:document-tags-bar", { state: "gone" });
+  expect(ws.inspect((db) => db.documentTags(docId))).toEqual([]);
+
+  // Re-add tag for persistence check across reopen.
+  await app.type("id:document-tag-input", "核心");
+  await app.press("id:document-tag-add");
+  await app.waitFor("id:document-tags-bar >> text:#核心");
+  await app.keyboard.press("escape");
+
+  // Reopen workspace BEFORE draft rename to confirm width + tag persisted.
+  const reopened = await ws.reopen("./document.probe.tsx", {
+    platform: "macos",
+    clockTime,
+  });
+  await reopened.waitFor("id:document-tags-bar >> text:#核心");
+  expect(ws.inspect((db) => db.preference("document_width"))).toBe("wide");
+  expect(ws.inspect((db) => db.documentTags(docId).map((t) => t.name))).toEqual(["核心"]);
+
+  // Enter edit mode: verify find/replace button, more menu, and live word count.
+  await reopened.press("label:编辑");
+  await reopened.waitFor("label:查找与替换");
+  await reopened.waitFor("label:更多");
+  await reopened.waitFor("id:editing-word-count");
+  const beforeCount = reopened.texts("id:editing-word-count")[0] ?? "";
+  await reopened.press("id:simulate-draft-edit");
+  await reopened.waitUntil(
+    () => (reopened.texts("id:editing-word-count")[0] ?? "") !== beforeCount,
+    {
+      timeout: 5000,
+    },
+  );
+  expect(reopened.texts("id:editing-word-count")[0]).toBe("4 字");
+  await reopened.press("label:完成");
+  await reopened.waitFor("label:编辑");
+});

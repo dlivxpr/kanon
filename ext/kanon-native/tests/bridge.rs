@@ -94,3 +94,25 @@ fn runtime_accent_derivation_and_templates_contract() {
     assert_eq!(KanonRuntime::text_size_presets().len(), 4);
     assert_eq!(KanonRuntime::document_templates().len(), 3);
 }
+
+#[test]
+fn bridge_document_tags_round_trip_and_bump_revision() {
+    let mut ws = KanonWorkspace::open_in_memory(Some("2026-11-20 09:00".to_owned())).expect("ws");
+    let book = ws.create_knowledge_base("知识库".to_owned()).expect("book");
+    let doc = ws
+        .create_document(book.id, None, "标签文档".to_owned())
+        .expect("doc");
+
+    let set_res = ws
+        .set_document_tags(doc.id, vec!["计划".to_owned(), "产品".to_owned()])
+        .expect("set tags");
+    assert_eq!(set_res.len(), 2);
+    assert_eq!(ws.document_tags(doc.id).expect("get tags"), set_res);
+
+    let extra = ws.ensure_tag("评审".to_owned()).expect("ensure tag");
+    ws.attach_document_tag(doc.id, extra.id).expect("attach");
+    assert_eq!(ws.document_tags(doc.id).expect("after attach").len(), 3);
+
+    ws.detach_document_tag(doc.id, extra.id).expect("detach");
+    assert_eq!(ws.document_tags(doc.id).expect("after detach").len(), 2);
+}
