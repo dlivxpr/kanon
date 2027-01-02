@@ -99,7 +99,7 @@ pub struct DocumentCanvasProps {
     /// Optional paper width override (`standard` or `wide`); falls back to workspace preference.
     #[prop(default)]
     pub paper_width: Prop<Option<DocumentPaperWidth>>,
-    /// Optional override for the reading word-count footer; falls back to workspace preference.
+    /// Optional override for the reading and editing word-count footer; falls back to workspace preference.
     #[prop(default)]
     pub show_word_count: Prop<Option<bool>>,
     /// Requests the single-editor lock immediately upon opening the Document.

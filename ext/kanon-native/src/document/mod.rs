@@ -197,15 +197,15 @@ pub(crate) fn escape_html(input: &str) -> String {
     out
 }
 
-fn safe_url(raw: &str) -> Option<&str> {
+fn safe_url(raw: &str, allow_mailto: bool) -> Option<&str> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || trimmed.starts_with("//") {
         return None;
     }
     let lower = trimmed.to_ascii_lowercase();
     if lower.starts_with("http://")
         || lower.starts_with("https://")
-        || lower.starts_with("mailto:")
+        || (allow_mailto && lower.starts_with("mailto:"))
         || trimmed.starts_with('#')
         || trimmed.starts_with('/')
     {
@@ -223,17 +223,26 @@ pub(crate) fn render_markdown_body_html(
 ) -> String {
     let manager = build_extensions(false);
     let schema = manager.schema().clone();
-    let doc = MARKDOWN.parse(&schema, body).unwrap_or_else(|_| {
+    let doc = MARKDOWN.parse(&schema, body).unwrap_or_else(|err| {
+        log::warn!("Cannot parse document Markdown for HTML export; falling back to text: {err}");
         PlainTextFormat::default()
             .parse(&schema, body)
             .expect("the editor schema supports paragraphs of plain text")
     });
     let doc = kanon::materialize_markers(&schema, &doc);
     let mut out = String::new();
-    for child in doc.content().iter() {
-        render_export_node(child, resolve_task, &mut out);
-    }
+    render_children(&doc, resolve_task, &mut out);
     out
+}
+
+fn render_children(
+    node: &Node,
+    resolve_task: &dyn Fn(i64) -> Option<(String, bool)>,
+    out: &mut String,
+) {
+    for child in node.content().iter() {
+        render_export_node(child, resolve_task, out);
+    }
 }
 
 fn render_export_node(
@@ -244,43 +253,44 @@ fn render_export_node(
     if let Some(text) = node.text() {
         let mut rendered = escape_html(text);
         for mark in node.marks().iter().rev() {
-            let (open, close) = match mark.ty().name() {
-                "bold" => ("<strong>".to_owned(), "</strong>".to_owned()),
-                "italic" => ("<em>".to_owned(), "</em>".to_owned()),
-                "underline" => ("<u>".to_owned(), "</u>".to_owned()),
-                "strike" => ("<del>".to_owned(), "</del>".to_owned()),
-                "code" => ("<code>".to_owned(), "</code>".to_owned()),
-                "highlight" => ("<mark>".to_owned(), "</mark>".to_owned()),
-                "subscript" => ("<sub>".to_owned(), "</sub>".to_owned()),
-                "superscript" => ("<sup>".to_owned(), "</sup>".to_owned()),
-                "link" => {
-                    let href = mark
-                        .attrs()
-                        .get("href")
-                        .and_then(|v| v.as_str())
-                        .and_then(safe_url);
-                    let title = mark
-                        .attrs()
-                        .get("title")
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty());
-                    match href {
-                        Some(url) => {
-                            let mut tag = format!(
-                                "<a href=\"{}\" rel=\"noopener noreferrer\"",
-                                escape_html(url)
-                            );
-                            if let Some(t) = title {
-                                tag.push_str(&format!(" title=\"{}\"", escape_html(t)));
+            let (open, close): (std::borrow::Cow<'static, str>, &'static str) =
+                match mark.ty().name() {
+                    "bold" => ("<strong>".into(), "</strong>"),
+                    "italic" => ("<em>".into(), "</em>"),
+                    "underline" => ("<u>".into(), "</u>"),
+                    "strike" => ("<del>".into(), "</del>"),
+                    "code" => ("<code>".into(), "</code>"),
+                    "highlight" => ("<mark>".into(), "</mark>"),
+                    "subscript" => ("<sub>".into(), "</sub>"),
+                    "superscript" => ("<sup>".into(), "</sup>"),
+                    "link" => {
+                        let href = mark
+                            .attrs()
+                            .get("href")
+                            .and_then(|v| v.as_str())
+                            .and_then(|url| safe_url(url, true));
+                        let title = mark
+                            .attrs()
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty());
+                        match href {
+                            Some(url) => {
+                                let mut tag = format!(
+                                    "<a href=\"{}\" rel=\"noopener noreferrer\"",
+                                    escape_html(url)
+                                );
+                                if let Some(t) = title {
+                                    tag.push_str(&format!(" title=\"{}\"", escape_html(t)));
+                                }
+                                tag.push('>');
+                                (tag.into(), "</a>")
                             }
-                            tag.push('>');
-                            (tag, "</a>".to_owned())
+                            None => ("".into(), ""),
                         }
-                        None => (String::new(), String::new()),
                     }
-                }
-                _ => (String::new(), String::new()),
-            };
+                    _ => ("".into(), ""),
+                };
             if !open.is_empty() {
                 rendered = format!("{open}{rendered}{close}");
             }
@@ -292,9 +302,7 @@ fn render_export_node(
     match node.ty().name() {
         "paragraph" => {
             out.push_str("<p>");
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str("</p>\n");
         }
         "heading" => {
@@ -305,16 +313,12 @@ fn render_export_node(
                 .unwrap_or(1)
                 .clamp(1, 6);
             out.push_str(&format!("<h{level}>"));
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str(&format!("</h{level}>\n"));
         }
         "blockquote" => {
             out.push_str("<blockquote>\n");
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str("</blockquote>\n");
         }
         "codeBlock" => {
@@ -337,9 +341,7 @@ fn render_export_node(
         "hardBreak" => out.push_str("<br>\n"),
         "bulletList" => {
             out.push_str("<ul>\n");
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str("</ul>\n");
         }
         "orderedList" => {
@@ -353,23 +355,17 @@ fn render_export_node(
             } else {
                 out.push_str("<ol>\n");
             }
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str("</ol>\n");
         }
         "listItem" => {
             out.push_str("<li>");
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str("</li>\n");
         }
         "taskList" => {
             out.push_str("<ul class=\"task-list\">\n");
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str("</ul>\n");
         }
         "taskItem" => {
@@ -387,13 +383,12 @@ fn render_export_node(
             out.push_str(&format!(
                 "<li class=\"{cls}\"><input type=\"checkbox\" disabled{checked_attr}> "
             ));
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str("</li>\n");
         }
         "table" => {
             out.push_str("<table>\n");
+            let mut in_tbody = false;
             for (idx, row) in node.content().iter().enumerate() {
                 let has_header = row
                     .content()
@@ -402,24 +397,23 @@ fn render_export_node(
                 if idx == 0 && has_header {
                     out.push_str("<thead>\n");
                     render_export_node(row, resolve_task, out);
-                    out.push_str("</thead>\n<tbody>\n");
+                    out.push_str("</thead>\n");
                 } else {
-                    if idx == 0 {
+                    if !in_tbody {
                         out.push_str("<tbody>\n");
+                        in_tbody = true;
                     }
                     render_export_node(row, resolve_task, out);
                 }
             }
-            if node.child_count() > 0 {
+            if in_tbody {
                 out.push_str("</tbody>\n");
             }
             out.push_str("</table>\n");
         }
         "tableRow" => {
             out.push_str("<tr>");
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str("</tr>\n");
         }
         "tableHeader" | "tableCell" => {
@@ -446,9 +440,7 @@ fn render_export_node(
                 out.push_str(&format!(" rowspan=\"{rowspan}\""));
             }
             out.push('>');
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str(&format!("</{tag}>"));
         }
         "details" => {
@@ -462,23 +454,17 @@ fn render_export_node(
             } else {
                 "<details>\n"
             });
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str("</details>\n");
         }
         "detailsSummary" => {
             out.push_str("<summary>");
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str("</summary>\n");
         }
         "detailsContent" => {
             out.push_str("<div class=\"details-content\">\n");
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
+            render_children(node, resolve_task, out);
             out.push_str("</div>\n");
         }
         "image" => {
@@ -486,7 +472,7 @@ fn render_export_node(
                 .attrs()
                 .get("src")
                 .and_then(|v| v.as_str())
-                .and_then(safe_url)
+                .and_then(|url| safe_url(url, false))
             {
                 let alt = node
                     .attrs()
@@ -546,11 +532,7 @@ fn render_export_node(
                 escape_html(label)
             ));
         }
-        _ => {
-            for child in node.content().iter() {
-                render_export_node(child, resolve_task, out);
-            }
-        }
+        _ => render_children(node, resolve_task, out),
     }
 }
 

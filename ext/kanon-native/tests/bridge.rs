@@ -96,7 +96,7 @@ fn runtime_accent_derivation_and_templates_contract() {
 }
 
 #[test]
-fn bridge_document_tags_round_trip_and_bump_revision() {
+fn bridge_document_tags_round_trip() {
     let mut ws = KanonWorkspace::open_in_memory(Some("2026-11-20 09:00".to_owned())).expect("ws");
     let book = ws.create_knowledge_base("知识库".to_owned()).expect("book");
     let doc = ws

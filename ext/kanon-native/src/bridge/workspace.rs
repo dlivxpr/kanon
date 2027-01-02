@@ -2018,7 +2018,10 @@ impl KanonWorkspace {
                 .ok_or_else(|| format!("[NotFound] document {document_id} not found"))?;
             let mut tasks = std::collections::HashMap::new();
             for (task_id, _) in crate::domain::scan_task_card_markers(&doc.body) {
-                if let Ok(Some(agg)) = entry.workspace.task(task_id)
+                if let Some(agg) = entry
+                    .workspace
+                    .task(task_id)
+                    .map_err(format_workspace_error)?
                     && agg.task.trashed_at.is_none()
                 {
                     tasks.insert(
@@ -2470,10 +2473,16 @@ mod tests {
             "- 项一",
             "- 项二",
             "",
+            "- [ ] 清单项",
+            "",
             "1. 步骤一",
             "2. 步骤二",
             "",
             "> 引用内容",
+            "",
+            "![示例图](https://example.com/pic.png)",
+            "",
+            "[恶链](javascript:alert(1)) [协议相对](//evil.example/x)",
             "",
             "```rust",
             "fn main() {}",
@@ -2514,6 +2523,15 @@ mod tests {
         );
         assert!(html.contains("<ul>") && html.contains("<li>"), "ul: {html}");
         assert!(html.contains("<ol>"), "ol: {html}");
+        assert!(html.contains("task-list"), "task list: {html}");
+        assert!(
+            html.contains("<img src=\"https://example.com/pic.png\""),
+            "img: {html}"
+        );
+        assert!(
+            !html.contains("javascript:") && !html.contains("//evil.example"),
+            "unsafe URLs stripped: {html}"
+        );
         assert!(html.contains("<blockquote>"), "blockquote: {html}");
         assert!(html.contains("<pre><code"), "code block: {html}");
         assert!(

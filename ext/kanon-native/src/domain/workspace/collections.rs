@@ -337,15 +337,14 @@ impl Workspace {
 
     /// Attaches an existing Tag to a live (non-trashed) Document.
     pub fn attach_document_tag(&mut self, document_id: i64, tag_id: i64) -> Result<()> {
-        let visible: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM documents d \
-             JOIN knowledge_bases b ON b.id = d.book_id \
-             WHERE d.id = ? AND d.trashed_at IS NULL AND b.trashed_at IS NULL",
-            params![document_id],
+        ensure_live_document(&self.conn, document_id)?;
+        let tag_exists: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM tags WHERE id = ?",
+            params![tag_id],
             |row| row.get(0),
         )?;
-        if visible == 0 {
-            return Err(WorkspaceError::NotFound(format!("document {document_id}")));
+        if tag_exists == 0 {
+            return Err(WorkspaceError::NotFound(format!("tag {tag_id}")));
         }
         self.conn.execute(
             "INSERT OR IGNORE INTO document_tags (document_id, tag_id) VALUES (?, ?)",
@@ -354,8 +353,9 @@ impl Workspace {
         Ok(())
     }
 
-    /// Detaches a Tag from a Document.
+    /// Detaches a Tag from a live (non-trashed) Document.
     pub fn detach_document_tag(&mut self, document_id: i64, tag_id: i64) -> Result<()> {
+        ensure_live_document(&self.conn, document_id)?;
         self.conn.execute(
             "DELETE FROM document_tags WHERE document_id = ? AND tag_id = ?",
             params![document_id, tag_id],
@@ -363,20 +363,12 @@ impl Workspace {
         Ok(())
     }
 
-    /// Atomically replaces the Tag set of a live Document (trimming, deduplicating, ignoring blanks).
+    /// Atomically replaces the Tag set of a live Document (trimming whitespace and
+    /// leading `#`, deduplicating, ignoring blanks).
     pub fn set_document_tags(&mut self, document_id: i64, names: &[String]) -> Result<Vec<Tag>> {
         let now = self.stamp();
         let tx = self.conn.transaction()?;
-        let visible: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM documents d \
-             JOIN knowledge_bases b ON b.id = d.book_id \
-             WHERE d.id = ? AND d.trashed_at IS NULL AND b.trashed_at IS NULL",
-            params![document_id],
-            |row| row.get(0),
-        )?;
-        if visible == 0 {
-            return Err(WorkspaceError::NotFound(format!("document {document_id}")));
-        }
+        ensure_live_document(&tx, document_id)?;
 
         let mut seen = std::collections::HashSet::new();
         tx.execute(
@@ -384,7 +376,7 @@ impl Workspace {
             params![document_id],
         )?;
         for raw in names {
-            let trimmed = raw.trim();
+            let trimmed = raw.trim().trim_start_matches('#').trim();
             if trimmed.is_empty() || !seen.insert(trimmed.to_owned()) {
                 continue;
             }
@@ -492,6 +484,20 @@ impl Workspace {
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
+}
+
+fn ensure_live_document(conn: &rusqlite::Connection, document_id: i64) -> Result<()> {
+    let visible: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM documents d \
+         JOIN knowledge_bases b ON b.id = d.book_id \
+         WHERE d.id = ? AND d.trashed_at IS NULL AND b.trashed_at IS NULL",
+        params![document_id],
+        |row| row.get(0),
+    )?;
+    if visible == 0 {
+        return Err(WorkspaceError::NotFound(format!("document {document_id}")));
+    }
+    Ok(())
 }
 
 /// The `documents` SELECT column order shared by the per-tag and

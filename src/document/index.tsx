@@ -93,7 +93,11 @@ function saveStatusText(state: DocumentCanvasStateDto): string {
   }
 }
 
-function DocumentTagsPopover(props: { documentId: number; tags: TagDto[] }) {
+function DocumentTagsPopover(props: {
+  documentId: number;
+  tags: TagDto[];
+  onNotice: (message: string | null) => void;
+}) {
   const open = linkedSignal<boolean>(() => {
     void props.documentId;
     return false;
@@ -115,12 +119,16 @@ function DocumentTagsPopover(props: { documentId: number; tags: TagDto[] }) {
   });
 
   const addTag = () => {
-    const trimmed = draft().trim();
+    const trimmed = draft().trim().replace(/^#+/, "").trim();
     if (!trimmed) return;
-    const ws = requireWorkspace();
-    const tag = ws.ensureTag(trimmed);
-    ws.attachDocumentTag(props.documentId, tag.id);
-    draft.set("");
+    try {
+      const nextNames = [...props.tags.map((t) => t.name), trimmed];
+      requireWorkspace().setDocumentTags(props.documentId, nextNames);
+      draft.set("");
+      props.onNotice(null);
+    } catch (err) {
+      props.onNotice(`添加标签失败：${String(err).replace(/^\[[^\]]+\]\s*/, "")}`);
+    }
   };
 
   return (
@@ -217,6 +225,44 @@ function DocumentTagsPopover(props: { documentId: number; tags: TagDto[] }) {
   );
 }
 
+function DocumentMoreMenu(props: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  paperWidthLabel: string;
+  onToggleWidth: () => void;
+  onTemplate: () => void;
+  onExportMd: () => void;
+  onExportHtml: () => void;
+  onTrash?: () => void;
+}) {
+  return (
+    <Menu
+      open={props.open}
+      onOpenChange={(e) => props.onOpenChange(e.open)}
+      popupClass="w-[180px]"
+      trigger={
+        <PanelIconButton
+          icon="more"
+          label="更多"
+          selected={props.open}
+          hasPopup={true}
+          expanded={props.open}
+        />
+      }
+    >
+      <MenuItem label={props.paperWidthLabel} onSelect={props.onToggleWidth} />
+      <MenuSeparator />
+      <MenuItem label="从模板新建…" onSelect={props.onTemplate} />
+      <MenuItem label="导出 Markdown" onSelect={props.onExportMd} />
+      <MenuItem label="导出 HTML" onSelect={props.onExportHtml} />
+      <If when={props.onTrash !== undefined}>
+        <MenuSeparator />
+        <MenuDangerItem label="移入回收站" onSelect={() => props.onTrash?.()} />
+      </If>
+    </Menu>
+  );
+}
+
 /**
  * Reusable Document page composing the standalone Rust `DocumentCanvas`
  * inside Kanon's TSX header chrome, lock banner, version history drawer,
@@ -239,10 +285,6 @@ export function DocumentPage(props: {
   const activeDialog = linkedSignal<DocumentDialogKind>(() => {
     void props.documentId;
     return null;
-  });
-  const moreMenuOpen = linkedSignal<boolean>(() => {
-    void props.documentId;
-    return false;
   });
   const notice = linkedSignal<string | null>(() => {
     void props.documentId;
@@ -322,6 +364,11 @@ export function DocumentPage(props: {
 
   const isEditing = computed(() => state().mode === "edit");
   const isComposing = computed(() => state().composing);
+  const moreMenuOpen = linkedSignal<boolean>(() => {
+    void props.documentId;
+    void isEditing();
+    return false;
+  });
   const lockedElsewhereBy = computed<number | null>(() => {
     const owner = state().lockedByTabId;
     return owner !== null && owner !== props.tabId ? owner : null;
@@ -581,7 +628,11 @@ export function DocumentPage(props: {
                 label="本地历史版本"
                 onPress={() => historyOpen.update((v) => !v)}
               />
-              <DocumentTagsPopover documentId={props.documentId} tags={docTags()} />
+              <DocumentTagsPopover
+                documentId={props.documentId}
+                tags={docTags()}
+                onNotice={showNotice}
+              />
               <ChromeButton
                 icon={isFavorite() ? "starFilled" : "star"}
                 label={isFavorite() ? "取消收藏文档" : "收藏文档"}
@@ -592,28 +643,16 @@ export function DocumentPage(props: {
                   requireWorkspace().setDocumentFavorite(props.documentId, !isFavorite())
                 }
               />
-              <Menu
+              <DocumentMoreMenu
                 open={moreMenuOpen()}
-                onOpenChange={(e) => moreMenuOpen.set(e.open)}
-                popupClass="w-[180px]"
-                trigger={
-                  <PanelIconButton
-                    icon="more"
-                    label="更多"
-                    selected={moreMenuOpen()}
-                    hasPopup={true}
-                    expanded={moreMenuOpen()}
-                  />
-                }
-              >
-                <MenuItem label={paperWidthLabel()} onSelect={togglePaperWidth} />
-                <MenuSeparator />
-                <MenuItem label="从模板新建…" onSelect={() => activeDialog.set("template")} />
-                <MenuItem label="导出 Markdown" onSelect={() => runExport("md")} />
-                <MenuItem label="导出 HTML" onSelect={() => runExport("html")} />
-                <MenuSeparator />
-                <MenuDangerItem label="移入回收站" onSelect={requestTrashDocument} />
-              </Menu>
+                onOpenChange={moreMenuOpen.set}
+                paperWidthLabel={paperWidthLabel()}
+                onToggleWidth={togglePaperWidth}
+                onTemplate={() => activeDialog.set("template")}
+                onExportMd={() => runExport("md")}
+                onExportHtml={() => runExport("html")}
+                onTrash={requestTrashDocument}
+              />
               <Button
                 variant="primary"
                 size="sm"
@@ -651,32 +690,25 @@ export function DocumentPage(props: {
               </If>
             </View>
             <PanelIconButton icon="search" label="查找与替换" onPress={() => triggerFind(true)} />
-            <DocumentTagsPopover documentId={props.documentId} tags={docTags()} />
+            <DocumentTagsPopover
+              documentId={props.documentId}
+              tags={docTags()}
+              onNotice={showNotice}
+            />
             <PanelIconButton
               icon="history"
               label="本地历史版本"
               onPress={() => historyOpen.update((v) => !v)}
             />
-            <Menu
+            <DocumentMoreMenu
               open={moreMenuOpen()}
-              onOpenChange={(e) => moreMenuOpen.set(e.open)}
-              popupClass="w-[180px]"
-              trigger={
-                <PanelIconButton
-                  icon="more"
-                  label="更多"
-                  selected={moreMenuOpen()}
-                  hasPopup={true}
-                  expanded={moreMenuOpen()}
-                />
-              }
-            >
-              <MenuItem label={paperWidthLabel()} onSelect={togglePaperWidth} />
-              <MenuSeparator />
-              <MenuItem label="从模板新建…" onSelect={() => activeDialog.set("template")} />
-              <MenuItem label="导出 Markdown" onSelect={() => runExport("md")} />
-              <MenuItem label="导出 HTML" onSelect={() => runExport("html")} />
-            </Menu>
+              onOpenChange={moreMenuOpen.set}
+              paperWidthLabel={paperWidthLabel()}
+              onToggleWidth={togglePaperWidth}
+              onTemplate={() => activeDialog.set("template")}
+              onExportMd={() => runExport("md")}
+              onExportHtml={() => runExport("html")}
+            />
             <Button
               variant="positive"
               size="sm"

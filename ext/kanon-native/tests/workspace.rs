@@ -3358,7 +3358,7 @@ fn document_tags_dedupe_trim_sync_usages_and_respect_trash() {
         .set_document_tags(
             doc.id,
             &[
-                " 架构 ".to_owned(),
+                " #架构 ".to_owned(),
                 "架构".to_owned(),
                 "".to_owned(),
                 "前端".to_owned(),
@@ -3399,6 +3399,7 @@ fn document_tags_dedupe_trim_sync_usages_and_respect_trash() {
 
     // Mutating tags on a trashed document is rejected.
     assert!(ws.attach_document_tag(doc.id, arch_id).is_err());
+    assert!(ws.detach_document_tag(doc.id, arch_id).is_err());
     assert!(
         ws.set_document_tags(doc.id, &["新标签".to_owned()])
             .is_err()

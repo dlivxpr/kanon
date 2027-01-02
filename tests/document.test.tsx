@@ -312,10 +312,10 @@ test("document tags popover, page width toggle persistence, and edit header find
   await app.waitFor("role:menuitem[切换标准纸面]");
   expect(ws.inspect((db) => db.preference("document_width"))).toBe("wide");
 
-  // Add a document tag via the header popover and confirm reading tag bar + SQLite sync.
+  // Add a document tag (including leading `#` normalization) and confirm reading tag bar + SQLite sync.
   await app.press("id:document-tags-trigger");
   await app.waitFor("id:document-tag-input");
-  await app.type("id:document-tag-input", "设计");
+  await app.type("id:document-tag-input", "#设计");
   await app.press("id:document-tag-add");
   await app.waitFor("id:document-tags-bar >> text:#设计");
   expect(ws.inspect((db) => db.documentTags(docId).map((t) => t.name))).toEqual(["设计"]);
