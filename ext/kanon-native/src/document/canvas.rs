@@ -64,6 +64,7 @@ fn now_ms() -> u64 {
 pub struct DocumentCanvasApi {
     outline_req: Signal<Option<(u32, u64)>>,
     find_req: Signal<Option<(bool, u64)>>,
+    asset_file_req: Signal<Option<(String, u64)>>,
     nonce: Signal<u64>,
 }
 
@@ -81,6 +82,14 @@ impl DocumentCanvasApi {
         let next = self.nonce.get_untracked().wrapping_add(1);
         self.nonce.set(next);
         self.find_req.set(Some((replace, next)));
+    }
+
+    /// Imports a local file into `document_assets` and inserts it as an image
+    /// or attachment card at the current editor caret.
+    pub fn insert_asset_file(&self, path: String) {
+        let next = self.nonce.get_untracked().wrapping_add(1);
+        self.nonce.set(next);
+        self.asset_file_req.set(Some((path, next)));
     }
 }
 
@@ -143,6 +152,18 @@ pub enum DocumentCanvasEvent {
         /// Identifier of the tab currently owning the editor lock.
         tab_id: u32,
     },
+    /// Canvas requested the TSX shell to open a native file picker for inserting an image or attachment.
+    RequestInsertAsset {
+        /// `true` to filter for image files, `false` to allow any attachment file.
+        image_only: bool,
+    },
+    /// User pressed `另存为` on an embedded local Attachment Card.
+    ExportAsset {
+        /// Stored `document_assets` row identifier.
+        asset_id: i64,
+        /// Suggested filename for the save dialog.
+        file_name: String,
+    },
 }
 
 /// Standalone rich-text Document reading and editing canvas bound directly to
@@ -154,10 +175,12 @@ pub fn DocumentCanvas(
 ) -> impl IntoElement {
     let outline_req: Signal<Option<(u32, u64)>> = signal(None);
     let find_req: Signal<Option<(bool, u64)>> = signal(None);
+    let asset_file_req: Signal<Option<(String, u64)>> = signal(None);
     let method_nonce = signal(0_u64);
     cx.methods(DocumentCanvasApi {
         outline_req,
         find_req,
+        asset_file_req,
         nonce: method_nonce,
     });
 
@@ -185,8 +208,26 @@ pub fn DocumentCanvas(
 
     let open_task_sig: Signal<Option<(i64, u64)>> = signal(None);
     let open_doc_sig: Signal<Option<(i64, u64)>> = signal(None);
+    let request_asset_sig: Signal<Option<(bool, u64)>> = signal(None);
+    let export_asset_sig: Signal<Option<(i64, String, u64)>> = signal(None);
     let emit_nonce = signal(0_u64);
     let scope = stored(cx);
+
+    effect(move || {
+        if let Some((image_only, _)) = request_asset_sig.get() {
+            scope.with(|cx| cx.emit(DocumentCanvasEvent::RequestInsertAsset { image_only }));
+        }
+    });
+    effect(move || {
+        if let Some((asset_id, file_name, _)) = export_asset_sig.get() {
+            scope.with(|cx| {
+                cx.emit(DocumentCanvasEvent::ExportAsset {
+                    asset_id,
+                    file_name,
+                })
+            });
+        }
+    });
 
     let on_open_task = move |task_id: i64| {
         let next = emit_nonce.get_untracked().wrapping_add(1);
@@ -382,6 +423,9 @@ pub fn DocumentCanvas(
                         show_word_count,
                         outline_req,
                         find_req,
+                        asset_file_req,
+                        request_asset_sig,
+                        export_asset_sig,
                         auto_focus_body.get_untracked(),
                         open_task_sig,
                         open_doc_sig,
@@ -399,6 +443,7 @@ pub fn DocumentCanvas(
                         show_word_count,
                         outline_req,
                         find_req,
+                        export_asset_sig,
                         open_task_sig,
                         open_doc_sig,
                         emit_nonce,
@@ -417,9 +462,9 @@ pub fn DocumentCanvas(
 // ---------------------------------------------------------------------
 
 #[derive(Clone, Copy)]
-struct CanvasBackend {
+pub(super) struct CanvasBackend {
     workspace_id: u32,
-    revision: Signal<u64>,
+    pub(super) revision: Signal<u64>,
     preferences_revision: Signal<u64>,
     editor_revision: Signal<u64>,
 }
@@ -942,6 +987,65 @@ impl CanvasBackend {
         })
         .unwrap_or(false)
     }
+
+    pub(super) fn save_asset(
+        self,
+        document_id: i64,
+        file_name: &str,
+        mime_type: &str,
+        data: &[u8],
+    ) -> Option<crate::domain::DocumentAssetMeta> {
+        let mut rev = None;
+        let saved = with_workspace_mut(self.workspace_id, |entry| {
+            let meta = entry
+                .workspace
+                .save_document_asset(document_id, file_name, mime_type, data)
+                .ok()?;
+            entry.bump_revision();
+            rev = Some(entry.revision);
+            Some(meta)
+        })
+        .ok()
+        .flatten();
+        self.sync_signals(rev, None);
+        saved
+    }
+
+    pub(super) fn asset_meta(self, asset_id: i64) -> Option<crate::domain::DocumentAssetMeta> {
+        with_workspace(self.workspace_id, |entry| {
+            entry
+                .workspace
+                .document_asset(asset_id)
+                .ok()
+                .flatten()
+                .map(|a| crate::domain::DocumentAssetMeta {
+                    id: a.id,
+                    document_id: a.document_id,
+                    file_name: a.file_name,
+                    mime_type: a.mime_type,
+                    byte_size: a.byte_size,
+                    created_at: a.created_at,
+                })
+        })
+        .ok()
+        .flatten()
+    }
+
+    pub(super) fn asset_data_uri(self, asset_id: i64) -> Option<String> {
+        with_workspace(self.workspace_id, |entry| {
+            let asset = entry.workspace.document_asset(asset_id).ok().flatten()?;
+            if !asset.mime_type.starts_with("image/") {
+                return None;
+            }
+            Some(format!(
+                "data:{};base64,{}",
+                asset.mime_type,
+                crate::bridge::workspace::encode_base64(&asset.data)
+            ))
+        })
+        .ok()
+        .flatten()
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -986,6 +1090,7 @@ fn reading_canvas(
     show_word_count: impl Fn() -> bool + Copy + 'static,
     outline_req: Signal<Option<(u32, u64)>>,
     find_req: Signal<Option<(bool, u64)>>,
+    export_asset_sig: Signal<Option<(i64, String, u64)>>,
     open_task_sig: Signal<Option<(i64, u64)>>,
     open_doc_sig: Signal<Option<(i64, u64)>>,
     emit_nonce: Signal<u64>,
@@ -1160,6 +1265,26 @@ fn reading_canvas(
                                     open_doc: open_doc_sig,
                                     nonce: emit_nonce,
                                 }),
+                            )
+                            .with(
+                                super::CALLOUT_NODE,
+                                Arc::new(super::blocks::CanvasCalloutView { editable: false }),
+                            )
+                            .with(
+                                "codeBlock",
+                                Arc::new(super::blocks::CanvasCodeBlockView { editable: false }),
+                            )
+                            .with(
+                                "image",
+                                Arc::new(super::blocks::CanvasImageView { backend }),
+                            )
+                            .with(
+                                super::ASSET_NODE,
+                                Arc::new(super::blocks::CanvasAssetCardView {
+                                    backend,
+                                    export_asset: export_asset_sig,
+                                    nonce: emit_nonce,
+                                }),
                             ),
                     );
                     let headings = extract_headings(session.state().doc());
@@ -1215,6 +1340,9 @@ fn editing_canvas(
     show_word_count: impl Fn() -> bool + Copy + 'static,
     outline_req: Signal<Option<(u32, u64)>>,
     find_req: Signal<Option<(bool, u64)>>,
+    asset_file_req: Signal<Option<(String, u64)>>,
+    request_asset_sig: Signal<Option<(bool, u64)>>,
+    export_asset_sig: Signal<Option<(i64, String, u64)>>,
     auto_focus_body: bool,
     open_task_sig: Signal<Option<(i64, u64)>>,
     open_doc_sig: Signal<Option<(i64, u64)>>,
@@ -1242,6 +1370,26 @@ fn editing_canvas(
                     open_doc: open_doc_sig,
                     nonce: emit_nonce,
                 }),
+            )
+            .with(
+                super::CALLOUT_NODE,
+                Arc::new(super::blocks::CanvasCalloutView { editable: true }),
+            )
+            .with(
+                "codeBlock",
+                Arc::new(super::blocks::CanvasCodeBlockView { editable: true }),
+            )
+            .with(
+                "image",
+                Arc::new(super::blocks::CanvasImageView { backend }),
+            )
+            .with(
+                super::ASSET_NODE,
+                Arc::new(super::blocks::CanvasAssetCardView {
+                    backend,
+                    export_asset: export_asset_sig,
+                    nonce: emit_nonce,
+                }),
             ),
     );
     let outline_session = session.clone();
@@ -1249,6 +1397,42 @@ fn editing_canvas(
 
     let last_outline_nonce = stored(0_u64);
     let last_find_nonce = stored(0_u64);
+    let last_asset_nonce = stored(0_u64);
+    {
+        let asset_session = session.clone();
+        effect(move || {
+            let Some((path, nonce)) = asset_file_req.get() else {
+                return;
+            };
+            if last_asset_nonce.replace(nonce) == nonce {
+                return;
+            }
+            let p = std::path::PathBuf::from(&path);
+            let Ok(meta) = std::fs::metadata(&p) else {
+                return;
+            };
+            if meta.len() as usize > crate::domain::MAX_DOCUMENT_ASSET_BYTES {
+                return;
+            }
+            let Ok(bytes) = std::fs::read(&p) else {
+                return;
+            };
+            let file_name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("attachment")
+                .to_owned();
+            let mime = crate::bridge::workspace::mime_from_extension(&p);
+            if let Some(saved) = backend.save_asset(document_id, &file_name, mime, &bytes) {
+                super::blocks::insert_asset_node(
+                    &asset_session,
+                    saved.id,
+                    &saved.file_name,
+                    &saved.mime_type,
+                );
+            }
+        });
+    }
     {
         let find_session = session.clone();
         super::keymap::on_key_with_action(
@@ -1320,12 +1504,47 @@ fn editing_canvas(
     let card_picker_open = signal(false);
     let card_from_slash = signal(false);
     let card_filter = signal(String::new());
+    let link_open = signal(false);
+    let painter_marks: Signal<Option<Vec<nsh_base::rich_editor::model::Mark>>> = signal(None);
     let open_card_picker = move |from_slash: bool| {
         card_from_slash.set(from_slash);
         card_filter.set(String::new());
         promote_open.set(false);
+        link_open.set(false);
         card_picker_open.set(true);
     };
+    let open_asset_picker = move |image_only: bool| {
+        let next = emit_nonce.get_untracked().wrapping_add(1);
+        emit_nonce.set(next);
+        request_asset_sig.set(Some((image_only, next)));
+    };
+    on_key_with(
+        "mod+shift+k",
+        KeyOptions {
+            when: When::Always,
+            over_focused: OverFocused::Always,
+            ..Default::default()
+        },
+        move |_| {
+            if !composing.get_untracked() {
+                link_open.update(|v| *v = !*v);
+            }
+        },
+    );
+    effect(move || {
+        if painter_marks.get().is_none() {
+            return;
+        }
+        on_key_with(
+            "escape",
+            KeyOptions {
+                when: When::Always,
+                over_focused: OverFocused::Always,
+                ..Default::default()
+            },
+            move |_| painter_marks.set(None),
+        );
+    });
 
     let finish_if_available = move || {
         if !composing.get_untracked()
@@ -1397,7 +1616,15 @@ fn editing_canvas(
             composing,
             promote_open,
             card_picker_open,
+            link_open,
+            painter_marks,
             move || open_card_picker(false),
+            open_asset_picker,
+        ))
+        .child(super::blocks::table_contextual_bar(
+            session.clone(),
+            editor_events,
+            composing,
         ))
         .child(promote_panel(
             backend,
@@ -1415,12 +1642,6 @@ fn editing_canvas(
             card_picker_open,
             card_from_slash,
             card_filter,
-        ))
-        .child(mention_panel(
-            backend,
-            session.clone(),
-            editor_events,
-            composing,
         ))
         .child(
             view()
@@ -1482,22 +1703,62 @@ fn editing_canvas(
                                 .on_focus(move || body_focused.set(true))
                                 .on_blur(move || body_focused.set(false))
                                 .bubble_menu_placement(Placement::Bottom)
-                                .bubble_menu(super::insert::caret_menu_with_tasks(
-                                    move || {
-                                        backend.revision.get();
-                                        backend
-                                            .live_tasks()
-                                            .into_iter()
-                                            .map(|agg| (agg.task.id, agg.task.title))
-                                            .collect()
-                                    },
+                                .bubble_menu(caret_bubble_menu(
+                                    backend,
                                     session.clone(),
                                     editor_events,
                                     body_focused,
                                     composing,
                                     move || open_card_picker(true),
-                                    |session, id| insert_card_at_suggestion(session, SLASH_KEY, id),
+                                    open_asset_picker,
                                 ))
+                                .on_paste_files({
+                                    let paste_session = session.clone();
+                                    move |paste: &nsh_base::rich_editor::view::RichEditorPastedFiles| {
+                                        for file in &paste.files {
+                                            if file.data.is_empty()
+                                                || file.data.len()
+                                                    > crate::domain::MAX_DOCUMENT_ASSET_BYTES
+                                            {
+                                                continue;
+                                            }
+                                            let mime = if file.mime.trim().is_empty() {
+                                                crate::bridge::workspace::mime_from_extension(
+                                                    std::path::Path::new(&file.name),
+                                                )
+                                            } else {
+                                                file.mime.as_str()
+                                            };
+                                            if let Some(saved) = backend.save_asset(
+                                                document_id,
+                                                &file.name,
+                                                mime,
+                                                &file.data,
+                                            ) {
+                                                super::blocks::insert_asset_node(
+                                                    &paste_session,
+                                                    saved.id,
+                                                    &saved.file_name,
+                                                    &saved.mime_type,
+                                                );
+                                            }
+                                        }
+                                    }
+                                })
+                                .on_selection_change({
+                                    let paint_session = session.clone();
+                                    move |sel: &nsh_base::rich_editor::view::RichEditorSelection| {
+                                        if !sel.empty
+                                            && let Some(marks) = painter_marks.get_untracked()
+                                        {
+                                            painter_marks.set(None);
+                                            super::blocks::apply_painter_marks(
+                                                &paint_session,
+                                                &marks,
+                                            );
+                                        }
+                                    }
+                                })
                                 .on_change(move |_: &_| capture_body())
                                 .on_composition_change(move |active: &bool| {
                                     backend.set_composing(tab_id, document_id, false, *active);
@@ -1989,24 +2250,30 @@ impl FormatAction {
     }
 }
 
-const HEADINGS: [(u64, &str); 4] = [
+const HEADINGS: [(u64, &str); 6] = [
     (1, "一级标题"),
     (2, "二级标题"),
     (3, "三级标题"),
     (4, "四级标题"),
+    (5, "五级标题"),
+    (6, "六级标题"),
 ];
 
 fn heading_level(level: u64) -> nsh_base::rich_editor::model::Attrs {
     [("level".to_owned(), json!(level))].into_iter().collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn toolbar(
     session: EditorSession,
     editor_events: Signal<u64>,
     composing: Memo<bool>,
     promote_open: Signal<bool>,
     card_picker_open: Signal<bool>,
+    link_open: Signal<bool>,
+    painter_marks: Signal<Option<Vec<nsh_base::rich_editor::model::Mark>>>,
     open_card_picker: impl Fn() + Copy + 'static,
+    open_asset_picker: impl Fn(bool) + Copy + 'static,
 ) -> impl IntoElement {
     let state = session.state();
     let schema = state.schema();
@@ -2025,12 +2292,22 @@ fn toolbar(
             tiptap::set_node(node("heading"), heading_level(level)),
         )
     });
-    let [bold, italic, underline, strike, code] = [
+    let [
+        bold,
+        italic,
+        underline,
+        strike,
+        code,
+        superscript,
+        subscript,
+    ] = [
         ("加粗", Icon::Bold, "bold"),
         ("斜体", Icon::Italic, "italic"),
         ("下划线", Icon::Underline, "underline"),
         ("删除线", Icon::Strike, "strike"),
         ("行内代码", Icon::Code, "code"),
+        ("上标", Icon::Superscript, "superscript"),
+        ("下标", Icon::Subscript, "subscript"),
     ]
     .map(|(label, icon, name)| {
         FormatAction::new(
@@ -2063,6 +2340,22 @@ fn toolbar(
         tiptap::toggle_wrap(node("blockquote"), attrs()),
     )
     .toggle("blockquote");
+    let callout = FormatAction::new(
+        "高亮块",
+        Icon::Callout,
+        tiptap::insert_content(
+            Fragment::from(
+                schema
+                    .node_from_json(&json!({
+                        "type": super::CALLOUT_NODE,
+                        "attrs": { "tone": "info", "icon": "💡" },
+                        "content": [{ "type": "paragraph" }]
+                    }))
+                    .expect("callout node"),
+            ),
+            Default::default(),
+        ),
+    );
     let code_block = FormatAction::new(
         "代码块",
         Icon::CodeBlock,
@@ -2074,6 +2367,16 @@ fn toolbar(
     )
     .toggle("codeBlock");
     let table = FormatAction::new("表格", Icon::Table, insert_table(3, 2, true));
+    let indent = FormatAction::new(
+        "增加缩进",
+        Icon::Indent,
+        nsh_base::rich_editor::commands::sink_list_item(node("listItem")),
+    );
+    let outdent = FormatAction::new(
+        "减少缩进",
+        Icon::Outdent,
+        nsh_base::rich_editor::commands::lift_list_item(node("listItem")),
+    );
     let clear = FormatAction::new(
         "清除格式",
         Icon::ClearFormat,
@@ -2099,13 +2402,31 @@ fn toolbar(
     let compact = signal(true);
     let menu_item = |action: &FormatAction| action.item(&session, changed, composing);
     let direct = |action: &FormatAction| action.button(&session, changed, composing);
-    let marks = [underline, strike, code];
-    let blocks = [bullets, ordered, checklist, quote, code_block, table, clear];
+    let painter_session = session.clone();
+    let painter_button = editor_ui::format_button(
+        "格式刷",
+        Icon::Paintbrush,
+        move || painter_marks.with(Option::is_some),
+        move || composing.get(),
+        move || {
+            if painter_marks.with(Option::is_some) {
+                painter_marks.set(None);
+                return;
+            }
+            let state = painter_session.state();
+            let marks = state.selection().resolved_from().marks();
+            painter_marks.set(Some(marks));
+        },
+    );
+    let marks = [underline, strike, code, superscript, subscript];
+    let blocks = [
+        bullets, ordered, checklist, indent, outdent, quote, callout, code_block, table, clear,
+    ];
     let extra_session = session.clone();
 
     view()
         .test_id("document-format-toolbar")
-        .on_layout(move |frame: &Bounds<Points>| compact.set(frame.size.width.0 < 704.0))
+        .on_layout(move |frame: &Bounds<Points>| compact.set(frame.size.width.0 < 920.0))
         .bind_motion(&crate::ui::motion::toolbar_enter())
         .h(px(44.0))
         .flex_none()
@@ -2120,6 +2441,7 @@ fn toolbar(
             session.clone(),
             composing,
             open_card_picker,
+            open_asset_picker,
         ))
         .child(editor_ui::divider())
         .child(direct(&FormatAction::new(
@@ -2132,6 +2454,7 @@ fn toolbar(
             Icon::Redo,
             command(redo),
         )))
+        .child(painter_button)
         .child(editor_ui::divider())
         .child(editor_ui::format_menu(
             editor_ui::tool_face(false)
@@ -2146,6 +2469,13 @@ fn toolbar(
         .child(editor_ui::divider())
         .child(direct(&bold))
         .child(direct(&italic))
+        .child(super::blocks::color_popover(session.clone(), composing))
+        .child(super::blocks::align_menu(session.clone(), composing))
+        .child(super::blocks::link_popover(
+            session.clone(),
+            link_open,
+            composing,
+        ))
         .child(dynamic(move || {
             if compact.get() {
                 editor_ui::format_menu(
@@ -2577,82 +2907,153 @@ fn mention_items(backend: CanvasBackend, query: &str) -> Vec<MentionItem> {
     items
 }
 
-fn mention_panel(
+#[allow(clippy::too_many_arguments)]
+fn caret_bubble_menu(
     backend: CanvasBackend,
     session: EditorSession,
     editor_events: Signal<u64>,
+    focused: Signal<bool>,
     composing: Memo<bool>,
+    open_task_picker: impl Fn() + Copy + 'static,
+    open_asset_picker: impl Fn(bool) + Copy + 'static,
 ) -> impl IntoElement {
-    let query_session = session.clone();
-    let query = computed(move || {
+    let mention_session = session.clone();
+    let mention_suggestion = computed(move || {
         editor_events.get();
-        suggestion_state(&query_session.state(), MENTION_KEY)
-            .filter(|suggestion| suggestion.active)
-            .map(|suggestion| suggestion.query.clone().unwrap_or_default())
+        nsh_base::rich_editor::extensions::suggestion::suggestion_state(
+            &mention_session.state(),
+            MENTION_KEY,
+        )
+        .filter(|s| s.active)
     });
-    let items = computed(move || {
+    let mention_items_memo = computed(move || {
         if composing.get() {
             return Vec::new();
         }
-        query.with(|q| {
-            q.as_deref()
-                .map_or_else(Vec::new, |q| mention_items(backend, q))
+        mention_suggestion.with(|s| {
+            s.as_ref().map_or_else(Vec::new, |s| {
+                mention_items(backend, s.query.as_deref().unwrap_or(""))
+            })
         })
     });
-    when(
-        move || !items.with(Vec::is_empty),
-        move || {
-            view()
-                .mx_4()
-                .my_1()
-                .flex_row()
-                .gap_1()
-                .flex_wrap()
-                .rounded(tokens::radius_card)
-                .bg(tokens::panel_subtle)
-                .border_1()
-                .border_color(tokens::border_subtle)
-                .p_2()
-                .child({
-                    let pick = session.clone();
-                    each(
-                        items,
-                        |item: &MentionItem| item.id(),
-                        move |item, _index| {
-                            let pick = pick.clone();
-                            crate::ui::controls::app_button_reactive(
-                                ButtonKind::Soft,
-                                move || item.with(MentionItem::label),
-                                move || {
-                                    if let MentionItem::Task(task_id, _) =
-                                        item.with(|item| item.clone())
-                                    {
-                                        insert_card_at_suggestion(&pick, MENTION_KEY, task_id);
-                                        return;
-                                    }
-                                    let state = pick.state();
-                                    let Ok(node) = state.schema().node_from_json(&json!({
-                                        "type": super::kanon::MENTION_NODE,
-                                        "attrs": {
-                                            "id": item.with(MentionItem::id),
-                                            "label": item.with(MentionItem::label_attr),
-                                        },
-                                    })) else {
-                                        return;
-                                    };
-                                    pick.run(&replace_suggestion(
-                                        MENTION_KEY,
-                                        Fragment::from(node),
-                                    ));
-                                    pick.focus();
-                                },
+    let mention_selected = linked_signal(move || {
+        mention_suggestion.with(|s| {
+            let _ = s.as_ref().and_then(|x| x.query.as_deref());
+            0_usize
+        })
+    });
+    let show_mention = computed(move || {
+        focused.get() && !composing.get() && !mention_items_memo.with(Vec::is_empty)
+    });
+    let last_key = stored(0_u64);
+    let choose_mention = {
+        let pick = session.clone();
+        stored(move |chosen: MentionItem| {
+            if let MentionItem::Task(task_id, _) = chosen {
+                insert_card_at_suggestion(&pick, MENTION_KEY, task_id);
+                return;
+            }
+            let state = pick.state();
+            let Ok(node) = state.schema().node_from_json(&json!({
+                "type": super::kanon::MENTION_NODE,
+                "attrs": {
+                    "id": chosen.id(),
+                    "label": chosen.label_attr(),
+                },
+            })) else {
+                return;
+            };
+            pick.run(&replace_suggestion(MENTION_KEY, Fragment::from(node)));
+            pick.focus();
+        })
+    };
+    let set_open = session.clone();
+    effect(move || {
+        let showing = show_mention.get();
+        let Some(event) = mention_suggestion.get() else {
+            return;
+        };
+        untracked(|| {
+            if event.open != showing {
+                set_open.run(
+                    &nsh_base::rich_editor::extensions::suggestion::set_suggestion_open(
+                        MENTION_KEY,
+                        showing,
+                    ),
+                );
+            }
+            if event.key_count == last_key.replace(event.key_count) || !showing {
+                return;
+            }
+            let len = mention_items_memo.with(Vec::len);
+            if len == 0 {
+                return;
+            }
+            match event.last_key.as_deref() {
+                Some("ArrowUp") => {
+                    let cur = mention_selected.get_untracked().min(len - 1);
+                    mention_selected.set((cur + len - 1) % len);
+                }
+                Some("ArrowDown") => {
+                    let cur = mention_selected.get_untracked().min(len - 1);
+                    mention_selected.set((cur + 1) % len);
+                }
+                Some("Enter") => {
+                    let idx = mention_selected.get_untracked().min(len - 1);
+                    if let Some(chosen) = mention_items_memo.with(|rows| rows.get(idx).cloned()) {
+                        choose_mention.with(|run| run(chosen));
+                    }
+                }
+                _ => {}
+            }
+        });
+    });
+
+    view()
+        .child(when(show_mention, move || {
+            editor_ui::slash_popup(dynamic(move || {
+                let rows = mention_items_memo.with(|rows| {
+                    rows.iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(index, item)| {
+                            let label = item.label();
+                            let glyph = match item {
+                                MentionItem::Date(_) => Icon::Note,
+                                MentionItem::Document(_, _) => Icon::Document,
+                                MentionItem::Project(_, _) => Icon::Heading,
+                                MentionItem::Task(_, _) => Icon::Tasks,
+                            };
+                            editor_ui::insert_row(
+                                label,
+                                glyph,
+                                false,
+                                move || mention_selected.get() == index,
+                                move || choose_mention.with(|run| run(item.clone())),
                             )
-                            .into_element()
-                        },
-                    )
-                })
-        },
-    )
+                        })
+                        .collect::<Vec<_>>()
+                });
+                editor_ui::insert_grid(rows)
+            }))
+        }))
+        .child(super::insert::caret_menu_with_tasks(
+            move || {
+                backend.revision.get();
+                backend
+                    .live_tasks()
+                    .into_iter()
+                    .map(|agg| (agg.task.id, agg.task.title))
+                    .collect()
+            },
+            session,
+            editor_events,
+            focused,
+            composing,
+            open_task_picker,
+            open_asset_picker,
+            |session, id| insert_card_at_suggestion(session, SLASH_KEY, id),
+        ))
 }
 
 #[cfg(test)]

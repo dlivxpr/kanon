@@ -7,6 +7,7 @@ import {
   type TagDto,
 } from "kanon-native";
 import { cleanup, computed, effect, linkedSignal, signal, Text, View } from "nsh";
+import { FileDialog, isAvailable } from "nsh/desktop";
 
 import { DOCUMENT_FIND, DOCUMENT_REPLACE, onViewAction, TOGGLE_READ_EDIT } from "../shell/keymap";
 import { openTaskDetail } from "../shell/task-row";
@@ -756,6 +757,41 @@ export function DocumentPage(props: {
               onOpenDocument={(e) => openOrFocus({ kind: "document", id: e.documentId })}
               onOpenHistory={() => historyOpen.update((v) => !v)}
               onOpenExport={() => activeDialog.set("export")}
+              onRequestInsertAsset={(e) => {
+                void (async () => {
+                  if (!isAvailable) {
+                    showNotice("当前环境不支持打开本地文件");
+                    return;
+                  }
+                  const picked = await FileDialog.openFile({
+                    title: e.imageOnly ? "选择图片" : "选择附件",
+                    filters: e.imageOnly
+                      ? [{ name: "图片", extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg"] }]
+                      : undefined,
+                  });
+                  if (!picked) return;
+                  canvasRef()?.insertAssetFile(picked);
+                })();
+              }}
+              onExportAsset={(e) => {
+                void (async () => {
+                  if (!isAvailable) {
+                    showNotice("当前环境不支持保存文件");
+                    return;
+                  }
+                  const dest = await FileDialog.saveFile({
+                    title: "另存为附件",
+                    fileName: e.fileName,
+                  });
+                  if (!dest) return;
+                  try {
+                    await requireWorkspace().exportDocumentAsset(e.assetId, dest);
+                    showNotice(`已保存附件：${e.fileName}`);
+                  } catch (err) {
+                    showNotice(`保存附件失败：${String(err).replace(/^\[[^\]]+\]\s*/, "")}`);
+                  }
+                })();
+              }}
               onSaveStateChange={(e) => handleSaveStateChange(e.state)}
               onComposingChange={(e) => {
                 canvasState.update((prev) => (prev ? { ...prev, composing: e.composing } : prev));

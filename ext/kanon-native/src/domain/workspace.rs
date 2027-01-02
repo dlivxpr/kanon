@@ -174,6 +174,32 @@ pub struct Document {
     pub version: i64,
 }
 
+/// Metadata for one local image or attachment BLOB stored in `document_assets`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentAssetMeta {
+    pub id: i64,
+    pub document_id: i64,
+    pub file_name: String,
+    pub mime_type: String,
+    pub byte_size: u64,
+    pub created_at: String,
+}
+
+/// Full local image or attachment record including raw bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentAsset {
+    pub id: i64,
+    pub document_id: i64,
+    pub file_name: String,
+    pub mime_type: String,
+    pub byte_size: u64,
+    pub data: Vec<u8>,
+    pub created_at: String,
+}
+
+/// Maximum size of a single stored local Document image or attachment (20 MiB).
+pub const MAX_DOCUMENT_ASSET_BYTES: usize = 20 * 1024 * 1024;
+
 /// A saved Document revision: `name = None` is an automatic snapshot,
 /// `Some` a user-named version.
 #[derive(Debug, Clone, PartialEq)]
@@ -1431,25 +1457,165 @@ impl Workspace {
              SELECT ?, tag_id FROM document_tags WHERE document_id = ?",
             params![copy_id, document_id],
         )?;
-        tx.execute(
-            "INSERT INTO document_assets (document_id, file_name, mime_type, byte_size, data, created_at) \
-             SELECT ?, file_name, mime_type, byte_size, data, ? \
-             FROM document_assets WHERE document_id = ?",
-            params![copy_id, now, document_id],
-        )?;
-        if !body.is_empty() {
-            reconcile_references(&tx, copy_id, &body, &now)?;
+        let mut id_map = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT id, file_name, mime_type, byte_size, data \
+                 FROM document_assets WHERE document_id = ? ORDER BY id",
+            )?;
+            let assets = stmt
+                .query_map(params![document_id], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, i64>(3)?,
+                        row.get::<_, Vec<u8>>(4)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            for (old_id, file_name, mime_type, byte_size, data) in assets {
+                tx.execute(
+                    "INSERT INTO document_assets (document_id, file_name, mime_type, byte_size, data, created_at) \
+                     VALUES (?, ?, ?, ?, ?, ?)",
+                    params![copy_id, file_name, mime_type, byte_size, data, now],
+                )?;
+                let new_id = tx.last_insert_rowid();
+                id_map.push((old_id, new_id));
+            }
+        }
+        let copy_body = if id_map.is_empty() {
+            body
+        } else {
+            let rewritten = crate::domain::rewrite_asset_references(&body, &id_map);
+            if rewritten != body {
+                let new_words = super::count_words(&rewritten);
+                tx.execute(
+                    "UPDATE documents SET body = ?, word_count = ? WHERE id = ?",
+                    params![rewritten, new_words as i64, copy_id],
+                )?;
+            }
+            rewritten
+        };
+        let copy_word_count = super::count_words(&copy_body);
+        if !copy_body.is_empty() {
+            reconcile_references(&tx, copy_id, &copy_body, &now)?;
         }
         tx.commit()?;
         Ok(Document {
             id: copy_id,
             book_id,
             title: copy_title,
-            body,
+            body: copy_body,
             updated_at: now,
-            word_count,
+            word_count: if id_map.is_empty() {
+                word_count
+            } else {
+                copy_word_count
+            },
             version: 0,
         })
+    }
+
+    /// Stores a local image or attachment BLOB bound to a live Document.
+    pub fn save_document_asset(
+        &mut self,
+        document_id: i64,
+        file_name: &str,
+        mime_type: &str,
+        data: &[u8],
+    ) -> Result<DocumentAssetMeta> {
+        if data.is_empty() {
+            return Err(WorkspaceError::InvalidOperation(
+                "asset data must not be empty".to_owned(),
+            ));
+        }
+        if data.len() > MAX_DOCUMENT_ASSET_BYTES {
+            return Err(WorkspaceError::InvalidOperation(format!(
+                "asset exceeds {} MiB limit",
+                MAX_DOCUMENT_ASSET_BYTES / (1024 * 1024)
+            )));
+        }
+        collections::ensure_live_document(&self.conn, document_id)?;
+        let clean_name = file_name.trim().to_owned();
+        let clean_mime = {
+            let trimmed = mime_type.trim();
+            if trimmed.is_empty() {
+                "application/octet-stream".to_owned()
+            } else {
+                trimmed.to_owned()
+            }
+        };
+        let now = self.stamp();
+        let byte_size = data.len() as u64;
+        self.conn.execute(
+            "INSERT INTO document_assets (document_id, file_name, mime_type, byte_size, data, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+            params![document_id, clean_name, clean_mime, byte_size as i64, data, now],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        Ok(DocumentAssetMeta {
+            id,
+            document_id,
+            file_name: clean_name,
+            mime_type: clean_mime,
+            byte_size,
+            created_at: now,
+        })
+    }
+
+    /// Returns one stored Document asset including its raw bytes, or `None`.
+    pub fn document_asset(&self, asset_id: i64) -> Result<Option<DocumentAsset>> {
+        self.conn
+            .query_row(
+                "SELECT id, document_id, file_name, mime_type, byte_size, data, created_at \
+                 FROM document_assets WHERE id = ?",
+                params![asset_id],
+                |row| {
+                    Ok(DocumentAsset {
+                        id: row.get(0)?,
+                        document_id: row.get(1)?,
+                        file_name: row.get(2)?,
+                        mime_type: row.get(3)?,
+                        byte_size: row.get::<_, i64>(4)?.max(0) as u64,
+                        data: row.get(5)?,
+                        created_at: row.get(6)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    /// Lists metadata for all local assets belonging to `document_id`.
+    pub fn document_assets(&self, document_id: i64) -> Result<Vec<DocumentAssetMeta>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, document_id, file_name, mime_type, byte_size, created_at \
+             FROM document_assets WHERE document_id = ? ORDER BY id",
+        )?;
+        let rows = stmt.query_map(params![document_id], |row| {
+            Ok(DocumentAssetMeta {
+                id: row.get(0)?,
+                document_id: row.get(1)?,
+                file_name: row.get(2)?,
+                mime_type: row.get(3)?,
+                byte_size: row.get::<_, i64>(4)?.max(0) as u64,
+                created_at: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// Deletes one stored Document asset by ID.
+    pub fn delete_document_asset(&mut self, asset_id: i64) -> Result<()> {
+        let changed = self.conn.execute(
+            "DELETE FROM document_assets WHERE id = ?",
+            params![asset_id],
+        )?;
+        if changed == 0 {
+            return Err(WorkspaceError::NotFound(format!("asset {asset_id}")));
+        }
+        Ok(())
     }
 
     /// Returns the live Document IDs in the Catalog Node subtree rooted at `document_id`.

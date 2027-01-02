@@ -486,7 +486,7 @@ impl Workspace {
     }
 }
 
-fn ensure_live_document(conn: &rusqlite::Connection, document_id: i64) -> Result<()> {
+pub(super) fn ensure_live_document(conn: &rusqlite::Connection, document_id: i64) -> Result<()> {
     let visible: i64 = conn.query_row(
         "SELECT COUNT(*) FROM documents d \
          JOIN knowledge_bases b ON b.id = d.book_id \

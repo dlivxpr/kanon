@@ -705,6 +705,36 @@ impl From<Document> for DocumentDto {
     }
 }
 
+/// Metadata for a local image or attachment BLOB stored inside SQLite.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct DocumentAssetMetaDto {
+    /// Unique asset identifier.
+    pub id: i64,
+    /// Owning Document identifier.
+    pub document_id: i64,
+    /// Original file name without directory components.
+    pub file_name: String,
+    /// MIME media type (for example `image/png` or `application/pdf`).
+    pub mime_type: String,
+    /// Byte length of the stored BLOB payload.
+    pub byte_size: u64,
+    /// Timestamp when the asset was stored (`YYYY-MM-DD HH:MM`).
+    pub created_at: String,
+}
+
+impl From<crate::domain::DocumentAssetMeta> for DocumentAssetMetaDto {
+    fn from(a: crate::domain::DocumentAssetMeta) -> Self {
+        Self {
+            id: a.id,
+            document_id: a.document_id,
+            file_name: a.file_name,
+            mime_type: a.mime_type,
+            byte_size: a.byte_size,
+            created_at: a.created_at,
+        }
+    }
+}
+
 /// A saved snapshot revision of a Document.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct DocumentRevisionDto {

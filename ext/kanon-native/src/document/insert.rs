@@ -21,9 +21,12 @@ enum Block {
     Ordered,
     Checklist,
     Quote,
+    Callout,
     Code,
     Table,
     Details,
+    Image,
+    Attachment,
     Divider,
     LinkedTask,
 }
@@ -36,14 +39,24 @@ const GROUPS: [(&str, &[Block]); 3] = [
             Block::Heading(2),
             Block::Heading(3),
             Block::Heading(4),
+            Block::Heading(5),
+            Block::Heading(6),
             Block::Quote,
+            Block::Callout,
             Block::Divider,
         ],
     ),
     ("列表", &[Block::Bullets, Block::Ordered, Block::Checklist]),
     (
         "内容卡片",
-        &[Block::Table, Block::Code, Block::Details, Block::LinkedTask],
+        &[
+            Block::Table,
+            Block::Code,
+            Block::Details,
+            Block::Image,
+            Block::Attachment,
+            Block::LinkedTask,
+        ],
     ),
 ];
 
@@ -53,14 +66,23 @@ impl Block {
             Self::Heading(1) => ("一级标题", Icon::Heading, "h1 heading bt"),
             Self::Heading(2) => ("二级标题", Icon::Heading, "h2 heading bt"),
             Self::Heading(3) => ("三级标题", Icon::Heading, "h3 heading bt"),
-            Self::Heading(_) => ("四级标题", Icon::Heading, "h4 heading bt"),
+            Self::Heading(4) => ("四级标题", Icon::Heading, "h4 heading bt"),
+            Self::Heading(5) => ("五级标题", Icon::Heading, "h5 heading bt"),
+            Self::Heading(_) => ("六级标题", Icon::Heading, "h6 heading bt"),
             Self::Bullets => ("无序列表", Icon::Bullets, "ul bullet list wxlb"),
             Self::Ordered => ("有序列表", Icon::Ordered, "ol ordered list yxlb"),
             Self::Checklist => ("清单", Icon::Tasks, "todo checklist qd"),
             Self::Quote => ("引用", Icon::Quote, "quote yy"),
+            Self::Callout => (
+                "高亮块",
+                Icon::Callout,
+                "callout alert note tip warning glk",
+            ),
             Self::Code => ("代码块", Icon::CodeBlock, "code dmk"),
             Self::Table => ("表格", Icon::Table, "table bg"),
             Self::Details => ("折叠块", Icon::Down, "details toggle fold collapse zdk"),
+            Self::Image => ("图片", Icon::Image, "image img photo tp"),
+            Self::Attachment => ("附件", Icon::Attachment, "file attachment fj"),
             Self::Divider => ("分割线", Icon::Divider, "hr divider fgx"),
             Self::LinkedTask => ("关联任务卡片", Icon::Links, "task link rw"),
         }
@@ -84,6 +106,11 @@ impl Block {
             Self::Ordered => list("orderedList", "listItem"),
             Self::Checklist => list("taskList", "taskItem"),
             Self::Quote => json!({"type": "blockquote", "content": [p()]}),
+            Self::Callout => json!({
+                "type": super::CALLOUT_NODE,
+                "attrs": { "tone": "info", "icon": "💡" },
+                "content": [p()]
+            }),
             Self::Code => json!({"type": "codeBlock"}),
             Self::Table => {
                 let cell = |kind| json!({"type": kind, "content": [p()]});
@@ -98,6 +125,7 @@ impl Block {
                     { "type": "detailsContent", "content": [p()] }
                 ]
             }),
+            Self::Image | Self::Attachment => unreachable!("assets open the file picker"),
             Self::Divider => json!({"type": "horizontalRule"}),
             Self::LinkedTask => unreachable!("linked tasks open the task picker"),
         }
@@ -122,6 +150,7 @@ pub(super) fn toolbar_panel(
     session: EditorSession,
     composing: Memo<bool>,
     open_task_picker: impl Fn() + Copy + 'static,
+    open_asset_picker: impl Fn(bool) + Copy + 'static,
 ) -> impl IntoElement {
     let open = signal(false);
     let query = signal(String::new());
@@ -143,6 +172,10 @@ pub(super) fn toolbar_panel(
         open.set(false);
         if block == Block::LinkedTask {
             open_task_picker();
+        } else if block == Block::Image {
+            open_asset_picker(true);
+        } else if block == Block::Attachment {
+            open_asset_picker(false);
         } else {
             // Popover returns focus to its trigger on closing. Focus the editor after that commit.
             let session = session.clone();
@@ -228,6 +261,7 @@ fn step(selected: LinkedSignal<usize>, len: usize, forward: bool) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn caret_menu_with_tasks(
     live_tasks: impl Fn() -> Vec<(i64, String)> + Copy + 'static,
     session: EditorSession,
@@ -235,6 +269,7 @@ pub(super) fn caret_menu_with_tasks(
     focused: Signal<bool>,
     composing: Memo<bool>,
     open_task_picker: impl Fn() + Copy + 'static,
+    open_asset_picker: impl Fn(bool) + Copy + 'static,
     insert_task: impl Fn(&EditorSession, i64) + Copy + 'static,
 ) -> impl IntoElement {
     let read = session.clone();
@@ -280,6 +315,18 @@ pub(super) fn caret_menu_with_tasks(
             Choice::Block(Block::LinkedTask) => {
                 // The picker must replace the trigger text at this caret, not append to it.
                 open_task_picker();
+            }
+            Choice::Block(Block::Image) => {
+                session.run(
+                    &nsh_base::rich_editor::extensions::suggestion::exit_suggestion(SLASH_KEY),
+                );
+                open_asset_picker(true);
+            }
+            Choice::Block(Block::Attachment) => {
+                session.run(
+                    &nsh_base::rich_editor::extensions::suggestion::exit_suggestion(SLASH_KEY),
+                );
+                open_asset_picker(false);
             }
             Choice::Block(block) => apply_block(&session, block, true),
             Choice::Task(id, _) => insert_task(&session, id),

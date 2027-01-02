@@ -33,11 +33,16 @@ token!(accent, "accent", primary);
 token!(accent_ink, "accent-ink", ring);
 token!(accent_soft, "accent-soft", secondary);
 token!(positive, "positive", primary);
+token!(positive_soft, "positive-soft", secondary);
 token!(
     positive_foreground,
     "positive-foreground",
     primary_foreground
 );
+token!(warning, "warning", primary);
+token!(warning_soft, "warning-soft", secondary);
+token!(danger, "danger", destructive);
+token!(danger_soft, "danger-soft", secondary);
 token!(info, "info", primary);
 token!(info_soft, "info-soft", secondary);
 

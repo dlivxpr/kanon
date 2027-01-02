@@ -399,3 +399,58 @@ test("history drawer filters named versions, toggles rich preview/diff, deletes 
   expect(afterDelete.revisionCount).toBe(0);
   await app.waitFor("id:revision-preview-panel", { state: "gone" });
 });
+
+test("editor toolbar exposes rich controls, link popover, callout, and code block header", async () => {
+  const ws = createIsolatedWorkspace("kanon-doc-editor-2b");
+  const clockTime = floatingLocalTimeMs("2026-11-20 15:00");
+
+  const app = await ws.openApp("./document.probe.tsx", {
+    platform: "macos",
+    clockTime,
+  });
+  await app.waitFor("label:文档正文");
+  await app.press("label:编辑");
+  await app.waitFor("id:document-format-toolbar");
+
+  // Rich toolbar controls: format painter, color/highlight, alignment, link popover.
+  await app.waitFor("label:格式刷");
+  await app.waitFor("label:文字颜色与高亮");
+  await app.waitFor("label:对齐方式");
+  await app.waitFor("id:toolbar-link-button");
+
+  // Link popover opens, validates unsafe URLs, and closes cleanly.
+  await app.press("id:toolbar-link-button");
+  await app.waitFor("id:link-url-input");
+  await app.type("id:link-url-input", "javascript:alert(1)");
+  await app.press("label:应用链接");
+  await app.waitFor("text:请输入以 https://、http://、mailto:、# 或 / 开头的有效链接");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:link-url-input", { state: "gone" });
+
+  // Insert menu includes H5/H6, Callout, Image, and Attachment.
+  await app.press("label:插入卡片");
+  await app.waitFor("label:五级标题");
+  await app.waitFor("label:六级标题");
+  await app.waitFor("label:高亮块");
+  await app.waitFor("label:图片");
+  await app.waitFor("label:附件");
+
+  // Insert Callout and verify rendered container + tone cycle control.
+  await app.press("label:高亮块");
+  await app.waitFor("id:document-callout");
+  await app.waitFor("id:callout-tone-toggle");
+  await app.press("id:callout-tone-toggle");
+
+  // Insert Code Block via insert menu and verify language selector + copy button.
+  await app.press("label:插入卡片");
+  await app.waitFor("label:代码块");
+  await app.press("label:代码块");
+  await app.waitFor("id:document-code-block");
+  await app.waitFor("id:code-block-language");
+  await app.waitFor("id:code-block-copy");
+  await app.press("id:code-block-copy");
+  await app.waitFor("text:已复制");
+
+  await app.press("label:完成");
+  await app.waitFor("label:编辑");
+});

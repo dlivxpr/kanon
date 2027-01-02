@@ -3539,3 +3539,63 @@ fn kb_group_catalog_pin_duplicate_move_and_revision_delete() {
     assert_eq!(ws.document_revisions(doc2.id).unwrap().len(), 0);
     assert!(ws.delete_document_revision(rev.id).is_err());
 }
+
+#[test]
+fn document_assets_crud_duplicate_rewriting_and_backup_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let backup_path = dir.path().join("backup.sqlite3");
+    let (mut ws, _db_path, clock) = workspace_at("doc-assets-v6", "2026-11-20 09:00");
+    let book = ws.create_knowledge_base("资产库").unwrap();
+    let doc = ws.create_document(book.id, None, "图文文档").unwrap();
+
+    // Empty payload is rejected.
+    assert!(
+        ws.save_document_asset(doc.id, "empty.png", "image/png", &[])
+            .is_err()
+    );
+
+    let png = [0x89_u8, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    let img_meta = ws
+        .save_document_asset(doc.id, "shot.png", "image/png", &png)
+        .unwrap();
+    let file_meta = ws
+        .save_document_asset(doc.id, "note.txt", "text/plain", b"hello asset")
+        .unwrap();
+    assert_eq!(ws.document_assets(doc.id).unwrap().len(), 2);
+    assert_eq!(
+        ws.document_asset(img_meta.id).unwrap().unwrap().data,
+        png.to_vec()
+    );
+
+    let body = format!(
+        "![截图](kanon-asset://{})\n\n@asset({})",
+        img_meta.id, file_meta.id
+    );
+    ws.save_document(doc.id, "图文文档", &body).unwrap();
+
+    // Duplicating clones assets and rewrites IDs independently.
+    let copy = ws.duplicate_document(doc.id).unwrap();
+    let copy_assets = ws.document_assets(copy.id).unwrap();
+    assert_eq!(copy_assets.len(), 2);
+    assert_ne!(copy_assets[0].id, img_meta.id);
+    assert_ne!(copy_assets[1].id, file_meta.id);
+    assert!(
+        copy.body
+            .contains(&format!("kanon-asset://{}", copy_assets[0].id))
+    );
+    assert!(
+        copy.body
+            .contains(&format!("@asset({})", copy_assets[1].id))
+    );
+
+    // Backup/restore preserves document_assets integrity.
+    ws.export_backup(&backup_path).unwrap();
+    let restored_path = dir.path().join("restored.sqlite3");
+    Workspace::restore_backup_copy(&backup_path, &restored_path).unwrap();
+    drop(ws);
+    let mut restored = Workspace::open(&restored_path, clock).unwrap();
+    assert_eq!(restored.document_assets(doc.id).unwrap().len(), 2);
+    restored.delete_document_asset(file_meta.id).unwrap();
+    assert_eq!(restored.document_assets(doc.id).unwrap().len(), 1);
+    assert!(restored.delete_document_asset(file_meta.id).is_err());
+}

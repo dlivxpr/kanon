@@ -2,6 +2,7 @@
 //! extension manager, Markdown/archive codec, find/replace, block insert menu,
 //! templates, and heading reveal helpers.
 
+mod blocks;
 pub mod canvas;
 mod find;
 mod insert;
@@ -31,7 +32,27 @@ pub(crate) const MENTION_KEY: &str = "mention";
 pub(crate) const SEARCH_MATCH_CLASS: &str = "bg-(--warning-soft) rounded-sm";
 pub(crate) const SEARCH_ACTIVE_MATCH_CLASS: &str =
     "bg-(--accent-soft) text-(--accent-ink) rounded-sm";
-pub(crate) use kanon::CARD_NODE;
+pub(crate) use kanon::{ASSET_NODE, CALLOUT_NODE, CARD_NODE};
+
+/// Resolved local asset metadata (and optional `data:` URI for images) used
+/// when exporting a Document to standalone HTML.
+#[derive(Debug, Clone)]
+pub(crate) struct ResolvedExportAsset {
+    pub(crate) file_name: String,
+    pub(crate) byte_size: u64,
+    pub(crate) data_uri: Option<String>,
+}
+
+/// Formats a byte count into a concise human-readable label.
+pub(crate) fn format_byte_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
 
 static MARKDOWN: LazyLock<MarkdownFormat> = LazyLock::new(MarkdownFormat::default);
 
@@ -73,6 +94,8 @@ fn build_extensions(reading: bool) -> ExtensionManager {
         table_kit(),
         details_kit(),
         Extension::node(kanon::CARD_NODE, |_| kanon::card_spec()),
+        Extension::node(kanon::ASSET_NODE, |_| kanon::asset_card_spec()),
+        Extension::node(kanon::CALLOUT_NODE, |_| kanon::callout_spec()),
         Extension::node(kanon::MENTION_NODE, |_| {
             mention_node(kanon::MENTION_NODE, "@").1
         }),
@@ -99,6 +122,7 @@ fn build_extensions(reading: bool) -> ExtensionManager {
                 mention.key = MENTION_KEY.into();
                 mention.trigger.char = "@".into();
                 mention.trigger.allowed_prefixes = None;
+                mention.capture_keys = ["ArrowUp", "ArrowDown", "Enter"].map(str::to_owned).into();
                 vec![suggestion(mention)]
             }),
         Extension::new("kanonSearch").add_plugins(|_| {
@@ -215,11 +239,12 @@ fn safe_url(raw: &str, allow_mailto: bool) -> Option<&str> {
     }
 }
 
-/// Renders a Document's Markdown archive body to safe, semantic HTML using
-/// the same editor schema and marker materialization as [`build_session`].
-pub(crate) fn render_markdown_body_html(
+/// Renders a Document's Markdown archive body to safe HTML, resolving both
+/// Linked Task Cards and local `document_assets` images/attachment cards.
+pub(crate) fn render_markdown_body_html_with_assets(
     body: &str,
     resolve_task: &dyn Fn(i64) -> Option<(String, bool)>,
+    resolve_asset: &dyn Fn(i64) -> Option<ResolvedExportAsset>,
 ) -> String {
     let manager = build_extensions(false);
     let schema = manager.schema().clone();
@@ -231,23 +256,35 @@ pub(crate) fn render_markdown_body_html(
     });
     let doc = kanon::materialize_markers(&schema, &doc);
     let mut out = String::new();
-    render_children(&doc, resolve_task, &mut out);
+    render_children(&doc, resolve_task, resolve_asset, &mut out);
     out
 }
 
 fn render_children(
     node: &Node,
     resolve_task: &dyn Fn(i64) -> Option<(String, bool)>,
+    resolve_asset: &dyn Fn(i64) -> Option<ResolvedExportAsset>,
     out: &mut String,
 ) {
     for child in node.content().iter() {
-        render_export_node(child, resolve_task, out);
+        render_export_node(child, resolve_task, resolve_asset, out);
+    }
+}
+
+fn align_style_attr(node: &Node) -> &'static str {
+    match node.attrs().get("textAlign").and_then(|v| v.as_str()) {
+        Some("left") => " style=\"text-align:left\"",
+        Some("center") => " style=\"text-align:center\"",
+        Some("right") => " style=\"text-align:right\"",
+        Some("justify") => " style=\"text-align:justify\"",
+        _ => "",
     }
 }
 
 fn render_export_node(
     node: &Node,
     resolve_task: &dyn Fn(i64) -> Option<(String, bool)>,
+    resolve_asset: &dyn Fn(i64) -> Option<ResolvedExportAsset>,
     out: &mut String,
 ) {
     if let Some(text) = node.text() {
@@ -260,7 +297,45 @@ fn render_export_node(
                     "underline" => ("<u>".into(), "</u>"),
                     "strike" => ("<del>".into(), "</del>"),
                     "code" => ("<code>".into(), "</code>"),
-                    "highlight" => ("<mark>".into(), "</mark>"),
+                    "highlight" => match mark
+                        .attrs()
+                        .get("color")
+                        .and_then(|v| v.as_str())
+                        .and_then(kanon::safe_hex_color)
+                    {
+                        Some(color) => (
+                            format!("<mark style=\"background-color:{color}\">").into(),
+                            "</mark>",
+                        ),
+                        None => ("<mark>".into(), "</mark>"),
+                    },
+                    "textStyle" => {
+                        let mut decls = Vec::new();
+                        if let Some(c) = mark
+                            .attrs()
+                            .get("color")
+                            .and_then(|v| v.as_str())
+                            .and_then(kanon::safe_hex_color)
+                        {
+                            decls.push(format!("color:{c}"));
+                        }
+                        if let Some(bg) = mark
+                            .attrs()
+                            .get("backgroundColor")
+                            .and_then(|v| v.as_str())
+                            .and_then(kanon::safe_hex_color)
+                        {
+                            decls.push(format!("background-color:{bg}"));
+                        }
+                        if decls.is_empty() {
+                            ("".into(), "")
+                        } else {
+                            (
+                                format!("<span style=\"{}\">", decls.join(";")).into(),
+                                "</span>",
+                            )
+                        }
+                    }
                     "subscript" => ("<sub>".into(), "</sub>"),
                     "superscript" => ("<sup>".into(), "</sup>"),
                     "link" => {
@@ -301,8 +376,8 @@ fn render_export_node(
 
     match node.ty().name() {
         "paragraph" => {
-            out.push_str("<p>");
-            render_children(node, resolve_task, out);
+            out.push_str(&format!("<p{}>", align_style_attr(node)));
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str("</p>\n");
         }
         "heading" => {
@@ -312,14 +387,33 @@ fn render_export_node(
                 .and_then(|v| v.as_u64())
                 .unwrap_or(1)
                 .clamp(1, 6);
-            out.push_str(&format!("<h{level}>"));
-            render_children(node, resolve_task, out);
+            out.push_str(&format!("<h{level}{}>", align_style_attr(node)));
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str(&format!("</h{level}>\n"));
         }
         "blockquote" => {
             out.push_str("<blockquote>\n");
-            render_children(node, resolve_task, out);
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str("</blockquote>\n");
+        }
+        kanon::CALLOUT_NODE => {
+            let tone = node
+                .attrs()
+                .get("tone")
+                .and_then(|v| v.as_str())
+                .filter(|t| kanon::CALLOUT_TONES.contains(t))
+                .unwrap_or("info");
+            let icon = node
+                .attrs()
+                .get("icon")
+                .and_then(|v| v.as_str())
+                .unwrap_or("💡");
+            out.push_str(&format!(
+                "<div class=\"kanon-callout kanon-callout-{tone}\"><span class=\"callout-icon\">{}</span><div class=\"callout-body\">\n",
+                escape_html(icon)
+            ));
+            render_children(node, resolve_task, resolve_asset, out);
+            out.push_str("</div></div>\n");
         }
         "codeBlock" => {
             let lang = node
@@ -341,7 +435,7 @@ fn render_export_node(
         "hardBreak" => out.push_str("<br>\n"),
         "bulletList" => {
             out.push_str("<ul>\n");
-            render_children(node, resolve_task, out);
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str("</ul>\n");
         }
         "orderedList" => {
@@ -355,17 +449,17 @@ fn render_export_node(
             } else {
                 out.push_str("<ol>\n");
             }
-            render_children(node, resolve_task, out);
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str("</ol>\n");
         }
         "listItem" => {
             out.push_str("<li>");
-            render_children(node, resolve_task, out);
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str("</li>\n");
         }
         "taskList" => {
             out.push_str("<ul class=\"task-list\">\n");
-            render_children(node, resolve_task, out);
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str("</ul>\n");
         }
         "taskItem" => {
@@ -383,7 +477,7 @@ fn render_export_node(
             out.push_str(&format!(
                 "<li class=\"{cls}\"><input type=\"checkbox\" disabled{checked_attr}> "
             ));
-            render_children(node, resolve_task, out);
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str("</li>\n");
         }
         "table" => {
@@ -396,14 +490,14 @@ fn render_export_node(
                     .any(|cell| cell.ty().name() == "tableHeader");
                 if idx == 0 && has_header {
                     out.push_str("<thead>\n");
-                    render_export_node(row, resolve_task, out);
+                    render_export_node(row, resolve_task, resolve_asset, out);
                     out.push_str("</thead>\n");
                 } else {
                     if !in_tbody {
                         out.push_str("<tbody>\n");
                         in_tbody = true;
                     }
-                    render_export_node(row, resolve_task, out);
+                    render_export_node(row, resolve_task, resolve_asset, out);
                 }
             }
             if in_tbody {
@@ -413,7 +507,7 @@ fn render_export_node(
         }
         "tableRow" => {
             out.push_str("<tr>");
-            render_children(node, resolve_task, out);
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str("</tr>\n");
         }
         "tableHeader" | "tableCell" => {
@@ -440,7 +534,7 @@ fn render_export_node(
                 out.push_str(&format!(" rowspan=\"{rowspan}\""));
             }
             out.push('>');
-            render_children(node, resolve_task, out);
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str(&format!("</{tag}>"));
         }
         "details" => {
@@ -454,26 +548,29 @@ fn render_export_node(
             } else {
                 "<details>\n"
             });
-            render_children(node, resolve_task, out);
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str("</details>\n");
         }
         "detailsSummary" => {
             out.push_str("<summary>");
-            render_children(node, resolve_task, out);
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str("</summary>\n");
         }
         "detailsContent" => {
             out.push_str("<div class=\"details-content\">\n");
-            render_children(node, resolve_task, out);
+            render_children(node, resolve_task, resolve_asset, out);
             out.push_str("</div>\n");
         }
         "image" => {
-            if let Some(src) = node
-                .attrs()
-                .get("src")
-                .and_then(|v| v.as_str())
-                .and_then(|url| safe_url(url, false))
-            {
+            let raw_src = node.attrs().get("src").and_then(|v| v.as_str());
+            let resolved_src = raw_src.and_then(|url| {
+                if let Some(asset_id) = crate::domain::parse_asset_url(url) {
+                    resolve_asset(asset_id).and_then(|a| a.data_uri)
+                } else {
+                    safe_url(url, false).map(str::to_owned)
+                }
+            });
+            if let Some(src) = resolved_src {
                 let alt = node
                     .attrs()
                     .get("alt")
@@ -486,13 +583,28 @@ fn render_export_node(
                     .filter(|s| !s.is_empty());
                 out.push_str(&format!(
                     "<img src=\"{}\" alt=\"{}\"",
-                    escape_html(src),
+                    escape_html(&src),
                     escape_html(alt)
                 ));
                 if let Some(t) = title {
                     out.push_str(&format!(" title=\"{}\"", escape_html(t)));
                 }
                 out.push('>');
+            }
+        }
+        kanon::ASSET_NODE => {
+            let asset_id = node
+                .attrs()
+                .get("assetId")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            match resolve_asset(asset_id) {
+                Some(asset) => out.push_str(&format!(
+                    "<div class=\"kanon-asset\">📎 <span>{}</span> <span class=\"asset-size\">{}</span></div>\n",
+                    escape_html(&asset.file_name),
+                    escape_html(&format_byte_size(asset.byte_size))
+                )),
+                None => out.push_str("<div class=\"kanon-asset is-missing\">附件已移除</div>\n"),
             }
         }
         kanon::CARD_NODE => {
@@ -532,7 +644,7 @@ fn render_export_node(
                 escape_html(label)
             ));
         }
-        _ => render_children(node, resolve_task, out),
+        _ => render_children(node, resolve_task, resolve_asset, out),
     }
 }
 

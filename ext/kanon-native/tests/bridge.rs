@@ -153,3 +153,31 @@ fn bridge_catalog_pin_duplicate_move_and_delete_revision() {
     ws.delete_document_revision(rev.id).expect("delete rev");
     assert!(ws.document_revisions(doc.id).expect("revs").is_empty());
 }
+
+#[test]
+fn bridge_document_assets_save_list_and_delete() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let img_path = dir.path().join("pixel.png");
+    let png = [0x89_u8, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    std::fs::write(&img_path, png).expect("write png");
+
+    let mut ws = KanonWorkspace::open_in_memory(Some("2026-11-20 09:00".to_owned())).expect("ws");
+    let book = ws.create_knowledge_base("资产库".to_owned()).expect("book");
+    let doc = ws
+        .create_document(book.id, None, "文档".to_owned())
+        .expect("doc");
+
+    let saved = ws
+        .save_document_asset_from_file(doc.id, img_path.to_string_lossy().into_owned())
+        .expect("save asset");
+    assert_eq!(saved.file_name, "pixel.png");
+    assert_eq!(saved.mime_type, "image/png");
+    assert_eq!(saved.byte_size, png.len() as u64);
+
+    let list = ws.list_document_assets(doc.id).expect("list assets");
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, saved.id);
+
+    ws.delete_document_asset(saved.id).expect("delete asset");
+    assert!(ws.list_document_assets(doc.id).expect("empty").is_empty());
+}
