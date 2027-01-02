@@ -26,11 +26,12 @@ export function openDocumentCreateWithTemplate(template: DocumentTemplateDto): v
 function CreateChoice(props: {
   icon: "tasks" | "project" | "books" | "document" | "note";
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
 }) {
   return (
     <BareButton
-      accessibilityLabel={props.label}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       onPress={props.onPress}
       class="min-h-9 flex-row items-center justify-start gap-2 rounded-(--radius-row) px-2 py-1.5 hover:bg-control-hover active:bg-control-bg focus-visible:outline-2 focus-visible:outline-accent-ink"
     >
@@ -224,6 +225,7 @@ function CreateDialogBody(props: { mode: "menu" | "task" | "book" | "document" |
                       <CreateChoice
                         icon="document"
                         label={tpl().title}
+                        accessibilityLabel={`使用模板 ${tpl().title}`}
                         onPress={() =>
                           openDocumentCreateWithTemplate({
                             title: tpl().title,

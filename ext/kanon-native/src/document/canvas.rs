@@ -3057,9 +3057,16 @@ fn caret_bubble_menu(
             return false;
         }
         let state = sel_session.state();
+        let sel = state.selection();
+        if sel.empty()
+            || sel.json_id() == "node"
+            || sel.resolved_from().parent().ty().name() == "codeBlock"
+        {
+            return false;
+        }
         let slash_on =
             suggestion_state(&slash_active_session.state(), SLASH_KEY).is_some_and(|s| s.active);
-        !slash_on && !state.selection().empty()
+        !slash_on
     });
     let bubble_session = session.clone();
 

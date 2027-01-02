@@ -811,7 +811,10 @@ export function CatalogSidebar(props: {
       <If when={notice()}>
         {(msg) => (
           <View class="px-2 pb-1">
-            <Text role="status" class="text-xs text-danger">
+            <Text
+              role="status"
+              class={`text-xs ${msg().startsWith("已") ? "text-fg-body" : "text-danger"}`}
+            >
               {msg()}
             </Text>
           </View>

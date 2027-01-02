@@ -2170,12 +2170,20 @@ impl KanonWorkspace {
                 .iter()
                 .find(|d| d.document_id == document_id)
                 .map(|d| (d.title.clone(), d.body.clone()));
-            let (base_title, body) = draft_override.unwrap_or((doc.title, doc.body));
+            let (draft_title, body) = draft_override.unwrap_or((doc.title.clone(), doc.body));
             let chosen_title = title
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .unwrap_or(base_title.as_str());
+                .or_else(|| {
+                    let t = draft_title.trim();
+                    (!t.is_empty()).then_some(t)
+                })
+                .or_else(|| {
+                    let t = doc.title.trim();
+                    (!t.is_empty()).then_some(t)
+                })
+                .unwrap_or("未命名模板");
             let created = entry
                 .workspace
                 .create_document_template(chosen_title, &body)
@@ -2276,7 +2284,8 @@ impl KanonWorkspace {
                     };
                     let mut key = rel_dirs.clone();
                     key.push(name.clone());
-                    if used_paths.insert(key.join("/")) {
+                    let key_lower = key.join("/").to_ascii_lowercase();
+                    if used_paths.insert(key_lower) {
                         break name;
                     }
                     suffix += 1;
@@ -2875,6 +2884,7 @@ img { max-width: 100%; border-radius: 6px; }
 pub(crate) fn sanitize_export_segment(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
+        .filter(|ch| !ch.is_control())
         .map(|ch| {
             if matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
                 '_'
@@ -2885,7 +2895,40 @@ pub(crate) fn sanitize_export_segment(raw: &str) -> String {
         .collect();
     let trimmed = cleaned.trim_end_matches(['.', ' ']).trim();
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
-        "未命名".to_owned()
+        return "未命名".to_owned();
+    }
+    let stem = trimmed
+        .split('.')
+        .next()
+        .unwrap_or(trimmed)
+        .to_ascii_uppercase();
+    let is_windows_reserved = matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    if is_windows_reserved {
+        format!("_{trimmed}")
     } else {
         trimmed.to_owned()
     }
@@ -3064,6 +3107,8 @@ mod tests {
         assert!(html.contains("$$E = mc^2$$"));
         assert_eq!(sanitize_export_segment("a/b:c*d?"), "a_b_c_d_");
         assert_eq!(sanitize_export_segment(".."), "未命名");
+        assert_eq!(sanitize_export_segment("CON"), "_CON");
+        assert_eq!(sanitize_export_segment("nul"), "_nul");
     }
 
     #[test]

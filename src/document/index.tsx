@@ -858,7 +858,13 @@ export function DocumentPage(props: {
           </If>
         </View>
 
-        <If when={!isEditing() && (adjacentDocs().prev !== null || adjacentDocs().next !== null)}>
+        <If
+          when={
+            !isEditing() &&
+            activeTab().current.kind === "document" &&
+            (adjacentDocs().prev !== null || adjacentDocs().next !== null)
+          }
+        >
           <View
             testID="document-prev-next"
             class="flex-row items-center justify-between gap-3 border-t border-border-subtle px-4 py-2"
@@ -867,7 +873,7 @@ export function DocumentPage(props: {
               {(prev) => (
                 <BareButton
                   testID="document-nav-prev"
-                  accessibilityLabel={`上一篇：${prev().title}`}
+                  accessibilityLabel={`打开上一篇：${prev().title}`}
                   onPress={() => openOrFocus({ kind: "document", id: prev().id })}
                   class="min-w-0 flex-row items-center gap-1.5 rounded-(--radius-row) px-2 py-1 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
                 >
@@ -882,7 +888,7 @@ export function DocumentPage(props: {
               {(next) => (
                 <BareButton
                   testID="document-nav-next"
-                  accessibilityLabel={`下一篇：${next().title}`}
+                  accessibilityLabel={`打开下一篇：${next().title}`}
                   onPress={() => openOrFocus({ kind: "document", id: next().id })}
                   class="min-w-0 flex-row items-center gap-1.5 rounded-(--radius-row) px-2 py-1 hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-accent-ink"
                 >

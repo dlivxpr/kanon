@@ -1124,6 +1124,11 @@ impl NodeView for CanvasMathBlockView {
                             .text_size(px(12.0))
                             .text_color(tokens::fg_muted)
                             .into_element()
+                    } else if source.contains("$$") {
+                        text(source)
+                            .text_size(px(13.0))
+                            .text_color(tokens::fg_primary)
+                            .into_element()
                     } else {
                         nsh_base::text_view()
                             .markdown(format!("$$\n{source}\n$$"))
@@ -1144,16 +1149,23 @@ fn active_top_level_block(
 ) -> Option<(usize, usize, Node, usize)> {
     let from = state.selection().from();
     let doc = state.doc();
+    let count = doc.child_count();
+    if count == 0 {
+        return None;
+    }
     let mut pos = 0_usize;
-    for idx in 0..doc.child_count() {
+    for idx in 0..count {
         let child = doc.child(idx);
         let size = child.node_size();
-        if from >= pos && from <= pos + size {
+        if from >= pos && from < pos + size {
             return Some((idx, pos, child.clone(), pos + size));
         }
         pos += size;
     }
-    None
+    let last_idx = count - 1;
+    let last = doc.child(last_idx);
+    let last_size = last.node_size();
+    Some((last_idx, pos.saturating_sub(last_size), last.clone(), pos))
 }
 
 /// Active-block quick-action menu (convert block type, move up/down, duplicate, delete).
@@ -1176,30 +1188,42 @@ pub(super) fn block_actions_menu(
                 let Some((_, start, block, end)) = active_top_level_block(&state) else {
                     return;
                 };
-                let text = block.text_content();
-                let text_node = if text.is_empty() {
-                    Fragment::empty()
+                if !matches!(
+                    block.ty().name(),
+                    "paragraph" | "heading" | "codeBlock" | "blockquote" | "callout"
+                ) {
+                    return;
+                }
+                let inline_content = if matches!(block.ty().name(), "paragraph" | "heading")
+                    && matches!(kind, "heading" | "paragraph")
+                {
+                    block.content().clone()
                 } else {
-                    Fragment::from(schema.text(&text, vec![]))
+                    let raw = block.text_content();
+                    if raw.is_empty() {
+                        Fragment::empty()
+                    } else {
+                        Fragment::from(schema.text(&raw, vec![]))
+                    }
                 };
                 let replacement = match kind {
                     "heading" => schema.node_type("heading").and_then(|ty| {
                         let attrs: Attrs = [("level".to_owned(), json!(level.unwrap_or(1)))]
                             .into_iter()
                             .collect();
-                        ty.create(Some(attrs), text_node, vec![]).ok()
+                        ty.create(Some(attrs), inline_content, vec![]).ok()
                     }),
                     "blockquote" => schema.node_type("blockquote").and_then(|bq| {
                         let p = schema
                             .node_type("paragraph")?
-                            .create(None, text_node, vec![])
+                            .create(None, inline_content, vec![])
                             .ok()?;
                         bq.create(None, Fragment::from(p), vec![]).ok()
                     }),
                     "callout" => schema.node_type(super::CALLOUT_NODE).and_then(|co| {
                         let p = schema
                             .node_type("paragraph")?
-                            .create(None, text_node, vec![])
+                            .create(None, inline_content, vec![])
                             .ok()?;
                         let attrs: Attrs = [
                             ("tone".to_owned(), json!("info")),
@@ -1209,12 +1233,18 @@ pub(super) fn block_actions_menu(
                         .collect();
                         co.create(Some(attrs), Fragment::from(p), vec![]).ok()
                     }),
-                    "codeBlock" => schema
-                        .node_type("codeBlock")
-                        .and_then(|cb| cb.create(None, text_node, vec![]).ok()),
+                    "codeBlock" => schema.node_type("codeBlock").and_then(|cb| {
+                        let raw = block.text_content();
+                        let code_content = if raw.is_empty() {
+                            Fragment::empty()
+                        } else {
+                            Fragment::from(schema.text(&raw, vec![]))
+                        };
+                        cb.create(None, code_content, vec![]).ok()
+                    }),
                     _ => schema
                         .node_type("paragraph")
-                        .and_then(|p| p.create(None, text_node, vec![]).ok()),
+                        .and_then(|p| p.create(None, inline_content, vec![]).ok()),
                 };
                 if let Some(next_node) = replacement {
                     let mut tr = state.tr();
@@ -1259,14 +1289,39 @@ pub(super) fn block_actions_menu(
                     "up" if idx > 0 => {
                         let prev = doc.child(idx - 1);
                         let prev_start = start - prev.node_size();
-                        tr.replace_with(prev_start, end, Fragment::from(vec![block, prev.clone()]))
-                            .is_ok()
+                        let moved = tr
+                            .replace_with(
+                                prev_start,
+                                end,
+                                Fragment::from(vec![block, prev.clone()]),
+                            )
+                            .is_ok();
+                        if moved
+                            && let Ok(resolved) =
+                                tr.doc().resolve(prev_start.min(tr.doc().content().size()))
+                        {
+                            let sel = nsh_base::rich_editor::state::Selection::near(&resolved, 1);
+                            tr.set_selection(sel);
+                        }
+                        moved
                     }
                     "down" if idx + 1 < doc.child_count() => {
                         let next = doc.child(idx + 1);
-                        let next_end = end + next.node_size();
-                        tr.replace_with(start, next_end, Fragment::from(vec![next.clone(), block]))
-                            .is_ok()
+                        let next_size = next.node_size();
+                        let next_end = end + next_size;
+                        let moved = tr
+                            .replace_with(
+                                start,
+                                next_end,
+                                Fragment::from(vec![next.clone(), block]),
+                            )
+                            .is_ok();
+                        let target_pos = (start + next_size).min(tr.doc().content().size());
+                        if moved && let Ok(resolved) = tr.doc().resolve(target_pos) {
+                            let sel = nsh_base::rich_editor::state::Selection::near(&resolved, 1);
+                            tr.set_selection(sel);
+                        }
+                        moved
                     }
                     "dup" => tr.insert(end, Fragment::from(block)).is_ok(),
                     "del" if doc.child_count() > 1 => tr.delete(start, end).is_ok(),
